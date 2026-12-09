@@ -126,17 +126,25 @@ export function RecordingShell() {
 
   const openLaps = useCallback(() => setLapsOpen(true), []);
   const lockScreen = useCallback(() => setIsScreenLocked(true), []);
-  const openGuide = useCallback(() => setGuideOpen(true), []);
+  const unlockScreen = useCallback(() => setIsScreenLocked(false), []);
+  const openRunWalkSheet = useCallback(() => setRunWalkSheetOpen(true), []);
+  const openStructuredSheet = useCallback(() => setStructuredSheetOpen(true), []);
   const closeGuide = useCallback(() => {
     setGuideOpen(false);
-    try {
-      window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
-    } catch {
-      // Ignore storage errors
-    }
+    try { window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1'); } catch { /* ignore */ }
   }, []);
-  const openHistory = useCallback(() => setHistoryOpen(true), []);
-  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const selectRecordTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }, []);
+  const selectActivityTab = useCallback(() => { setGuideOpen(false); setSettingsOpen(false); setHistoryOpen(true); }, []);
+  const selectGuideTab = useCallback(() => { setHistoryOpen(false); setSettingsOpen(false); setGuideOpen(true); }, []);
+  const selectSettingsTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(true); }, []);
+  const requestPausedFinish = useCallback(() => {
+    setConfirmConfig({
+      title: 'Finish Workout?',
+      desc: 'You will enter the activity summary screen where you can save or discard this workout.',
+      acceptLabel: 'Finish',
+      onAccept: () => { manager?.finishWorkout(); },
+    });
+  }, [manager]);
 
   const handleImportGpxFile = useCallback((file: File) => {
     setGpxError(null);
@@ -342,8 +350,8 @@ export function RecordingShell() {
       <ModeAndIntervalControls
         snap={snap}
         manager={manager}
-        onOpenRunWalkSheet={() => setRunWalkSheetOpen(true)}
-        onOpenStructuredSheet={() => setStructuredSheetOpen(true)}
+        onOpenRunWalkSheet={openRunWalkSheet}
+        onOpenStructuredSheet={openStructuredSheet}
       />
 
       <RouteMapView
@@ -360,27 +368,18 @@ export function RecordingShell() {
         snap={snap}
         manager={manager}
         isScreenLocked={isScreenLocked}
-        onUnlockScreen={() => setIsScreenLocked(false)}
-        onRequestPausedFinish={() =>
-          setConfirmConfig({
-            title: 'Finish Workout?',
-            desc: 'You will enter the activity summary screen where you can save or discard this workout.',
-            acceptLabel: 'Finish',
-            onAccept: () => {
-              manager.finishWorkout();
-            },
-          })
-        }
+        onUnlockScreen={unlockScreen}
+        onRequestPausedFinish={requestPausedFinish}
       />
 
       <BottomNavBar
         visible={snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY}
         activeTab={(historyOpen ? 'activity' : guideOpen ? 'guide' : settingsOpen ? 'settings' : 'record') as NavTabId}
         activityCount={snap.savedActivities.length}
-        onSelectRecord={() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }}
-        onSelectActivity={() => { setGuideOpen(false); setSettingsOpen(false); openHistory(); }}
-        onSelectGuide={() => { setHistoryOpen(false); setSettingsOpen(false); openGuide(); }}
-        onSelectSettings={() => { setHistoryOpen(false); setGuideOpen(false); openSettings(); }}
+        onSelectRecord={selectRecordTab}
+        onSelectActivity={selectActivityTab}
+        onSelectGuide={selectGuideTab}
+        onSelectSettings={selectSettingsTab}
       />
 
       {(snap.state === WORKOUT_STATES.FINISHED || Boolean(detailActivity)) && (

@@ -96,8 +96,20 @@ export interface SessionOpsHost {
 }
 
 export async function runInitSession(host: SessionOpsHost): Promise<void> {
+  // Start GPS permission probe in parallel with IndexedDB open to eliminate startup waterfall
+  const permPromise = host.gpsSupported
+    ? host.gpsWatcher.checkPermissionState()
+    : Promise.resolve('unsupported');
   await host.storageManager.init();
-  const prefs = await host.storageManager.loadPreferences();
+
+  const shouldCheckPending =
+    host.state === WORKOUT_STATES.IDLE || host.state === WORKOUT_STATES.READY;
+  const [prefs, pending, perm] = await Promise.all([
+    host.storageManager.loadPreferences(),
+    shouldCheckPending ? host.storageManager.loadPendingSession() : Promise.resolve(null),
+    permPromise,
+  ]);
+
   if (!host.userMutatedBeforeInit) {
     host.audioManager.setPreferences(prefs as Partial<PreferencesPatch>);
     host.uiPreferences = {
@@ -131,14 +143,11 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
     if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.initPassiveProbe();
   }
 
-  host.savedActivities = await host.storageManager.listCompletedActivities();
-  host.historyVersion += 1;
-  if (host.state === WORKOUT_STATES.IDLE || host.state === WORKOUT_STATES.READY) {
-    host.pendingRecovery = await host.storageManager.loadPendingSession();
+  if (shouldCheckPending) {
+    host.pendingRecovery = pending;
   }
 
   if (host.gpsSupported) {
-    const perm = await host.gpsWatcher.checkPermissionState();
     if (host.gpsPermissionStatus === 'prompt' || host.gpsPermissionStatus === 'checking') {
       if (perm === 'granted') {
         host.gpsPermissionStatus = 'granted';
@@ -160,6 +169,13 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
     bindWorkoutPlatformListeners(host as unknown as GpsSessionHost);
   }
   host.emit();
+
+  // Load saved history asynchronously in background so first-paint & GPS lock are never delayed
+  void host.storageManager.listCompletedActivities().then((list) => {
+    host.savedActivities = list;
+    host.historyVersion += 1;
+    host.emit();
+  });
 }
 
 export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {

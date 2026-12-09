@@ -156,8 +156,21 @@ export function ConfirmDialog({ config, onCancel }: ConfirmDialogProps) {
   );
 }
 
+const REMIXICON_CSS_HREF = 'https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css';
+
 export function ServiceWorkerRegister() {
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const existing = document.querySelector(
+        `link[rel="stylesheet"][href="${REMIXICON_CSS_HREF}"]`
+      );
+      if (!existing) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = REMIXICON_CSS_HREF;
+        document.head.appendChild(link);
+      }
+    }
     if (
       process.env.NODE_ENV !== 'production' ||
       typeof window === 'undefined' ||

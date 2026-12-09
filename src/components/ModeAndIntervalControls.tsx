@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import {
   ACTIVITY_MODES,
   INTERVAL_PHASES,
@@ -25,7 +26,7 @@ interface ModeAndIntervalControlsProps {
   onOpenStructuredSheet: () => void;
 }
 
-export function ModeAndIntervalControls({
+function ModeAndIntervalControlsBase({
   snap,
   manager,
   onOpenRunWalkSheet,
@@ -398,3 +399,29 @@ export function ModeAndIntervalControls({
     </>
   );
 }
+
+export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, next) => {
+  const a = prev.snap;
+  const b = next.snap;
+  if (
+    prev.onOpenRunWalkSheet !== next.onOpenRunWalkSheet ||
+    prev.onOpenStructuredSheet !== next.onOpenStructuredSheet ||
+    a.state !== b.state ||
+    a.activityMode !== b.activityMode
+  ) {
+    return false;
+  }
+  const hasSession = a.state === WORKOUT_STATES.RECORDING || a.state === WORKOUT_STATES.PAUSED;
+  // In standard Run or Walk during active session, this component is completely hidden -> 0 re-renders
+  if (hasSession && (a.activityMode === ACTIVITY_MODES.RUN || a.activityMode === ACTIVITY_MODES.WALK)) {
+    return true;
+  }
+  if (!hasSession) {
+    return (
+      a.runWalkConfig === b.runWalkConfig &&
+      a.intervalConfig === b.intervalConfig &&
+      a.tempoConfig === b.tempoConfig
+    );
+  }
+  return false;
+});

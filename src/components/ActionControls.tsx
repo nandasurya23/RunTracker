@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
 import {
@@ -124,7 +124,7 @@ interface ActionControlsProps {
   onRequestPausedFinish: () => void;
 }
 
-export function ActionControls({
+function ActionControlsBase({
   snap,
   manager,
   isScreenLocked,
@@ -374,3 +374,24 @@ export function ActionControls({
     </>
   );
 }
+
+export const ActionControls = memo(ActionControlsBase, (prev, next) => {
+  const a = prev.snap;
+  const b = next.snap;
+  return (
+    prev.isScreenLocked === next.isScreenLocked &&
+    prev.onUnlockScreen === next.onUnlockScreen &&
+    prev.onRequestPausedFinish === next.onRequestPausedFinish &&
+    a.state === b.state &&
+    a.activityMode === b.activityMode &&
+    a.gpsPermissionStatus === b.gpsPermissionStatus &&
+    a.stepSensor?.status === b.stepSensor?.status &&
+    Boolean(a.uiPreferences?.countdownEnabled) === Boolean(b.uiPreferences?.countdownEnabled) &&
+    a.feedbackPreferences.audioEnabled === b.feedbackPreferences.audioEnabled &&
+    a.feedbackPreferences.voiceEnabled === b.feedbackPreferences.voiceEnabled &&
+    a.feedbackPreferences.hapticEnabled === b.feedbackPreferences.hapticEnabled &&
+    a.feedbackCapabilities.audioSupported === b.feedbackCapabilities.audioSupported &&
+    a.feedbackCapabilities.speechSupported === b.feedbackCapabilities.speechSupported &&
+    a.feedbackCapabilities.vibrationSupported === b.feedbackCapabilities.vibrationSupported
+  );
+});
