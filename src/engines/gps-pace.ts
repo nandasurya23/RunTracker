@@ -29,6 +29,21 @@ export class RollingPaceEstimator {
     }
   }
 
+  updateFromDeviceSpeed(deviceSpeedMps: number | null, config: GpsConfig): boolean {
+    const hasValidDeviceSpeed =
+      typeof deviceSpeedMps === 'number' &&
+      Number.isFinite(deviceSpeedMps) &&
+      deviceSpeedMps >= config.stationarySpeedThresholdMps &&
+      deviceSpeedMps <= config.maxHumanSpeedMps;
+    if (!hasValidDeviceSpeed) return false;
+    const alpha = config.currentPaceEmaAlpha;
+    this.smoothedSpeedMps =
+      this.smoothedSpeedMps === null
+        ? deviceSpeedMps
+        : alpha * deviceSpeedMps + (1 - alpha) * this.smoothedSpeedMps;
+    return true;
+  }
+
   update(
     pointTsMs: number,
     cumulativeDistMeters: number,
@@ -59,12 +74,25 @@ export class RollingPaceEstimator {
       return;
     }
 
-    const oldest = this.windowPoints[0];
     const newest = this.windowPoints[this.windowPoints.length - 1];
-    const spanDist = newest.cumulativeDistanceMeters - oldest.cumulativeDistanceMeters;
-    const spanSec = (newest.timestampMs - oldest.timestampMs) / 1000;
+    let bestSpeedMps: number | null = null;
 
-    if (spanDist < config.minPaceWindowDistanceMeters || spanSec <= 0) {
+    // Evaluate from oldest -> newest; skip leading idle anchor time if runner waited before moving
+    for (let i = 0; i < this.windowPoints.length - 1; i += 1) {
+      const candidate = this.windowPoints[i];
+      const spanDist = newest.cumulativeDistanceMeters - candidate.cumulativeDistanceMeters;
+      const spanSec = (newest.timestampMs - candidate.timestampMs) / 1000;
+      if (spanDist < config.minPaceWindowDistanceMeters || spanSec < 1.0) {
+        continue;
+      }
+      const speed = spanDist / spanSec;
+      if (speed >= config.stationarySpeedThresholdMps && speed <= config.maxHumanSpeedMps) {
+        bestSpeedMps = speed;
+        break;
+      }
+    }
+
+    if (bestSpeedMps === null) {
       if (hasValidDeviceSpeed) {
         this.smoothedSpeedMps =
           this.smoothedSpeedMps === null
@@ -74,17 +102,9 @@ export class RollingPaceEstimator {
       return;
     }
 
-    const rawWindowSpeedMps = spanDist / spanSec;
-    if (
-      rawWindowSpeedMps < config.stationarySpeedThresholdMps ||
-      rawWindowSpeedMps > config.maxHumanSpeedMps
-    ) {
-      return;
-    }
-
     const combinedSpeed = hasValidDeviceSpeed
-      ? 0.75 * rawWindowSpeedMps + 0.25 * deviceSpeedMps
-      : rawWindowSpeedMps;
+      ? 0.7 * bestSpeedMps + 0.3 * deviceSpeedMps
+      : bestSpeedMps;
 
     this.smoothedSpeedMps =
       this.smoothedSpeedMps === null

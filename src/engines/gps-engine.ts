@@ -394,6 +394,9 @@ export class GpsTrackProcessor {
       rawDeltaMeters < adaptiveMinDisp ||
       rawSpeedMps < this.config.stationarySpeedThresholdMps
     ) {
+      if (this.paceEstimator.updateFromDeviceSpeed(rawPos.speedMps ?? null, this.config)) {
+        this.lastAcceptedWallClockMs = wallClockMs;
+      }
       this.filteredCount += 1;
       this.filterReasons.drift += 1;
       return this.#rejected('drift', accuracyLevel, lastLapBoundaryMovingMs, rawPos);

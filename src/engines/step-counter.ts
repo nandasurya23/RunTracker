@@ -155,13 +155,16 @@ export class StepCounterEngine {
   }
 
   #detectStepFromDynamic(dynamicMag: number, dtSec: number, timestampMs: number): boolean {
-    const alphaS = dtSec / (0.04 + dtSec);
+    // 55ms LPF suppresses high-frequency hand vibration while preserving 1.2-2.4 Hz walking waves
+    const alphaS = dtSec / (0.055 + dtSec);
     this.filteredAccel += alphaS * (dynamicMag - this.filteredAccel);
 
+    // Require heel-strike peak (>= 0.58 m/s²), full negative swing trough (<= -0.15 m/s²)
+    // before re-arming, and >= 400ms refractory lockout (max ~150 spm) to prevent toe-off double counts.
     if (
       !this.wasAboveThreshold &&
-      this.filteredAccel >= 0.55 &&
-      timestampMs - this.lastStepTsMs >= 300
+      this.filteredAccel >= 0.58 &&
+      timestampMs - this.lastStepTsMs >= 400
     ) {
       this.wasAboveThreshold = true;
       if (this.counting) {
@@ -170,7 +173,7 @@ export class StepCounterEngine {
         this.onStep?.(this.steps);
         return true;
       }
-    } else if (this.wasAboveThreshold && this.filteredAccel <= 0.20) {
+    } else if (this.wasAboveThreshold && this.filteredAccel <= -0.15) {
       this.wasAboveThreshold = false;
     }
 

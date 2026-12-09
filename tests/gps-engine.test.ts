@@ -345,9 +345,9 @@ describe('gps-engine interpolated 1 KM auto laps and helpers', () => {
     expect(classifyAccuracy(20)).toBe(ACCURACY_LEVELS.FAIR);
     expect(classifyAccuracy(30)).toBe(ACCURACY_LEVELS.POOR);
     expect(classifyAccuracy(45)).toBe(ACCURACY_LEVELS.UNAVAILABLE);
-    expect(calculateAdaptiveMinDisplacement(10)).toBe(2.5);
-    expect(calculateAdaptiveMinDisplacement(20)).toBe(4.0);
-    expect(calculateAveragePaceSecPerKm(60000, 25)).toBeNull();
+    expect(calculateAdaptiveMinDisplacement(10)).toBe(2.0);
+    expect(calculateAdaptiveMinDisplacement(20)).toBeCloseTo(3.6, 5);
+    expect(calculateAveragePaceSecPerKm(60000, 10)).toBeNull();
     expect(calculateAveragePaceSecPerKm(300000, 1000)).toBeCloseTo(300, 5);
 
     const kf = new GpsKalmanFilter();
@@ -360,5 +360,38 @@ describe('gps-engine interpolated 1 KM auto laps and helpers', () => {
     const watcher = new GpsWatcher();
     expect(watcher.isWatching()).toBe(false);
     expect(typeof watcher.isSupported()).toBe('boolean');
+  });
+
+  it('locks onto real-time Run pace quickly even after standing still 7s at START', () => {
+    const processor = new GpsTrackProcessor(getGpsConfigForMode('run'));
+    // Stand still for 7 seconds after START
+    for (let s = 0; s <= 7; s += 1) {
+      processor.processPosition(
+        { lat: BASE_LAT, lng: BASE_LNG, accuracy: 12, timestampMs: TS0 + s * 1000, speedMps: null },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: TS0 + s * 1000 }
+      );
+    }
+    // Start jogging at 2.5 m/s for 6 seconds
+    let firstPaceAfterMove: number | null = null;
+    for (let m = 1; m <= 6; m += 1) {
+      const s = 7 + m;
+      const ts = TS0 + s * 1000;
+      processor.processPosition(
+        {
+          lat: BASE_LAT + (m * 2.5) / M_PER_DEG,
+          lng: BASE_LNG,
+          accuracy: 12,
+          timestampMs: ts,
+          speedMps: null,
+        },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: ts }
+      );
+      const pace = processor.getCurrentPaceSecPerKm(ts, true);
+      if (pace !== null && firstPaceAfterMove === null) {
+        firstPaceAfterMove = m;
+      }
+    }
+    expect(firstPaceAfterMove).not.toBeNull();
+    expect(firstPaceAfterMove as number).toBeLessThanOrEqual(4);
   });
 });

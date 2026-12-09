@@ -9,6 +9,7 @@ import {
   getModeLabel,
 } from '@/lib/formatters';
 import {
+  metersPerPixel,
   projectToWorldPx,
   simplifyScreenPointsRDP,
   traceSmoothPath,
@@ -130,9 +131,12 @@ function drawRouteInBox(
 
   const nw = projectToWorldPx(maxLat, minLng, 16);
   const se = projectToWorldPx(minLat, maxLng, 16);
-  const spanX = Math.max(1e-3, Math.abs(se.x - nw.x));
-  const spanY = Math.max(1e-3, Math.abs(se.y - nw.y));
-  const pad = 72;
+  const midLat = (minLat + maxLat) / 2;
+  // Clamp minimum bounding span to ~60m so short routes stay proportional (no extreme GPS jitter zoom)
+  const minSpanWorldPx = 60 / Math.max(0.1, metersPerPixel(midLat, 16));
+  const spanX = Math.max(minSpanWorldPx, Math.abs(se.x - nw.x));
+  const spanY = Math.max(minSpanWorldPx, Math.abs(se.y - nw.y));
+  const pad = 76;
   const scale = Math.min((box.w - pad * 2) / spanX, (box.h - pad * 2) / spanY);
   const midWorldX = (nw.x + se.x) / 2;
   const midWorldY = (nw.y + se.y) / 2;
@@ -156,6 +160,10 @@ function drawRouteInBox(
   let firstPt: ScreenPoint | null = null;
   let lastPt: ScreenPoint | null = null;
 
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(box.x, box.y, box.w, box.h, 36);
+  ctx.clip();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -173,13 +181,13 @@ function drawRouteInBox(
       const p = pts[i].phaseType || INTERVAL_PHASES.RUN;
       cur.push(screenPts[i]);
       if (p !== activePhase) {
-        runs.push({ phase: activePhase, pts: simplifyScreenPointsRDP(cur, 2.5) });
+        runs.push({ phase: activePhase, pts: simplifyScreenPointsRDP(cur, 4.0) });
         activePhase = p;
         cur = [screenPts[i]];
       }
     }
     if (cur.length >= 2) {
-      runs.push({ phase: activePhase, pts: simplifyScreenPointsRDP(cur, 2.5) });
+      runs.push({ phase: activePhase, pts: simplifyScreenPointsRDP(cur, 4.0) });
     }
 
     ctx.strokeStyle = theme === 'light' ? '#ffffff' : 'rgba(7, 19, 14, 0.85)';
@@ -215,6 +223,7 @@ function drawRouteInBox(
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 export function renderStoryCardCanvas(

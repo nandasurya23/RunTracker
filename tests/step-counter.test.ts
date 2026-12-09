@@ -166,4 +166,21 @@ describe('StepCounterEngine', () => {
     });
     expect(stepsPaused).toBe(0);
   });
+
+  it('rejects toe-off double-bounce within 350ms so 1 stride counts as 1 step', () => {
+    const engine = new StepCounterEngine();
+    engine.startCounting();
+    const ts0 = 200000;
+    // Simulate 1 heel-strike (+2.0) + positive secondary rebound (+0.9) at 240ms + swing trough (-1.2)
+    for (let i = 0; i <= 40; i += 1) {
+      const tMs = i * 20; // 50Hz over 800ms
+      let dyn = 0;
+      if (tMs >= 40 && tMs <= 140) dyn = 2.0; // primary heel strike
+      else if (tMs >= 160 && tMs <= 220) dyn = 0.05; // shallow dip (still positive)
+      else if (tMs >= 240 && tMs <= 340) dyn = 0.9; // secondary rebound
+      else if (tMs >= 420 && tMs <= 620) dyn = -1.2; // true negative swing trough
+      engine.processAcceleration(0, 0, 9.81 + dyn, ts0 + tMs);
+    }
+    expect(engine.steps).toBe(1);
+  });
 });
