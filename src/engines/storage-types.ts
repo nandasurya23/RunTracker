@@ -14,11 +14,6 @@ import {
   DEFAULT_RUN_WALK_CONFIG,
   normalizeRunWalkConfig,
 } from './interval-guide';
-import {
-  DEFAULT_WORKOUT_GOAL,
-  normalizeWorkoutGoal,
-  type WorkoutGoalConfig,
-} from './workout-goals';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -164,7 +159,6 @@ export interface UserPreferencesRecord {
   autoPauseEnabled: boolean;
   activityMode: string;
   runWalkConfig: StoredRunWalkConfig;
-  workoutGoal: WorkoutGoalConfig;
   updatedAtMs: number;
 }
 
@@ -251,7 +245,6 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     autoPauseEnabled: false,
     activityMode: ACTIVITY_MODES.RUN,
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
-    workoutGoal: { ...DEFAULT_WORKOUT_GOAL },
     updatedAtMs: Date.now(),
   };
 }
@@ -278,7 +271,6 @@ export function normalizeStoredPreferences(
         ? saved.activityMode
         : ACTIVITY_MODES.RUN,
     runWalkConfig: normalizeRunWalkConfig(saved.runWalkConfig, DEFAULT_RUN_WALK_CONFIG),
-    workoutGoal: normalizeWorkoutGoal(saved.workoutGoal),
     updatedAtMs: saved.updatedAtMs || Date.now(),
   };
 }

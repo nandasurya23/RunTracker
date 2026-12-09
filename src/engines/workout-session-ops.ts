@@ -22,13 +22,7 @@ import {
   bindWorkoutPlatformListeners,
   type GpsSessionHost,
 } from './workout-gps-handler';
-import {
-  AutoPauseDetector,
-  computeGoalProgress,
-  normalizeWorkoutGoal,
-  type GoalMilestoneFlags,
-  type WorkoutGoalConfig,
-} from './workout-goals';
+import { AutoPauseDetector } from './workout-goals';
 import {
   WORKOUT_STATES,
   type AccuracyLevel,
@@ -64,8 +58,6 @@ export interface SessionOpsHost {
   config: GpsConfig;
   activityMode: ActivityMode;
   runWalkConfig: RunWalkConfig;
-  workoutGoal: WorkoutGoalConfig;
-  goalMilestones: GoalMilestoneFlags;
   autoPause: AutoPauseDetector;
   gpsSupported: boolean;
   gpsPermissionStatus: GpsPermissionStatus;
@@ -138,9 +130,6 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
       autoLockEnabled: typeof prefs.autoLockEnabled === 'boolean' ? prefs.autoLockEnabled : true,
       autoPauseEnabled: Boolean(prefs.autoPauseEnabled),
     };
-    host.workoutGoal = normalizeWorkoutGoal(
-      prefs.workoutGoal as Partial<WorkoutGoalConfig> | undefined
-    );
     const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
     host.activityMode =
       typeof prefs.activityMode === 'string' && validModes.has(prefs.activityMode)
@@ -415,12 +404,6 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     isAutoPaused: host.autoPause.isAutoPaused,
     activityMode: host.activityMode,
     runWalkConfig: host.runWalkConfig,
-    workoutGoal: host.workoutGoal,
-    goalProgress: computeGoalProgress(
-      host.workoutGoal,
-      host.movingDistanceMeters,
-      movingTimeMs
-    ),
     gpsSupported: host.gpsSupported,
     gpsPermissionStatus: host.gpsPermissionStatus,
     gpsError: host.gpsError,

@@ -359,7 +359,9 @@ export function ActionControls({
       >
         <div className="countdown-card">
           <span className="metric-label">GET READY</span>
-          <div className="countdown-digit tabular-nums">{countdownVal ?? 3}</div>
+          <div key={countdownVal ?? 3} className="countdown-digit tabular-nums">
+            {countdownVal ?? 3}
+          </div>
           <button
             type="button"
             className="btn btn-secondary btn-compact"

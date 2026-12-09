@@ -11,7 +11,6 @@ import type {
   RunWalkConfig,
 } from './interval-presets';
 import type { StepSnapshot } from './step-counter';
-import type { WorkoutGoalConfig, WorkoutGoalProgress } from './workout-goals';
 
 export type {
   AccuracyLevel,
@@ -27,8 +26,6 @@ export type {
   PhaseSummaryBucket,
   RunWalkConfig,
   StepSnapshot,
-  WorkoutGoalConfig,
-  WorkoutGoalProgress,
 };
 
 export const WORKOUT_STATES = Object.freeze({
@@ -191,8 +188,6 @@ export interface WorkoutSnapshot {
   isAutoPaused: boolean;
   activityMode: ActivityMode;
   runWalkConfig: RunWalkConfig;
-  workoutGoal: WorkoutGoalConfig;
-  goalProgress: WorkoutGoalProgress | null;
   gpsSupported: boolean;
   gpsPermissionStatus: GpsPermissionStatus;
   gpsError: GpsErrorInfo | null;
@@ -249,7 +244,6 @@ export interface PreferencesPatch {
   autoPauseEnabled?: boolean;
   activityMode?: ActivityMode;
   runWalkConfig?: RunWalkConfig;
-  workoutGoal?: WorkoutGoalConfig;
 }
 
 export interface FeedbackDispatchResult {

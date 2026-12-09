@@ -204,7 +204,11 @@ function RouteMapViewBase({
       <div className="gps-overlay" hidden={!showGpsOverlay}>
         <div className="gps-overlay-card">
           <div className="gps-overlay-icon" aria-hidden="true">
-            <i className="ri-map-pin-line" />
+            {snap.gpsPermissionStatus === 'checking' ? (
+              <span className="ui-spinner ui-spinner-lg" />
+            ) : (
+              <i className="ri-map-pin-line" />
+            )}
           </div>
           <h2 className="gps-overlay-title">{overlayTitle}</h2>
           <p className="gps-overlay-desc">{overlayDesc}</p>

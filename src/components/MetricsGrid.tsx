@@ -93,7 +93,10 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
           </div>
         </div>
         <div className="hero-metric-row">
-          <span className="metric-hero tabular-nums">
+          <span
+            key={formatDistanceKm(snap.movingDistanceMeters)}
+            className="metric-hero tabular-nums metric-tick"
+          >
             {formatDistanceKm(snap.movingDistanceMeters)}
           </span>
           <span className="metric-unit-hero">KM</span>
@@ -116,7 +119,10 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             </span>
           </div>
           <div className="metric-value-row">
-            <span className="metric-primary tabular-nums">
+            <span
+              key={formatPaceShort(snap.currentPaceSecPerKm)}
+              className="metric-primary tabular-nums metric-tick-soft"
+            >
               {formatPaceShort(snap.currentPaceSecPerKm)}
             </span>
             <span className="metric-unit">/km</span>

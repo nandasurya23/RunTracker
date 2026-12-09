@@ -1,11 +1,7 @@
 import { ACCURACY_LEVELS, GPS_ERROR_CODES, type GpsTrackProcessor } from './gps-engine';
 import { WORKOUT_EVENTS } from './audio-patterns';
-import {
-  AutoPauseDetector,
-  type GoalMilestoneFlags,
-  type WorkoutGoalConfig,
-} from './workout-goals';
-import { appendPointToSegments, checkAndDispatchGoalMilestones } from './workout-helpers';
+import { AutoPauseDetector } from './workout-goals';
+import { appendPointToSegments } from './workout-helpers';
 import {
   WORKOUT_STATES,
   canTransition,
@@ -55,8 +51,6 @@ export interface GpsSessionHost {
   trackProcessor: GpsTrackProcessor;
   audioManager: AudioManagerLike;
   uiPreferences: UiPreferences;
-  workoutGoal: WorkoutGoalConfig;
-  goalMilestones: GoalMilestoneFlags;
   autoPause: AutoPauseDetector;
   computeMovingTimeMs(nowMs?: number): number;
   getCurrentPhaseType(): string;
@@ -219,7 +213,6 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
     host.routeVersion += 1;
     host.movingDistanceMeters = result.point.cumulativeDistanceMeters;
     host.dirtySnapshot = true;
-    checkAndDispatchGoalMilestones(host, movingTimeMs);
 
     if (result.newLaps && result.newLaps.length > 0) {
       host.lastLapBoundaryMovingMs =

@@ -67,11 +67,6 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'Otomatis mencatat split setiap 1 KM lengkap dengan pengumuman suara pace dan tabel perbandingan split setelah selesai.',
       },
       {
-        icon: 'ri-focus-3-line',
-        title: 'Run Goal & Halfway Alert',
-        desc: 'Pasang target jarak (3K, 5K, 10K, Custom) atau waktu — dapat pengingat suara saat 50% (waktunya putar balik!) dan saat target tercapai.',
-      },
-      {
         icon: 'ri-heart-pulse-line',
         title: 'Talk Test Check-In & Effort',
         desc: 'Pengingat cek napas tiap 10 menit untuk menjaga intensitas lari tanpa heart rate monitor, plus catatan rasa capek (Easy/Moderate/Hard).',
@@ -138,11 +133,6 @@ const COPY: Record<GuideLang, GuideCopy> = {
         icon: 'ri-flag-line',
         title: '1 KM Auto Laps & Pacing Splits',
         desc: 'Automatic 1 KM split announcements with clear English voice cues and a full split breakdown after your run.',
-      },
-      {
-        icon: 'ri-focus-3-line',
-        title: 'Run Goal & Halfway Alert',
-        desc: 'Set a distance (3K, 5K, 10K, Custom) or time goal with automatic voice cues at 50% (turnaround point) and 100%.',
       },
       {
         icon: 'ri-heart-pulse-line',

@@ -20,8 +20,6 @@ export const WORKOUT_EVENTS = Object.freeze({
   BREATH_CHECK: 'BREATH_CHECK',
   AUTO_PAUSED: 'AUTO_PAUSED',
   AUTO_RESUMED: 'AUTO_RESUMED',
-  GOAL_HALFWAY: 'GOAL_HALFWAY',
-  GOAL_REACHED: 'GOAL_REACHED',
 } as const);
 
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
@@ -178,16 +176,6 @@ export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>
     { freq: 440.0, durationSec: 0.08, delaySec: 0, gain: 0.2 },
     { freq: 659.25, durationSec: 0.13, delaySec: 0.1, gain: 0.23 },
   ],
-  [WORKOUT_EVENTS.GOAL_HALFWAY]: [
-    { freq: 659.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
-    { freq: 880.0, durationSec: 0.14, delaySec: 0.11, gain: 0.24 },
-  ],
-  [WORKOUT_EVENTS.GOAL_REACHED]: [
-    { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
-    { freq: 659.25, durationSec: 0.09, delaySec: 0.11, gain: 0.22 },
-    { freq: 783.99, durationSec: 0.1, delaySec: 0.22, gain: 0.25 },
-    { freq: 1046.5, durationSec: 0.22, delaySec: 0.34, gain: 0.28 },
-  ],
 });
 
 export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
@@ -205,8 +193,6 @@ export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.
   [WORKOUT_EVENTS.BREATH_CHECK]: [50],
   [WORKOUT_EVENTS.AUTO_PAUSED]: [120],
   [WORKOUT_EVENTS.AUTO_RESUMED]: [70],
-  [WORKOUT_EVENTS.GOAL_HALFWAY]: [80, 60, 80],
-  [WORKOUT_EVENTS.GOAL_REACHED]: [100, 70, 100, 70, 200],
 });
 
 export const NOVELTY_VOICE_NAMES = new Set<string>([

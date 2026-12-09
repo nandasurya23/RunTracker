@@ -22,15 +22,8 @@ import {
   computePhaseSummaryFromSplits,
 } from './interval-guide';
 import { WakeLockController } from './wake-lock';
+import { AutoPauseDetector } from './workout-goals';
 import {
-  AutoPauseDetector,
-  DEFAULT_WORKOUT_GOAL,
-  normalizeWorkoutGoal,
-  type GoalMilestoneFlags,
-  type WorkoutGoalConfig,
-} from './workout-goals';
-import {
-  checkAndDispatchGoalMilestones,
   dispatchIntervalCues,
   runAnnounceLiveStatus,
   runFinishWorkout,
@@ -79,8 +72,6 @@ export class WorkoutManager {
   wakeLock: WakeLockController;
   activityMode: ActivityMode = ACTIVITY_MODES.RUN;
   runWalkConfig: RunWalkConfig = { ...DEFAULT_RUN_WALK_CONFIG };
-  workoutGoal: WorkoutGoalConfig = { ...DEFAULT_WORKOUT_GOAL };
-  goalMilestones: GoalMilestoneFlags = { halfwayAnnounced: false, goalReachedAnnounced: false };
   autoPause = new AutoPauseDetector();
   listeners = new Set<WorkoutListener>();
 
@@ -196,7 +187,6 @@ export class WorkoutManager {
     this.trackProcessor.reset();
     this.intervalGuide.reset();
     this.stepCounter.stopAndReset();
-    this.goalMilestones = { halfwayAnnounced: false, goalReachedAnnounced: false };
     this.autoPause.reset();
   }
 
@@ -300,7 +290,6 @@ export class WorkoutManager {
       const nowMs = Date.now();
       if (this.state === WORKOUT_STATES.RECORDING) {
         const movingMs = this.computeMovingTimeMs(nowMs);
-        checkAndDispatchGoalMilestones(this as unknown as GpsSessionHost, movingMs);
         if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
           const { cues, phaseChanged } = this.intervalGuide.update(
             movingMs,
@@ -430,13 +419,6 @@ export class WorkoutManager {
     return true;
   }
 
-  async updateWorkoutGoal(partial: Partial<WorkoutGoalConfig>): Promise<boolean> {
-    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
-    this.workoutGoal = normalizeWorkoutGoal({ ...this.workoutGoal, ...partial });
-    await this.updatePreferences({ workoutGoal: this.workoutGoal });
-    return true;
-  }
-
   async requestMotionPermission(): Promise<boolean> {
     const granted = await this.stepCounter.requestPermission();
     this.emit();
@@ -487,7 +469,6 @@ export class WorkoutManager {
       ...this.uiPreferences,
       activityMode: this.activityMode,
       runWalkConfig: this.runWalkConfig,
-      workoutGoal: this.workoutGoal,
     });
   }
 

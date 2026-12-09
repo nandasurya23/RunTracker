@@ -1,7 +1,6 @@
 import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { ACTIVITY_MODES, INTERVAL_PHASES } from './interval-presets';
-import { evaluateGoalMilestones } from './workout-goals';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
 import type { SessionOpsHost } from './workout-session-ops';
 import {
@@ -139,25 +138,6 @@ export function runStartWorkout(host: TransitionHost): boolean {
   void host.flushActiveSnapshot('start');
   host.emit();
   return true;
-}
-
-export function checkAndDispatchGoalMilestones(
-  host: GpsSessionHost,
-  movingTimeMs: number
-): void {
-  const { halfwayTriggered, reachedTriggered } = evaluateGoalMilestones(
-    host.workoutGoal,
-    host.movingDistanceMeters,
-    movingTimeMs,
-    host.goalMilestones
-  );
-  if (reachedTriggered) {
-    const fb = host.audioManager.dispatch(WORKOUT_EVENTS.GOAL_REACHED);
-    if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
-  } else if (halfwayTriggered) {
-    const fb = host.audioManager.dispatch(WORKOUT_EVENTS.GOAL_HALFWAY);
-    if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
-  }
 }
 
 export function runPauseWorkout(host: TransitionHost, isAuto = false): boolean {

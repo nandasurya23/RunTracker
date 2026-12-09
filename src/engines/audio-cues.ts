@@ -135,10 +135,6 @@ export function buildSpeechText(
       return 'Auto paused.';
     case WORKOUT_EVENTS.AUTO_RESUMED:
       return 'Resumed.';
-    case WORKOUT_EVENTS.GOAL_HALFWAY:
-      return 'Halfway to your goal. Keep going!';
-    case WORKOUT_EVENTS.GOAL_REACHED:
-      return 'Goal reached! Great work.';
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
@@ -245,20 +241,6 @@ export function buildVisualNotice(
         tone: 'good',
         title: 'Auto Resumed',
         detail: 'Movement detected. Recording resumed.',
-      };
-    case WORKOUT_EVENTS.GOAL_HALFWAY:
-      return {
-        eventType,
-        tone: 'good',
-        title: 'Halfway to Goal!',
-        detail: '50% completed. Good point to turn around if out-and-back.',
-      };
-    case WORKOUT_EVENTS.GOAL_REACHED:
-      return {
-        eventType,
-        tone: 'good',
-        title: 'Goal Reached!',
-        detail: 'Target completed. Keep running to cool down or hold finish.',
       };
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;

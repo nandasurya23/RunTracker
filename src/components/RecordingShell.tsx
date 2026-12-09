@@ -13,7 +13,6 @@ import { useWorkout } from '@/hooks/useWorkout';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
-import { GoalControlStrip } from '@/components/GoalControlStrip';
 import { RouteMapView } from '@/components/RouteMapView';
 import { MetricsGrid } from '@/components/MetricsGrid';
 import { ActionControls } from '@/components/ActionControls';
@@ -251,28 +250,31 @@ export function RecordingShell() {
 
   if (!snap || !manager) {
     return (
-      <div className="app-shell" data-state="IDLE">
+      <div className="app-shell" data-state="IDLE" aria-busy="true">
         <header className="top-bar">
           <div className="top-bar-left">
             <BrandLogo size={24} />
-            <span className="pill pill-idle">IDLE</span>
-            <span className="pill pill-gps-unavailable tabular-nums">
-              <span className="gps-dot" aria-hidden="true" />
-              <span>Searching...</span>
+            <span className="pill pill-idle">
+              <span className="ui-spinner" aria-hidden="true" />
+              <span>Loading</span>
             </span>
           </div>
-        </header>
-        <main className="metrics-section" aria-label="Running Metrics">
-          <div className="hero-metric-card">
-            <div className="hero-card-header">
-              <span className="metric-label">DISTANCE</span>
-            </div>
-            <div className="hero-metric-row">
-              <span className="metric-hero tabular-nums">0.00</span>
-              <span className="metric-unit-hero">KM</span>
-            </div>
+          <div className="top-bar-right">
+            <span className="skeleton-pill" />
           </div>
-        </main>
+        </header>
+        <div className="skeleton-shell-body">
+          <div className="skeleton-box skeleton-mode-bar" />
+          <div className="skeleton-box skeleton-map-card">
+            <span className="ui-spinner ui-spinner-lg" aria-hidden="true" />
+          </div>
+          <div className="skeleton-box skeleton-hero-card" />
+          <div className="skeleton-grid-row">
+            <div className="skeleton-box skeleton-metric-card" />
+            <div className="skeleton-box skeleton-metric-card" />
+          </div>
+          <div className="skeleton-box skeleton-cta-btn" />
+        </div>
       </div>
     );
   }
@@ -361,8 +363,6 @@ export function RecordingShell() {
         manager={manager}
         onOpenRunWalkSheet={() => setRunWalkSheetOpen(true)}
       />
-
-      <GoalControlStrip snap={snap} manager={manager} />
 
       <RouteMapView
         snap={snap}

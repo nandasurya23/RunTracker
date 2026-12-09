@@ -34,7 +34,7 @@
   padding: 2px;
   border-radius: 999px;
   background: var(--color-bg-canvas);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .guide-lang-btn {
@@ -43,15 +43,15 @@
   color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 700;
-  padding: 4px 9px;
+  padding: 5px 10px;
   border-radius: 999px;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .guide-lang-btn[aria-pressed='true'] {
-  background: var(--color-accent);
-  color: #06140d;
+  background: var(--color-accent-primary);
+  color: var(--color-text-on-accent);
 }
 
 .guide-scroll {
@@ -76,7 +76,7 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-accent);
+  color: var(--color-accent-primary);
 }
 
 .guide-list {
@@ -92,15 +92,15 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--color-bg-canvas);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .guide-step-badge {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  background: rgba(0, 220, 130, 0.16);
-  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-primary);
   font-size: 12px;
   font-weight: 800;
   display: inline-flex;
@@ -127,7 +127,7 @@
 }
 
 .guide-item-title i {
-  color: var(--color-accent);
+  color: var(--color-accent-primary);
   font-size: 14px;
   flex-shrink: 0;
 }
@@ -155,7 +155,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--color-bg-canvas);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -167,3 +167,155 @@
   text-align: center;
   color: var(--color-text-secondary);
 }
+
+/* === Lightweight Spinners, Skeleton Loading & Animated Counters === */
+@keyframes uiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes metricTickPop {
+  0% {
+    opacity: 0.65;
+    transform: translateY(3px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes countdownPop {
+  0% {
+    opacity: 0.25;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ui-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 220, 130, 0.22);
+  border-top-color: var(--color-accent-primary);
+  animation: uiSpin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.ui-spinner-lg {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+}
+
+.skeleton-shell-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 18px;
+}
+
+.skeleton-box,
+.skeleton-pill {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 14px;
+}
+
+.skeleton-box::after,
+.skeleton-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 50%,
+    transparent 100%
+  );
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+  will-change: transform;
+}
+
+.skeleton-pill {
+  width: 68px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.skeleton-mode-bar {
+  height: 44px;
+}
+
+.skeleton-map-card {
+  flex: 1;
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skeleton-hero-card {
+  height: 112px;
+}
+
+.skeleton-grid-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.skeleton-metric-card {
+  height: 76px;
+}
+
+.skeleton-cta-btn {
+  height: 54px;
+  border-radius: 14px;
+}
+
+.metric-tick {
+  display: inline-block;
+  animation: metricTickPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.metric-tick-soft {
+  display: inline-block;
+  animation: metricTickPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.countdown-digit {
+  animation: countdownPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-spinner,
+  .skeleton-box::after,
+  .skeleton-pill::after,
+  .metric-tick,
+  .metric-tick-soft,
+  .countdown-digit {
+    animation: none;
+  }
+}
+
