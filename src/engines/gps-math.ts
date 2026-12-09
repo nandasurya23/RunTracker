@@ -160,7 +160,7 @@ export const DEFAULT_GPS_CONFIG: Readonly<GpsConfig> = Object.freeze({
   goodAccuracyMaxMeters: 12,
   fairAccuracyMaxMeters: 25,
   minDeltaTimeMs: 800,
-  maxHumanSpeedMps: 8.5,
+  maxHumanSpeedMps: 11.5,
   minDisplacementMeters: 2.0,
   stationaryAccuracyMultiplier: 0.18,
   maxAdaptiveDriftMeters: 4.0,
@@ -366,5 +366,19 @@ export function computeInterpolatedLaps({
   }
 
   return { newLaps, updatedBoundaryMovingMs: boundaryMovingMs };
+}
+
+export function isConsistentOutlierSequence(
+  pts: ReadonlyArray<{ lat: number; lng: number; timestampMs: number }>,
+  maxPairSpeedMps = 25
+): boolean {
+  if (pts.length < 3) return false;
+  for (let i = 1; i < pts.length; i += 1) {
+    const dtSec = (pts[i].timestampMs - pts[i - 1].timestampMs) / 1000;
+    if (dtSec <= 0) return false;
+    const dist = calculateHaversineMeters(pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng);
+    if (dist / dtSec > maxPairSpeedMps) return false;
+  }
+  return true;
 }
 

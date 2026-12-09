@@ -1,20 +1,9 @@
 import {
-  ACCURACY_LEVELS,
-  DEFAULT_GPS_CONFIG,
-  calculateAdaptiveMinDisplacement,
-  calculateHaversineMeters,
-  classifyAccuracy,
-  computeInterpolatedLaps,
-  isValidRawPosition,
-  type AccuracyLevel,
-  type GpsConfig,
-  type GpsDebugStats,
-  type GpsFilterReasons,
-  type GpsProcessContext,
-  type GpsProcessResult,
-  type GpsSeedAnchorContext,
-  type RawPosition,
-  type TrackPoint,
+  ACCURACY_LEVELS, DEFAULT_GPS_CONFIG, calculateAdaptiveMinDisplacement, calculateHaversineMeters,
+  classifyAccuracy, computeInterpolatedLaps, isConsistentOutlierSequence, isValidRawPosition,
+  type AccuracyLevel, type GpsConfig, type GpsDebugStats, type GpsFilterReasons,
+  type GpsProcessContext, type GpsProcessResult, type GpsSeedAnchorContext,
+  type RawPosition, type TrackPoint,
 } from './gps-math';
 import { GpsKalmanFilter } from './gps-kalman';
 import { RollingPaceEstimator } from './gps-pace';
@@ -37,6 +26,7 @@ export class GpsTrackProcessor {
   lastAcceptedPoint: TrackPoint | null = null;
   prevAcceptedRawPoint: RawPointRef | null = null;
   lastAcceptedRawPoint: RawPointRef | null = null;
+  consecutiveOutliers: RawPointRef[] = [];
   lastRawTimestampMs: number | null = null;
   lastRawCoordsKey: string | null = null;
   paceEstimator = new RollingPaceEstimator();
@@ -73,6 +63,7 @@ export class GpsTrackProcessor {
     this.lastAcceptedPoint = null;
     this.prevAcceptedRawPoint = null;
     this.lastAcceptedRawPoint = null;
+    this.consecutiveOutliers = [];
     this.kalmanFilter?.reset();
     this.lastRawTimestampMs = null;
     this.lastRawCoordsKey = null;
@@ -101,6 +92,7 @@ export class GpsTrackProcessor {
     this.lastAcceptedPoint = null;
     this.prevAcceptedRawPoint = null;
     this.lastAcceptedRawPoint = null;
+    this.consecutiveOutliers = [];
     this.kalmanFilter?.reset();
     this.paceEstimator.reset();
     this.lastAcceptedMoveTsMs = null;
@@ -292,8 +284,11 @@ export class GpsTrackProcessor {
 
     const accuracyLevel = classifyAccuracy(rawPos.accuracy, this.config);
 
-    // Reject overly imprecise fixes from track & distance, but expose accuracy status honestly
-    if (rawPos.accuracy > this.config.maxAcceptedAccuracyMeters) {
+    // Reject overly imprecise fixes; allow soft 50m tier mid-recording (Kalman down-weights R=acc²)
+    const accCap = isRecording && this.lastAcceptedPoint
+      ? Math.max(this.config.maxAcceptedAccuracyMeters, 50)
+      : this.config.maxAcceptedAccuracyMeters;
+    if (rawPos.accuracy > accCap) {
       this.filteredCount += 1;
       this.filterReasons.accuracy += 1;
       return this.#rejected('accuracy', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
@@ -357,11 +352,19 @@ export class GpsTrackProcessor {
     );
     const rawSpeedMps = rawDeltaMeters / (deltaTimeMs / 1000);
 
-    // Reject impossible teleportation spikes using raw coordinates so Kalman lag never triggers false outliers
+    // Reject isolated teleport spikes; break deadlock if 3 consistent fixes confirm genuine motion
     if (rawSpeedMps > this.config.maxHumanSpeedMps) {
-      this.filteredCount += 1;
-      this.filterReasons.outlier += 1;
-      return this.#rejected('outlier', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      this.consecutiveOutliers.push({ lat: rawPos.lat, lng: rawPos.lng, accuracy: rawPos.accuracy, timestampMs: rawPos.timestampMs });
+      if (this.consecutiveOutliers.length > 3) this.consecutiveOutliers.shift();
+      if (!isConsistentOutlierSequence(this.consecutiveOutliers)) {
+        this.filteredCount += 1;
+        this.filterReasons.outlier += 1;
+        return this.#rejected('outlier', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      }
+      this.consecutiveOutliers = [];
+      this.kalmanFilter.seed(rawPos.lat, rawPos.lng, rawPos.accuracy, rawPos.timestampMs);
+    } else {
+      this.consecutiveOutliers = [];
     }
 
     // Reject sudden short-window ~180° backtrack spikes with degraded accuracy (handheld bounce)

@@ -394,4 +394,31 @@ describe('gps-engine interpolated 1 KM auto laps and helpers', () => {
     expect(firstPaceAfterMove).not.toBeNull();
     expect(firstPaceAfterMove as number).toBeLessThanOrEqual(4);
   });
+
+  it('rejects single-point teleport spikes but breaks outlier deadlock on 3 consistent fixes', () => {
+    const processor = new GpsTrackProcessor(getGpsConfigForMode('run'));
+    processor.processPosition(
+      { lat: BASE_LAT, lng: BASE_LNG, accuracy: 10, timestampMs: TS0, speedMps: null },
+      { isRecording: true, segmentIndex: 0, movingTimeMs: 0, receivedAtMs: TS0 }
+    );
+    // 1 isolated 100m teleport spike in 1s must be rejected
+    const spike = processor.processPosition(
+      { lat: BASE_LAT + 100 / M_PER_DEG, lng: BASE_LNG, accuracy: 10, timestampMs: TS0 + 1000 },
+      { isRecording: true, segmentIndex: 0, movingTimeMs: 1000, receivedAtMs: TS0 + 1000 }
+    );
+    expect(spike.accepted).toBe(false);
+    expect(spike.reason).toBe('outlier');
+
+    // 3 consecutive consistent fixes moving at 13 m/s break deadlock on the 3rd fix
+    let recovered = false;
+    for (let i = 1; i <= 3; i += 1) {
+      const ts = TS0 + (1 + i) * 1000;
+      const res = processor.processPosition(
+        { lat: BASE_LAT + (i * 13) / M_PER_DEG, lng: BASE_LNG, accuracy: 10, timestampMs: ts },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: (1 + i) * 1000, receivedAtMs: ts }
+      );
+      if (res.accepted) recovered = true;
+    }
+    expect(recovered).toBe(true);
+  });
 });
