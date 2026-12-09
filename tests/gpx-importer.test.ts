@@ -49,4 +49,15 @@ describe('gpx-importer', () => {
     expect(res.route?.points[0].lat).toBeCloseTo(-6.2, 5);
     expect(res.route?.points[2499].lat).toBeCloseTo(-6.2 + 3199 * 0.00001, 5);
   });
+
+  it('blocks unsafe DOCTYPE/ENTITY XML declarations and sanitizes route names', () => {
+    const xxe = `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><gpx><trk><trkseg><trkpt lat="-6.2" lon="106.8"/><trkpt lat="-6.201" lon="106.801"/></trkseg></trk></gpx>`;
+    expect(parseGpxRouteXml(xxe).ok).toBe(false);
+
+    const dirtyName = `<gpx><trk><name><script>alert(1)</script>Morning Run</name><trkseg><trkpt lat="-6.2" lon="106.8"/><trkpt lat="-6.201" lon="106.801"/></trkseg></trk></gpx>`;
+    const res = parseGpxRouteXml(dirtyName);
+    expect(res.ok).toBe(true);
+    expect(res.route?.name).not.toContain('<');
+    expect(res.route?.name).not.toContain('>');
+  });
 });

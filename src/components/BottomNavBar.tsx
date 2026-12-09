@@ -1,5 +1,7 @@
 'use client';
 
+import { memo } from 'react';
+
 export type NavTabId = 'record' | 'activity' | 'guide' | 'settings';
 
 interface BottomNavBarProps {
@@ -12,7 +14,7 @@ interface BottomNavBarProps {
   onSelectSettings: () => void;
 }
 
-export function BottomNavBar({
+function BottomNavBarBase({
   visible,
   activeTab,
   activityCount,
@@ -74,3 +76,5 @@ export function BottomNavBar({
     </nav>
   );
 }
+
+export const BottomNavBar = memo(BottomNavBarBase);

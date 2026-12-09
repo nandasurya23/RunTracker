@@ -19,7 +19,16 @@ export interface GpxParseResult {
 }
 
 const MAX_GUIDE_POINTS = 2500;
+const MAX_RAW_POINTS = 50000;
 const MAX_GPX_BYTES = 5 * 1024 * 1024;
+
+function sanitizeRouteName(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 48);
+}
 
 function isValidLatLng(lat: number, lng: number): boolean {
   return (
@@ -65,6 +74,7 @@ function extractPointsViaRegex(xmlText: string): {
     const lng = Number.parseFloat(lonMatch[1]);
     if (isValidLatLng(lat, lng)) {
       points.push({ lat, lng });
+      if (points.length >= MAX_RAW_POINTS) break;
     }
   }
   return { name, points };
@@ -116,6 +126,9 @@ export function parseGpxRouteXml(
   if (xmlText.length > MAX_GPX_BYTES) {
     return { ok: false, error: 'GPX file is too large (max 5 MB).' };
   }
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xmlText)) {
+    return { ok: false, error: 'Blocked unsafe XML declarations in GPX file.' };
+  }
   if (!/<gpx\b/i.test(xmlText)) {
     return { ok: false, error: 'Invalid GPX file: missing <gpx> root tag.' };
   }
@@ -135,11 +148,12 @@ export function parseGpxRouteXml(
     distanceMeters += calculateHaversineMeters(prev.lat, prev.lng, curr.lat, curr.lng);
   }
 
-  const cleanFallback = fallbackName.replace(/\.gpx$/i, '').trim() || 'GPX Route';
+  const cleanFallback = sanitizeRouteName(fallbackName.replace(/\.gpx$/i, '')) || 'GPX Route';
+  const cleanName = sanitizeRouteName(parsed.name || '') || cleanFallback;
   return {
     ok: true,
     route: {
-      name: (parsed.name || cleanFallback).slice(0, 48),
+      name: cleanName,
       points: downsampleUniform(parsed.points, MAX_GUIDE_POINTS),
       distanceMeters,
       rawPointCount: parsed.points.length,
