@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { useI18n, type AppLang } from '@/lib/i18n';
 
-type GuideLang = 'id' | 'en';
+type GuideLang = AppLang;
+type GuideTab = 'start' | 'features';
 
 interface WelcomeGuideModalProps {
   open: boolean;
@@ -12,164 +14,144 @@ interface WelcomeGuideModalProps {
 
 interface GuideCopy {
   tagline: string;
+  tabStart: string;
+  tabFeatures: string;
   intro: string;
-  setupTitle: string;
   steps: ReadonlyArray<{ icon: string; title: string; desc: string }>;
-  featuresTitle: string;
   features: ReadonlyArray<{ icon: string; title: string; desc: string }>;
-  footerNote: string;
   cta: string;
 }
 
 const COPY: Record<GuideLang, GuideCopy> = {
   id: {
-    tagline: 'GPS Running Tracker tanpa sportwatch',
+    tagline: 'Teman lari simpel cukup pakai HP',
+    tabStart: 'Cara Mulai',
+    tabFeatures: 'Fitur Utama',
     intro:
-      'Halo! PACELINE dibuat agar kamu bisa merekam lari atau jalan cukup pakai HP saja — simpel, akurat, dan 100% tersimpan aman di perangkatmu.',
-    setupTitle: '4 Tips Singkat Biar Lancar (iPhone & Android)',
+      'Semua data lari tersimpan pribadi di HP kamu — tanpa akun, tanpa iklan. Ikuti 4 langkah singkat ini sebelum start:',
     steps: [
       {
         icon: 'ri-safari-line',
         title: 'Buka di Safari (iPhone) atau Chrome (Android)',
-        desc: 'Jika membuka dari Threads/IG, ketuk ⋯ lalu pilih "Open in Safari / Chrome" supaya GPS & download Story berjalan penuh.',
+        desc: 'Kalau link dibuka dari Threads/IG, ketuk titik tiga lalu pilih "Open in Safari / Chrome" biar GPS dan simpan Story lancar.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'Izinkan Lokasi & Mulai di Ruang Terbuka',
-        desc: 'Aktifkan Location + Precise Location. Tunggu sebentar di luar ruangan hingga ikon sinyal GPS di kanan atas berwarna hijau/kuning lalu tekan START.',
+        title: 'Aktifkan GPS di Ruang Terbuka',
+        desc: 'Izinkan lokasi akurat, lalu tunggu sebentar di luar ruangan sampai ikon sinyal di kanan atas berwarna hijau atau kuning.',
       },
       {
         icon: 'ri-smartphone-line',
-        title: 'Biarkan Layar Terbuka (Jangan Tekan Power)',
-        desc: 'Layar otomatis dijaga tetap menyala. Setelah 15 detik lari, OLED Pocket Mode akan menggelapkan layar & mengunci sentuhan agar hemat baterai dan aman di tangan/saku.',
+        title: 'Jangan Kunci HP Pakai Tombol Power',
+        desc: 'Biarkan layar tetap terbuka saat lari. Setelah 15 detik, layar otomatis meredup & terkunci sentuhannya supaya hemat baterai dan aman di saku.',
       },
       {
         icon: 'ri-headphone-line',
-        title: 'Suara Panduan & Sensor Langkah',
-        desc: 'Pakai TWS atau nyalakan volume untuk panduan suara. Di iPhone mode Walk, izin sensor langkah muncul otomatis saat kamu tekan START.',
+        title: 'Nyalakan Volume atau Pakai TWS',
+        desc: 'Suara panduan pace tiap 1 KM, pergantian Run-Walk, sampai pengingat minum bakal terdengar otomatis tanpa perlu lihat layar.',
       },
     ],
-    featuresTitle: 'Semua Fitur yang Bisa Kamu Coba',
     features: [
       {
         icon: 'ri-run-line',
-        title: '5 Mode: Run, Walk, Run-Walk, Interval & Tempo',
-        desc: 'Lari santai, jalan dengan penghitung langkah, Run-Walk pemula, Interval (Work/Recovery), hingga Tempo Run dengan target pace.',
-      },
-      {
-        icon: 'ri-route-line',
-        title: 'GPS Presisi, Elevasi & Import GPX Guide',
-        desc: 'Kalman smoothing anti-keriting, Elevation Gain anti-noise, peta rute langsung, dan import file .gpx sebagai jalur panduan.',
+        title: '5 Mode Latihan Lengkap',
+        desc: 'Pilih Run, Walk (hitung langkah), Run-Walk pemula, Interval (lari cepat-recovery), hingga Tempo Run dengan target pace.',
       },
       {
         icon: 'ri-flag-line',
-        title: '1 KM Auto Lap, Best KM & Pacing Splits',
-        desc: 'Otomatis mencatat split tiap 1 KM + pengumuman suara, highlight Best KM tercepat, dan tabel perbandingan split.',
+        title: 'Split 1 KM, Tombol LAP & Grafik Pace',
+        desc: 'Auto split tiap 1 KM, tombol LAP manual buat latihan track, grafik naik-turun pace, serta badge Negative Split & Best KM.',
       },
       {
-        icon: 'ri-heart-pulse-line',
-        title: 'Talk Test Check-In & Effort',
-        desc: 'Pengingat cek napas tiap 10 menit untuk menjaga intensitas lari tanpa heart rate monitor, plus catatan rasa capek (Easy/Moderate/Hard).',
+        icon: 'ri-ghost-line',
+        title: 'Virtual Pacer & Pengingat Minum',
+        desc: 'Kejar target pace (+Xm di depan / -Xm di belakang) dan aktifkan alarm minum/gel berkala di menu Settings buat long run.',
       },
       {
-        icon: 'ri-lock-2-line',
-        title: 'Auto Touch Lock + OLED Pocket Mode',
-        desc: 'Otomatis meredup ke hitam pekat & mengunci layar setelah 15 detik lari agar tidak kepencet. Tahan 1 detik untuk membuka.',
+        icon: 'ri-trophy-line',
+        title: 'Statistik Mingguan, Rekor PR & Backup',
+        desc: 'Pantau total KM mingguan, streak, dan rekor tercepat (1K/5K/10K/Terjauh) di tab Activity. Bisa backup/restore file kapan saja.',
       },
       {
-        icon: 'ri-wifi-off-line',
-        title: 'Offline-First & Auto-Save Aman',
-        desc: 'Tetap merekam saat sinyal internet hilang dan otomatis memulihkan sesi jika halaman ke-refresh. Semua data privat di HP kamu.',
+        icon: 'ri-route-line',
+        title: 'Gambar & Bagikan Rute Lari Sendiri (Gratis)',
+        desc: 'Ketuk peta di tab Rute untuk bikin jalur lari sendiri (lengkap pin KM, Start & Finish), bagikan link ke teman, atau langsung pakai latihan.',
       },
       {
         icon: 'ri-share-forward-line',
-        title: 'Share Story 9:16, Sticker PNG & Export GPX',
-        desc: 'Simpan kartu Story siap upload ke IG/Threads, stiker transparan untuk ditempel di foto, atau export .gpx ke aplikasi lain.',
+        title: 'Share Story Pakai Foto Sendiri',
+        desc: 'Tempel data lari & rute langsung di atas foto galerimu, pilih 4 gaya kartu atau stiker transparan, plus export/import GPX.',
       },
     ],
-    footerNote:
-      'Gunakan menu di bawah untuk membuka Activity (riwayat), Guide (panduan ini), dan Settings kapan saja.',
-    cta: 'Siap, Mulai Coba!',
+    cta: 'Oke, Siap Lari!',
   },
   en: {
-    tagline: 'GPS Running Tracker — no sportwatch needed',
+    tagline: 'Simple phone-only running companion',
+    tabStart: 'Quick Start',
+    tabFeatures: 'Features',
     intro:
-      'Welcome! PACELINE helps you track runs and walks straight from your phone — simple, accurate, and 100% private on your device.',
-    setupTitle: '4 Quick Tips for iPhone & Android',
+      'Everything stays private on your phone — no account, no ads. Follow these 4 quick steps before you hit START:',
     steps: [
       {
         icon: 'ri-safari-line',
         title: 'Open in Safari (iPhone) or Chrome (Android)',
-        desc: 'If opened inside Threads/IG, tap ⋯ and choose "Open in Safari / Chrome" for full GPS, Wake Lock, and Story downloads.',
+        desc: 'If opened inside Threads/IG, tap ⋯ and choose "Open in Safari / Chrome" so GPS and Story downloads work smoothly.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'Allow Location & Start Outdoors',
-        desc: 'Enable Location with Precise Location ON. Wait outdoors until the GPS signal icon at the top right turns green or amber, then tap START.',
+        title: 'Wait for GPS Outdoors',
+        desc: 'Allow Precise Location and wait outside until the signal icon at the top right turns green or amber.',
       },
       {
         icon: 'ri-smartphone-line',
-        title: 'Keep Screen Open (Avoid Power Button)',
-        desc: 'Screen Wake Lock keeps the page awake. After 15s of running, OLED Pocket Mode dims the screen & locks touches to save battery and prevent accidental taps.',
+        title: 'Keep the Screen Open',
+        desc: 'Avoid pressing the power button while running. After 15s, the screen automatically dims & locks touch to save battery in your hand or pocket.',
       },
       {
         icon: 'ri-headphone-line',
-        title: 'Voice Cues & Step Sensor',
-        desc: 'Turn up media volume or use earbuds for audio cues. On iPhone Walk mode, Motion permission prompts automatically when you tap START.',
+        title: 'Turn Up Volume or Use Earbuds',
+        desc: 'Voice splits every 1 KM, Run-Walk cues, and hydration alerts play automatically so you can keep your eyes on the road.',
       },
     ],
-    featuresTitle: 'Everything Included in PACELINE',
     features: [
       {
         icon: 'ri-run-line',
-        title: '5 Modes: Run, Walk, Run-Walk, Interval & Tempo',
-        desc: 'Standard run, walk with real steps, beginner Run-Walk, Work/Recovery Intervals, and Tempo Run with target pace alerts.',
-      },
-      {
-        icon: 'ri-route-line',
-        title: 'Smooth GPS, Elevation Gain & GPX Guide',
-        desc: 'Kalman-filtered route smoothing, anti-noise Elevation Gain, live route map, and .gpx route guide overlay.',
+        title: '5 Workout Modes',
+        desc: 'Run, Walk (with step counter), beginner Run-Walk, Work/Recovery Intervals, and Tempo Run with target pace alerts.',
       },
       {
         icon: 'ri-flag-line',
-        title: '1 KM Auto Laps, Best KM & Pacing Splits',
-        desc: 'Automatic 1 KM split voice announcements, Best KM fastest split highlight, and full split breakdown.',
+        title: '1 KM Splits, Manual LAP & Pace Curve',
+        desc: 'Automatic 1 KM splits, manual LAP button for track sessions, Pace Curve chart, Negative Split badge, and Best KM.',
       },
       {
-        icon: 'ri-heart-pulse-line',
-        title: 'Talk Test Check-In & Effort Rating',
-        desc: 'Periodic breath check-in every 10 minutes to gauge effort without a heart rate strap, plus post-run effort tagging.',
+        icon: 'ri-ghost-line',
+        title: 'Virtual Pacer & Hydration Alert',
+        desc: 'See how far ahead or behind your target pace you are, plus scheduled drink/gel reminders in Settings for long runs.',
       },
       {
-        icon: 'ri-lock-2-line',
-        title: 'Auto Touch Lock + OLED Pocket Mode',
-        desc: 'Automatically dims to pure OLED black and locks touches after 15s while recording. Hold 1 second to unlock.',
+        icon: 'ri-trophy-line',
+        title: 'Weekly Stats, Auto PRs & Backup',
+        desc: 'Track weekly mileage, streaks, and automatic PRs (1K/5K/10K/Longest) in Activity, with 1-tap JSON backup & restore.',
       },
       {
-        icon: 'ri-wifi-off-line',
-        title: 'Offline-First & Crash Recovery',
-        desc: 'Keeps recording if cellular signal drops and recovers your session after accidental refreshes. Stored locally in IndexedDB.',
+        icon: 'ri-route-line',
+        title: 'Draw & Share Custom Routes (Free)',
+        desc: 'Tap the map in the Route tab to draw your own path with clear KM pins, Start & Finish markers, share a direct link, or run it live.',
       },
       {
         icon: 'ri-share-forward-line',
-        title: '9:16 Story Card, PNG Sticker & GPX Export',
-        desc: 'Export ready-to-post Story cards, transparent route stickers for photos, or standard .gpx files.',
+        title: 'Share Story with Your Own Photo',
+        desc: 'Overlay your stats & route on any gallery photo, pick from 4 card styles or transparent stickers, plus GPX import/export.',
       },
     ],
-    footerNote:
-      'Use the bottom navigation bar anytime to switch between Record, Activity history, Guide, and Settings.',
-    cta: "Got It, Let's Go!",
+    cta: "Got It, Let's Run!",
   },
 };
 
 export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
-  const [lang, setLang] = useState<GuideLang>('id');
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined') return;
-    const browserLang = (navigator.language || '').toLowerCase();
-    setLang(browserLang.startsWith('id') || browserLang.startsWith('ms') ? 'id' : 'en');
-  }, []);
+  const { lang } = useI18n();
+  const [tab, setTab] = useState<GuideTab>('start');
 
   if (!open) return null;
   const t = COPY[lang];
@@ -185,78 +167,79 @@ export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
       }}
     >
       <div className="bottom-sheet-card bottom-sheet-tall guide-sheet-card">
+        <div className="sheet-grabber" aria-hidden="true" />
+
         <div className="guide-header">
           <div className="guide-brand-block">
-            <BrandLogo size={32} showWordmark />
+            <BrandLogo size={30} showWordmark />
             <p id="welcome-guide-title" className="guide-tagline">
               {t.tagline}
             </p>
           </div>
           <div className="guide-header-right">
-            <div className="guide-lang-switch" role="group" aria-label="Guide language">
-              <button
-                type="button"
-                className="guide-lang-btn"
-                aria-pressed={lang === 'id'}
-                onClick={() => setLang('id')}
-              >
-                ID
-              </button>
-              <button
-                type="button"
-                className="guide-lang-btn"
-                aria-pressed={lang === 'en'}
-                onClick={() => setLang('en')}
-              >
-                EN
-              </button>
-            </div>
-            <button
-              type="button"
-              className="icon-btn icon-btn-sm"
-              aria-label="Close guide"
-              onClick={onClose}
-            >
+            <button type="button" className="icon-btn icon-btn-sm" aria-label="Close guide" onClick={onClose}>
               <i className="ri-close-line" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="guide-scroll">
-          <p className="guide-intro">{t.intro}</p>
+        <div className="segmented-tabs" role="tablist" aria-label="Guide sections">
+          <button
+            type="button"
+            role="tab"
+            className="segmented-tab"
+            aria-selected={tab === 'start'}
+            onClick={() => setTab('start')}
+          >
+            <i className="ri-compass-3-line" aria-hidden="true" />
+            <span>{t.tabStart}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="segmented-tab"
+            aria-selected={tab === 'features'}
+            onClick={() => setTab('features')}
+          >
+            <i className="ri-sparkling-line" aria-hidden="true" />
+            <span>{t.tabFeatures}</span>
+          </button>
+        </div>
 
-          <h3 className="guide-section-title">{t.setupTitle}</h3>
-          <div className="guide-list">
-            {t.steps.map((step, idx) => (
-              <div key={step.title} className="guide-item-card">
-                <span className="guide-step-badge" aria-hidden="true">
-                  {idx + 1}
-                </span>
-                <div className="guide-item-body">
-                  <div className="guide-item-title">
-                    <i className={step.icon} aria-hidden="true" />
-                    <span>{step.title}</span>
+        <div className="guide-scroll" role="tabpanel">
+          {tab === 'start' ? (
+            <>
+              <p className="guide-intro">{t.intro}</p>
+              <div className="guide-list">
+                {t.steps.map((step, idx) => (
+                  <div key={step.title} className="guide-item-card">
+                    <span className="guide-step-badge" aria-hidden="true">
+                      {idx + 1}
+                    </span>
+                    <div className="guide-item-body">
+                      <div className="guide-item-title">
+                        <i className={step.icon} aria-hidden="true" />
+                        <span>{step.title}</span>
+                      </div>
+                      <p className="guide-item-desc">{step.desc}</p>
+                    </div>
                   </div>
-                  <p className="guide-item-desc">{step.desc}</p>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
-
-          <h3 className="guide-section-title">{t.featuresTitle}</h3>
-          <div className="guide-feature-grid">
-            {t.features.map((feat) => (
-              <div key={feat.title} className="guide-feature-card">
-                <div className="guide-item-title">
-                  <i className={feat.icon} aria-hidden="true" />
-                  <span>{feat.title}</span>
+            </>
+          ) : (
+            <div className="guide-list">
+              {t.features.map((feat) => (
+                <div key={feat.title} className="guide-feature-card">
+                  <div className="guide-item-title">
+                    <i className={feat.icon} aria-hidden="true" />
+                    <span>{feat.title}</span>
+                  </div>
+                  <p className="guide-item-desc">{feat.desc}</p>
                 </div>
-                <p className="guide-item-desc">{feat.desc}</p>
-              </div>
-            ))}
-          </div>
-
-          <p className="guide-footer-note">{t.footerNote}</p>
+              ))}
+            </div>
+          )}
         </div>
 
         <button type="button" className="btn btn-primary btn-compact" onClick={onClose}>

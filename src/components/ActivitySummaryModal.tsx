@@ -12,7 +12,10 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { StaticRouteCanvas } from '@/components/RouteMapView';
+import { RouteFullscreenModal } from '@/components/RouteFullscreenModal';
 import { BrandLogo } from '@/components/BrandLogo';
+import { PaceCurveChart } from '@/components/PaceCurveChart';
+import { useI18n } from '@/lib/i18n';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
 import { findBestLap } from '@/engines/structured-guide';
 import {
@@ -56,12 +59,14 @@ export function ActivitySummaryModal({
   onRequestDiscard,
   onRequestDeleteHistory,
 }: ActivitySummaryModalProps) {
+  const { tr } = useI18n();
   const isFinished = snap.state === WORKOUT_STATES.FINISHED;
   const showSummary = isFinished || Boolean(detailActivity);
   const [splitsTab, setSplitsTab] = useState<SplitsTabMode>('intervals');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
 
   const activeId = isFinished ? snap.sessionId || 'current' : detailActivity?.id || null;
   const activeMode = isFinished
@@ -73,6 +78,7 @@ export function ActivitySummaryModal({
       setSaving(false);
       setSaveError(null);
       setShareOpen(false);
+      setMapExpanded(false);
       return;
     }
     setSplitsTab(
@@ -164,7 +170,7 @@ export function ActivitySummaryModal({
           </div>
           <div className="summary-title-row">
             <h1 id="summary-title" className="sheet-title">
-              {isFinished ? 'Activity Summary' : 'Activity Details'}
+              {isFinished ? tr('Activity Summary', 'Ringkasan Latihan') : tr('Activity Details', 'Detail Aktivitas')}
             </h1>
             <span className="pill pill-mode" data-mode={activeMode}>
               {getModeLabel(activeMode)}
@@ -198,7 +204,21 @@ export function ActivitySummaryModal({
       </div>
 
       <div className="summary-scroll">
-        <div className="summary-map-box">
+        <div
+          className={`summary-map-box${totalRoutePoints > 0 ? ' summary-map-interactive' : ''}`}
+          role={totalRoutePoints > 0 ? 'button' : undefined}
+          tabIndex={totalRoutePoints > 0 ? 0 : undefined}
+          aria-label={totalRoutePoints > 0 ? 'Expand route map for evaluation' : undefined}
+          onClick={() => {
+            if (totalRoutePoints > 0) setMapExpanded(true);
+          }}
+          onKeyDown={(e) => {
+            if (totalRoutePoints > 0 && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setMapExpanded(true);
+            }
+          }}
+        >
           <StaticRouteCanvas
             segments={segments}
             isOnline={snap.isOnline}
@@ -223,10 +243,16 @@ export function ActivitySummaryModal({
               Cool
             </span>
           </div>
+          {totalRoutePoints > 0 && (
+            <span className="summary-map-expand-pill" aria-hidden="true">
+              <i className="ri-fullscreen-line" />
+              <span>{tr('Expand', 'Perbesar')}</span>
+            </span>
+          )}
         </div>
 
         <div className="summary-hero-card">
-          <span className="metric-label">TOTAL DISTANCE</span>
+          <span className="metric-label">{tr('TOTAL DISTANCE', 'TOTAL JARAK')}</span>
           <div className="hero-metric-row">
             <span className="metric-hero tabular-nums">{formatDistanceKm(distanceMeters)}</span>
             <span className="metric-unit-hero">KM</span>
@@ -235,28 +261,22 @@ export function ActivitySummaryModal({
 
         <div className="summary-stats-grid">
           <div className="metric-card">
-            <span className="metric-label">AVG PACE</span>
+            <span className="metric-label">{tr('AVG PACE', 'PACE RATA-RATA')}</span>
             <div className="metric-value-row">
-              <span className="metric-secondary tabular-nums">
-                {formatPaceShort(averagePaceSecPerKm)}
-              </span>
+              <span className="metric-secondary tabular-nums">{formatPaceShort(averagePaceSecPerKm)}</span>
               <span className="metric-unit">/km</span>
             </div>
           </div>
           <div className="metric-card">
-            <span className="metric-label">MOVING</span>
+            <span className="metric-label">{tr('MOVING', 'GERAK')}</span>
             <div className="metric-value-row">
-              <span className="metric-secondary tabular-nums">
-                {formatDuration(movingTimeMs)}
-              </span>
+              <span className="metric-secondary tabular-nums">{formatDuration(movingTimeMs)}</span>
             </div>
           </div>
           <div className="metric-card">
-            <span className="metric-label">ELAPSED</span>
+            <span className="metric-label">{tr('ELAPSED', 'TOTAL')}</span>
             <div className="metric-value-row">
-              <span className="metric-secondary tabular-nums">
-                {formatDuration(elapsedTimeMs)}
-              </span>
+              <span className="metric-secondary tabular-nums">{formatDuration(elapsedTimeMs)}</span>
             </div>
           </div>
           <div className="metric-card">
@@ -364,6 +384,8 @@ export function ActivitySummaryModal({
           </div>
         </div>
 
+        <PaceCurveChart laps={laps} />
+
         <div className="splits-section">
           <div className="splits-header-bar">
             <h2 className="section-heading">
@@ -411,7 +433,7 @@ export function ActivitySummaryModal({
             onClick={() => void handleSave()}
           >
             <i className="ri-check-line" aria-hidden="true" />
-            <span>{saving ? 'SAVING...' : 'SAVE ACTIVITY'}</span>
+            <span>{saving ? tr('SAVING...', 'MENYIMPAN...') : tr('SAVE ACTIVITY', 'SIMPAN AKTIVITAS')}</span>
           </button>
           <button
             type="button"
@@ -420,12 +442,12 @@ export function ActivitySummaryModal({
             onClick={onRequestDiscard}
           >
             <i className="ri-delete-bin-line" aria-hidden="true" />
-            <span>Discard Activity</span>
+            <span>{tr('Discard Activity', 'Buang Aktivitas')}</span>
           </button>
         </div>
         <div className="modal-stack-actions" hidden={isFinished}>
           <button type="button" className="btn btn-secondary" onClick={onCloseDetail}>
-            Close
+            {tr('Close', 'Tutup')}
           </button>
           <button
             type="button"
@@ -433,7 +455,7 @@ export function ActivitySummaryModal({
             onClick={() => detailActivity && onRequestDeleteHistory(detailActivity.id)}
           >
             <i className="ri-delete-bin-line" aria-hidden="true" />
-            <span>Delete Activity</span>
+            <span>{tr('Delete Activity', 'Hapus Aktivitas')}</span>
           </button>
         </div>
       </div>
@@ -451,9 +473,21 @@ export function ActivitySummaryModal({
             effortRating,
             elevationGainMeters,
             bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
-            segments,
+            laps, segments,
           }}
           onClose={() => setShareOpen(false)}
+        />
+      )}
+      {mapExpanded && (
+        <RouteFullscreenModal
+          open
+          onClose={() => setMapExpanded(false)}
+          segments={segments}
+          isOnline={snap.isOnline}
+          isDaylight={isDaylight}
+          distanceMeters={distanceMeters}
+          averagePaceSecPerKm={averagePaceSecPerKm}
+          movingTimeMs={movingTimeMs}
         />
       )}
     </div>

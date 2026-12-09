@@ -8,6 +8,7 @@ import {
   type WorkoutManager,
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
+import { useI18n } from '@/lib/i18n';
 
 const HOLD_FINISH_MS = 1500;
 const HOLD_UNLOCK_MS = 1000;
@@ -131,6 +132,7 @@ function ActionControlsBase({
   onUnlockScreen,
   onRequestPausedFinish,
 }: ActionControlsProps) {
+  const { tr } = useI18n();
   const [holdHintVisible, setHoldHintVisible] = useState(false);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -208,9 +210,9 @@ function ActionControlsBase({
   const startLabel =
     snap.state === WORKOUT_STATES.IDLE
       ? snap.gpsPermissionStatus === 'acquiring'
-        ? 'ACQUIRING GPS...'
-        : 'WAITING FOR GPS'
-      : 'START';
+        ? tr('ACQUIRING GPS...', 'MENCARI GPS...')
+        : tr('WAITING FOR GPS', 'MENUNGGU GPS')
+      : tr('START', 'MULAI');
 
   return (
     <>
@@ -251,7 +253,7 @@ function ActionControlsBase({
             aria-hidden="true"
           />
           <span>
-            Voice: <strong>{!caps.speechSupported ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}</strong>
+            {tr('Voice:', 'Suara:')} <strong>{!caps.speechSupported ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}</strong>
           </span>
         </button>
 
@@ -265,7 +267,7 @@ function ActionControlsBase({
         >
           <i className="ri-smartphone-line" aria-hidden="true" />
           <span>
-            Haptic:{' '}
+            {tr('Haptic:', 'Getar:')}{' '}
             <strong>{!caps.vibrationSupported ? 'N/A' : hapticEnabled ? 'ON' : 'OFF'}</strong>
           </span>
         </button>
@@ -273,7 +275,7 @@ function ActionControlsBase({
 
       <footer className="action-controls">
         <div className="hold-hint-toast" hidden={!holdHintVisible}>
-          Hold finish button for 1.5 seconds to end workout.
+          {tr('Hold finish button for 1.5 seconds to end workout.', 'Tahan tombol selesai 1,5 detik untuk mengakhiri latihan.')}
         </div>
 
         <div className="controls-row" hidden={!isPreRun}>
@@ -289,16 +291,25 @@ function ActionControlsBase({
         </div>
 
         <div
-          className="controls-row controls-split"
+          className="controls-row controls-triple"
           hidden={!(isRecording && !isScreenLocked)}
         >
+          <button
+            type="button"
+            className="btn btn-secondary btn-lap"
+            aria-label="Mark manual lap"
+            onClick={() => manager.recordManualLap()}
+          >
+            <i className="ri-flag-2-line" aria-hidden="true" />
+            <span>LAP</span>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-major"
             onClick={() => manager.pauseWorkout()}
           >
             <i className="ri-pause-fill" aria-hidden="true" />
-            <span>PAUSE</span>
+            <span>{tr('PAUSE', 'JEDA')}</span>
           </button>
           <HoldButton
             durationMs={HOLD_FINISH_MS}
@@ -307,7 +318,7 @@ function ActionControlsBase({
             onShortTap={showHoldHint}
           >
             <i className="ri-stop-circle-line" aria-hidden="true" />
-            <span>HOLD</span>
+            <span>{tr('HOLD', 'TAHAN')}</span>
           </HoldButton>
         </div>
 
@@ -318,7 +329,7 @@ function ActionControlsBase({
             onClick={() => manager.resumeWorkout()}
           >
             <i className="ri-play-fill" aria-hidden="true" />
-            <span>RESUME</span>
+            <span>{tr('RESUME', 'LANJUT')}</span>
           </button>
           <button
             type="button"
@@ -326,7 +337,7 @@ function ActionControlsBase({
             onClick={onRequestPausedFinish}
           >
             <i className="ri-stop-circle-line" aria-hidden="true" />
-            <span>FINISH</span>
+            <span>{tr('FINISH', 'SELESAI')}</span>
           </button>
         </div>
 
@@ -336,7 +347,7 @@ function ActionControlsBase({
         >
           <div className="lock-awake-hint">
             <i className="ri-lock-2-line" aria-hidden="true" />
-            <span>Touch locked · Screen kept awake for GPS</span>
+            <span>{tr('Touch locked · Screen kept awake for GPS', 'Layar terkunci · Tetap menyala untuk GPS')}</span>
           </div>
           <HoldButton
             durationMs={HOLD_UNLOCK_MS}
@@ -345,7 +356,7 @@ function ActionControlsBase({
             onComplete={onUnlockScreen}
           >
             <i className="ri-lock-unlock-line" aria-hidden="true" />
-            <span>HOLD TO UNLOCK (1s)</span>
+            <span>{tr('HOLD TO UNLOCK (1s)', 'TAHAN UNTUK BUKA (1d)')}</span>
           </HoldButton>
         </div>
       </footer>
@@ -358,7 +369,7 @@ function ActionControlsBase({
         hidden={countdownVal === null}
       >
         <div className="countdown-card">
-          <span className="metric-label">GET READY</span>
+          <span className="metric-label">{tr('GET READY', 'BERSIAP')}</span>
           <div key={countdownVal ?? 3} className="countdown-digit tabular-nums">
             {countdownVal ?? 3}
           </div>
@@ -367,7 +378,7 @@ function ActionControlsBase({
             className="btn btn-secondary btn-compact"
             onClick={cancelCountdown}
           >
-            Cancel
+            {tr('Cancel', 'Batal')}
           </button>
         </div>
       </div>

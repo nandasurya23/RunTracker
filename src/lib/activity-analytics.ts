@@ -1,0 +1,200 @@
+import type { SavedActivityRecord } from '@/engines/workout-manager';
+
+export interface WeeklyMileageBucket {
+  weekStartMs: number;
+  label: string;
+  distanceMeters: number;
+  count: number;
+  isCurrentWeek: boolean;
+}
+
+export interface PersonalRecordEntry {
+  valueLabel: string;
+  subLabel: string;
+  activityId: string;
+}
+
+export interface TrainingDashboardStats {
+  totalRuns: number;
+  totalDistanceMeters: number;
+  thisWeekDistanceMeters: number;
+  thisWeekCount: number;
+  thisMonthDistanceMeters: number;
+  weeklyStreak: number;
+  weeklyBuckets: WeeklyMileageBucket[];
+  prs: {
+    fastest1k: PersonalRecordEntry | null;
+    fastest5k: PersonalRecordEntry | null;
+    fastest10k: PersonalRecordEntry | null;
+    longestRun: PersonalRecordEntry | null;
+  };
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getMondayStartMs(tsMs: number): number {
+  const d = new Date(tsMs);
+  const day = d.getDay(); // 0=Sun..6=Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + diffToMonday);
+  return d.getTime();
+}
+
+function formatShortPace(secPerKm: number): string {
+  const total = Math.round(secPerKm);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} /km`;
+}
+
+function formatShortDur(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatWeekLabel(weekStartMs: number, isCurrent: boolean): string {
+  if (isCurrent) return 'Now';
+  const d = new Date(weekStartMs);
+  return `${d.getDate()}/${d.getMonth() + 1}`;
+}
+
+/**
+ * Computes weekly mileage buckets, running streak, and automatic Personal Records
+ * strictly from local IndexedDB saved activities.
+ */
+export function computeTrainingStats(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  nowMs = Date.now()
+): TrainingDashboardStats {
+  const currentWeekStart = getMondayStartMs(nowMs);
+  const nowDate = new Date(nowMs);
+  const monthStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
+
+  const weekMap = new Map<number, { distanceMeters: number; count: number }>();
+  let totalDistanceMeters = 0;
+  let thisMonthDistanceMeters = 0;
+
+  let best1kSec = Infinity;
+  let best1kId = '';
+  let best5kTimeMs = Infinity;
+  let best5kPace = Infinity;
+  let best5kId = '';
+  let best10kTimeMs = Infinity;
+  let best10kPace = Infinity;
+  let best10kId = '';
+  let longestDist = 0;
+  let longestId = '';
+
+  for (const act of activities) {
+    const dist = Math.max(0, act.distanceMeters || 0);
+    const movingMs = Math.max(0, act.movingTimeMs || 0);
+    const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || nowMs;
+    totalDistanceMeters += dist;
+    if (ts >= monthStartMs) thisMonthDistanceMeters += dist;
+
+    const wk = getMondayStartMs(ts);
+    const curWk = weekMap.get(wk) || { distanceMeters: 0, count: 0 };
+    curWk.distanceMeters += dist;
+    curWk.count += 1;
+    weekMap.set(wk, curWk);
+
+    if (dist > longestDist) {
+      longestDist = dist;
+      longestId = act.id;
+    }
+
+    // Best 1K from recorded 1 KM laps (most accurate), fallback to whole run if >= 1000m
+    if (Array.isArray(act.laps) && act.laps.length > 0) {
+      for (const lap of act.laps) {
+        const p = lap.splitPaceSecPerKm;
+        if (typeof p === 'number' && Number.isFinite(p) && p > 120 && p < best1kSec) {
+          best1kSec = p;
+          best1kId = act.id;
+        }
+      }
+    } else if (dist >= 1000 && movingMs > 0) {
+      const p = movingMs / 1000 / (dist / 1000);
+      if (Number.isFinite(p) && p > 120 && p < best1kSec) {
+        best1kSec = p;
+        best1kId = act.id;
+      }
+    }
+
+    // Best 5K & 10K from activities reaching the target distance
+    if (dist >= 5000 && movingMs > 0) {
+      const est5kMs = (movingMs / dist) * 5000;
+      const pace = est5kMs / 1000 / 5;
+      if (pace > 140 && est5kMs < best5kTimeMs) {
+        best5kTimeMs = est5kMs;
+        best5kPace = pace;
+        best5kId = act.id;
+      }
+    }
+    if (dist >= 10000 && movingMs > 0) {
+      const est10kMs = (movingMs / dist) * 10000;
+      const pace = est10kMs / 1000 / 10;
+      if (pace > 150 && est10kMs < best10kTimeMs) {
+        best10kTimeMs = est10kMs;
+        best10kPace = pace;
+        best10kId = act.id;
+      }
+    }
+  }
+
+  // Build 6-week bar chart buckets (oldest -> newest)
+  const weeklyBuckets: WeeklyMileageBucket[] = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const wkStart = currentWeekStart - i * WEEK_MS;
+    const rec = weekMap.get(wkStart);
+    weeklyBuckets.push({
+      weekStartMs: wkStart,
+      label: formatWeekLabel(wkStart, i === 0),
+      distanceMeters: rec?.distanceMeters || 0,
+      count: rec?.count || 0,
+      isCurrentWeek: i === 0,
+    });
+  }
+
+  // Calculate consecutive active weeks streak (starting from current week, or previous week if current is 0)
+  let weeklyStreak = 0;
+  let probeWk = weekMap.has(currentWeekStart) ? currentWeekStart : currentWeekStart - WEEK_MS;
+  while (weekMap.has(probeWk)) {
+    weeklyStreak += 1;
+    probeWk -= WEEK_MS;
+  }
+
+  const thisWeek = weekMap.get(currentWeekStart);
+
+  return {
+    totalRuns: activities.length,
+    totalDistanceMeters,
+    thisWeekDistanceMeters: thisWeek?.distanceMeters || 0,
+    thisWeekCount: thisWeek?.count || 0,
+    thisMonthDistanceMeters,
+    weeklyStreak,
+    weeklyBuckets,
+    prs: {
+      fastest1k:
+        best1kSec < Infinity
+          ? { valueLabel: formatShortPace(best1kSec), subLabel: 'Best 1K Split', activityId: best1kId }
+          : null,
+      fastest5k:
+        best5kTimeMs < Infinity
+          ? { valueLabel: formatShortDur(best5kTimeMs), subLabel: formatShortPace(best5kPace), activityId: best5kId }
+          : null,
+      fastest10k:
+        best10kTimeMs < Infinity
+          ? { valueLabel: formatShortDur(best10kTimeMs), subLabel: formatShortPace(best10kPace), activityId: best10kId }
+          : null,
+      longestRun:
+        longestDist > 0
+          ? { valueLabel: `${(longestDist / 1000).toFixed(2)} km`, subLabel: 'Longest Session', activityId: longestId }
+          : null,
+    },
+  };
+}

@@ -17,6 +17,11 @@ import {
   DEFAULT_INTERVAL_CONFIG, DEFAULT_TEMPO_CONFIG, StructuredWorkoutEngine, findBestLap,
   normalizeIntervalConfig, normalizeTempoConfig, type IntervalWorkoutConfig, type TempoWorkoutConfig,
 } from './structured-guide';
+import {
+  DEFAULT_HYDRATION_ALERT, DEFAULT_VIRTUAL_PACER, computeVirtualPacerSnapshot,
+  normalizeHydrationConfig, normalizeVirtualPacerConfig,
+  type HydrationAlertConfig, type VirtualPacerConfig,
+} from './virtual-pacer';
 import { WORKOUT_STATES } from './workout-types';
 import type {
   AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
@@ -34,6 +39,10 @@ export interface SessionOpsHost {
   runWalkConfig: RunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
   tempoConfig: TempoWorkoutConfig;
+  virtualPacer: VirtualPacerConfig;
+  hydrationAlert: HydrationAlertConfig;
+  lastPacerCheckIndex: number;
+  lastHydrationCheckIndex: number;
   structuredGuide: StructuredWorkoutEngine;
   elevationTracker: ElevationGainTracker;
   autoPause: AutoPauseDetector;
@@ -137,6 +146,8 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
       prefs.tempoConfig as Partial<TempoWorkoutConfig> | undefined,
       DEFAULT_TEMPO_CONFIG
     );
+    host.virtualPacer = normalizeVirtualPacerConfig(prefs.virtualPacer as Partial<VirtualPacerConfig> | undefined, DEFAULT_VIRTUAL_PACER);
+    host.hydrationAlert = normalizeHydrationConfig(prefs.hydrationAlert as Partial<HydrationAlertConfig> | undefined, DEFAULT_HYDRATION_ALERT);
     host.intervalGuide.configure(host.runWalkConfig);
     host.config = getGpsConfigForMode(host.activityMode);
     host.trackProcessor.setConfig(host.config);
@@ -415,6 +426,12 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     runWalkConfig: host.runWalkConfig,
     intervalConfig: host.intervalConfig,
     tempoConfig: host.tempoConfig,
+    virtualPacer: host.virtualPacer,
+    hydrationAlert: host.hydrationAlert,
+    virtualPacerStatus:
+      host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED
+        ? computeVirtualPacerSnapshot(host.virtualPacer, movingTimeMs, host.movingDistanceMeters)
+        : null,
     structuredGuide: structuredSnap,
     elevationGainMeters: host.elevationTracker.getGainMeters(),
     bestLap: findBestLap(host.laps),
@@ -443,21 +460,11 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     movingTimeMs,
     elapsedTimeMs,
     currentPaceSecPerKm,
-    averagePaceSecPerKm: calculateAveragePaceSecPerKm(
-      movingTimeMs,
-      host.movingDistanceMeters,
-      host.config
-    ),
+    averagePaceSecPerKm: calculateAveragePaceSecPerKm(movingTimeMs, host.movingDistanceMeters, host.config),
     laps: host.laps,
     intervalGuide: intervalSnap,
-    intervalSplits:
-      host.state === WORKOUT_STATES.FINISHED
-        ? host.intervalSplits
-        : intervalSnap?.intervalSplits || structuredSnap?.splits || [],
-    phaseSummary:
-      host.state === WORKOUT_STATES.FINISHED
-        ? host.phaseSummary
-        : intervalSnap?.phaseSummary || null,
+    intervalSplits: host.state === WORKOUT_STATES.FINISHED ? host.intervalSplits : intervalSnap?.intervalSplits || structuredSnap?.splits || [],
+    phaseSummary: host.state === WORKOUT_STATES.FINISHED ? host.phaseSummary : intervalSnap?.phaseSummary || null,
     effortRating: host.effortRating,
     steps: stepSnap.steps,
     stepSensor: stepSnap,

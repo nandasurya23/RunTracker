@@ -149,6 +149,19 @@ export function buildSpeechText(
       return 'Slightly too fast. Ease back to target pace.';
     case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
       return 'Slightly behind target pace. Pick it up gently.';
+    case WORKOUT_EVENTS.MANUAL_LAP: {
+      const lapNo = payload.lapNumber ?? 1;
+      const durText = formatDurationSpeech(payload.durationSec || 0);
+      return durText ? `Lap ${lapNo}. ${durText}.` : `Lap ${lapNo} marked.`;
+    }
+    case WORKOUT_EVENTS.PACER_UPDATE: {
+      const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
+      if (payload.pacerStatus === 'ahead') return `Pacer update. ${absM} meters ahead of target.`;
+      if (payload.pacerStatus === 'behind') return `Pacer update. ${absM} meters behind target.`;
+      return 'Pacer update. Right on target pace.';
+    }
+    case WORKOUT_EVENTS.HYDRATION_REMINDER:
+      return 'Hydration reminder. Take a sip of water.';
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
@@ -290,6 +303,34 @@ export function buildVisualNotice(
       return { eventType, tone: 'warning', title: 'Tempo: Too Fast', detail: 'Ease back slightly to stay steady.' };
     case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
       return { eventType, tone: 'warning', title: 'Tempo: Too Slow', detail: 'Pick up your pace slightly.' };
+    case WORKOUT_EVENTS.MANUAL_LAP:
+      return {
+        eventType,
+        tone: 'good',
+        title: `Manual Lap ${payload.lapNumber ?? 1}`,
+        detail: `${((payload.distanceMeters || 0) / 1000).toFixed(2)} km • ${payload.splitPaceLabel || '--:--'} /km`,
+      };
+    case WORKOUT_EVENTS.PACER_UPDATE: {
+      const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
+      return {
+        eventType,
+        tone: payload.pacerStatus === 'behind' ? 'warning' : 'good',
+        title:
+          payload.pacerStatus === 'ahead'
+            ? `Pacer: +${absM}m Ahead`
+            : payload.pacerStatus === 'behind'
+              ? `Pacer: -${absM}m Behind`
+              : 'Pacer: On Target',
+        detail: 'Virtual pacer check-in.',
+      };
+    }
+    case WORKOUT_EVENTS.HYDRATION_REMINDER:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Hydration & Fuel Check',
+        detail: 'Take a sip of water or fuel up to stay strong.',
+      };
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceLabel = payload.splitPaceLabel || '--:--';

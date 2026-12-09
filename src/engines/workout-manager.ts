@@ -4,59 +4,34 @@
  */
 
 import {
-  ACCURACY_LEVELS,
-  DEFAULT_GPS_CONFIG,
-  GPS_ERROR_CODES,
-  GpsTrackProcessor,
-  GpsWatcher,
-  getGpsConfigForMode,
+  ACCURACY_LEVELS, DEFAULT_GPS_CONFIG, GPS_ERROR_CODES, GpsTrackProcessor, GpsWatcher, getGpsConfigForMode,
 } from './gps-engine';
 import { AudioHapticManager, WORKOUT_EVENTS } from './audio-manager';
 import { StorageManager } from './storage-manager';
 import { StepCounterEngine } from './step-counter';
 import {
-  ACTIVITY_MODES,
-  DEFAULT_RUN_WALK_CONFIG,
-  INTERVAL_PHASES,
-  IntervalGuideEngine,
-  computePhaseSummaryFromSplits,
+  ACTIVITY_MODES, DEFAULT_RUN_WALK_CONFIG, INTERVAL_PHASES, IntervalGuideEngine, computePhaseSummaryFromSplits,
 } from './interval-guide';
 import { WakeLockController } from './wake-lock';
 import { AutoPauseDetector } from './workout-goals';
 import { ElevationGainTracker } from './gps-elevation';
 import {
-  DEFAULT_INTERVAL_CONFIG,
-  DEFAULT_TEMPO_CONFIG,
-  StructuredWorkoutEngine,
-  normalizeIntervalConfig,
-  normalizeTempoConfig,
-  type IntervalWorkoutConfig,
-  type TempoWorkoutConfig,
+  DEFAULT_INTERVAL_CONFIG, DEFAULT_TEMPO_CONFIG, StructuredWorkoutEngine,
+  normalizeIntervalConfig, normalizeTempoConfig, type IntervalWorkoutConfig, type TempoWorkoutConfig,
 } from './structured-guide';
 import {
-  dispatchIntervalCues,
-  runAnnounceLiveStatus,
-  runFinishWorkout,
-  runPauseWorkout,
-  runResumeWorkout,
-  runStartWorkout,
-  runWorkoutTick,
-  type TransitionHost,
+  DEFAULT_HYDRATION_ALERT, DEFAULT_VIRTUAL_PACER,
+  normalizeHydrationConfig, normalizeVirtualPacerConfig,
+  type HydrationAlertConfig, type VirtualPacerConfig,
+} from './virtual-pacer';
+import {
+  dispatchIntervalCues, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
+  runRecordManualLap, runResumeWorkout, runStartWorkout, runWorkoutTick, type TransitionHost,
 } from './workout-helpers';
+import { checkGpsWatchdog, handleGpsError, handleGpsPosition, type GpsSessionHost } from './workout-gps-handler';
 import {
-  checkGpsWatchdog,
-  handleGpsError,
-  handleGpsPosition,
-  type GpsSessionHost,
-} from './workout-gps-handler';
-import {
-  buildWorkoutSnapshot,
-  runDiscardActivity,
-  runFlushActiveSnapshot,
-  runInitSession,
-  runRecoverSession,
-  runSaveActivity,
-  type SessionOpsHost,
+  buildWorkoutSnapshot, runDiscardActivity, runFlushActiveSnapshot,
+  runInitSession, runRecoverSession, runSaveActivity, type SessionOpsHost,
 } from './workout-session-ops';
 import { WORKOUT_STATES } from './workout-types';
 import type {
@@ -85,6 +60,10 @@ export class WorkoutManager {
   runWalkConfig: RunWalkConfig = { ...DEFAULT_RUN_WALK_CONFIG };
   intervalConfig: IntervalWorkoutConfig = { ...DEFAULT_INTERVAL_CONFIG };
   tempoConfig: TempoWorkoutConfig = { ...DEFAULT_TEMPO_CONFIG };
+  virtualPacer: VirtualPacerConfig = { ...DEFAULT_VIRTUAL_PACER };
+  hydrationAlert: HydrationAlertConfig = { ...DEFAULT_HYDRATION_ALERT };
+  lastPacerCheckIndex = 0;
+  lastHydrationCheckIndex = 0;
   structuredGuide = new StructuredWorkoutEngine();
   elevationTracker = new ElevationGainTracker();
   autoPause = new AutoPauseDetector();
@@ -192,6 +171,8 @@ export class WorkoutManager {
     this.phaseSummary = null;
     this.lastLapBoundaryMovingMs = 0;
     this.lastBreathCheckIndex = 0;
+    this.lastPacerCheckIndex = 0;
+    this.lastHydrationCheckIndex = 0;
     this.effortRating = null;
     this.dirtySnapshot = false;
     this.trackPoints = [];
@@ -354,6 +335,7 @@ export class WorkoutManager {
   pauseWorkout(isAuto = false): boolean { return runPauseWorkout(this as unknown as TransitionHost, isAuto); }
   resumeWorkout(isAuto = false): boolean { return runResumeWorkout(this as unknown as TransitionHost, isAuto); }
   finishWorkout(): boolean { return runFinishWorkout(this as unknown as TransitionHost); }
+  recordManualLap(): boolean { return runRecordManualLap(this as unknown as TransitionHost); }
   saveActivity(): Promise<SaveActivityResult> { return runSaveActivity(this as unknown as SessionOpsHost); }
   discardActivity(): Promise<void> { return runDiscardActivity(this as unknown as SessionOpsHost); }
   recoverSession(action: RecoveryAction): Promise<void> { return runRecoverSession(this as unknown as SessionOpsHost, action); }
@@ -453,6 +435,24 @@ export class WorkoutManager {
     void this.flushActiveSnapshot('effort_rating');
   }
 
+  async updateVirtualPacer(partial: Partial<VirtualPacerConfig>): Promise<void> {
+    this.virtualPacer = normalizeVirtualPacerConfig(partial, this.virtualPacer);
+    await this.updatePreferences({ virtualPacer: this.virtualPacer });
+  }
+  async updateHydrationAlert(partial: Partial<HydrationAlertConfig>): Promise<void> {
+    this.hydrationAlert = normalizeHydrationConfig(partial, this.hydrationAlert);
+    await this.updatePreferences({ hydrationAlert: this.hydrationAlert });
+  }
+  async restoreActivitiesFromBackup(records: ReadonlyArray<SavedActivityRecord>): Promise<number> {
+    const count = (await this.storageManager.importCompletedActivities?.(records)) ?? 0;
+    if (count > 0) {
+      this.savedActivities = await this.storageManager.listCompletedActivities();
+      this.historyVersion += 1;
+      this.emit();
+    }
+    return count;
+  }
+
   async updatePreferences(partial: PreferencesPatch): Promise<void> {
     this.userMutatedBeforeInit = true;
     this.audioManager.unlockAudio();
@@ -473,6 +473,8 @@ export class WorkoutManager {
       runWalkConfig: this.runWalkConfig,
       intervalConfig: this.intervalConfig,
       tempoConfig: this.tempoConfig,
+      virtualPacer: this.virtualPacer,
+      hydrationAlert: this.hydrationAlert,
     });
   }
 

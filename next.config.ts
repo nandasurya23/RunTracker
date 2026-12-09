@@ -9,8 +9,8 @@ const CSP_DIRECTIVES = [
   "font-src 'self' https://cdn.jsdelivr.net data:",
   "img-src 'self' data: blob: https://tile.openstreetmap.org",
   isDev
-    ? "connect-src 'self' ws: wss: https://tile.openstreetmap.org https://cdn.jsdelivr.net"
-    : "connect-src 'self' https://tile.openstreetmap.org https://cdn.jsdelivr.net",
+    ? "connect-src 'self' ws: wss: https://tile.openstreetmap.org https://routing.openstreetmap.de https://cdn.jsdelivr.net"
+    : "connect-src 'self' https://tile.openstreetmap.org https://routing.openstreetmap.de https://cdn.jsdelivr.net",
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",

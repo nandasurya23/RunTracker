@@ -16,7 +16,32 @@ import {
   type ScreenPoint,
 } from '@/lib/route-geometry';
 
-export type StoryCardTheme = 'dark' | 'light' | 'transparent';
+import {
+  analyzePhotoTone,
+  resolveStoryPalette,
+  type PhotoToneMode,
+  type PhotoToneSample,
+} from '@/lib/photo-tone';
+import {
+  renderGlassTemplate,
+  renderPolaroidTemplate,
+  renderPosterTemplate,
+} from '@/lib/story-templates';
+import { renderKineticTypeTemplate, renderSplitsTemplate } from '@/lib/story-templates-extra';
+
+export type { PhotoToneMode, PhotoToneSample };
+export { analyzePhotoTone };
+
+export type StoryCardTheme =
+  | 'dark'
+  | 'poster'
+  | 'glass'
+  | 'polaroid'
+  | 'splits'
+  | 'kinetic'
+  | 'light'
+  | 'minimal'
+  | 'transparent';
 
 export interface StoryCardData {
   activityMode: string;
@@ -28,6 +53,7 @@ export interface StoryCardData {
   effortRating?: EffortRating;
   elevationGainMeters?: number | null;
   bestLapPaceSecPerKm?: number | null;
+  laps?: ReadonlyArray<{ lapIndex?: number; splitPaceSecPerKm: number }>;
   segments: ReadonlyArray<RouteSegment>;
 }
 
@@ -133,10 +159,14 @@ function drawRouteInBox(
     for (const pt of seg.points || []) allPts.push(pt);
   }
   if (allPts.length < 2) {
-    ctx.fillStyle = theme === 'light' ? '#64748b' : 'rgba(248, 250, 252, 0.5)';
-    ctx.font = '600 32px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.save();
+    ctx.fillStyle = theme === 'light' ? '#64748b' : 'rgba(248, 250, 252, 0.42)';
+    const fontSize = box.w < 420 ? 22 : 28;
+    ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('No GPS route recorded', box.x + box.w / 2, box.y + box.h / 2);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('No GPS route recorded', box.x + box.w / 2, box.y + box.h / 2, box.w - 32);
+    ctx.restore();
     return;
   }
 
@@ -247,10 +277,55 @@ function drawRouteInBox(
   ctx.restore();
 }
 
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  w: number,
+  h: number,
+  rect?: { x: number; y: number; w: number; h: number; scrim?: boolean; scrimRgb?: string }
+): void {
+  const dx = rect?.x ?? 0;
+  const dy = rect?.y ?? 0;
+  const dw = rect?.w ?? w;
+  const dh = rect?.h ?? h;
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = dw / dh;
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  if (rect?.scrim === false) return;
+
+  const rgb = rect?.scrimRgb || '7, 9, 12';
+  const topGrad = ctx.createLinearGradient(0, dy, 0, dy + 420);
+  topGrad.addColorStop(0, `rgba(${rgb}, 0.72)`);
+  topGrad.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(dx, dy, dw, 420);
+
+  const botGrad = ctx.createLinearGradient(0, dy + dh - 820, 0, dy + dh);
+  botGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+  botGrad.addColorStop(0.45, `rgba(${rgb}, 0.62)`);
+  botGrad.addColorStop(1, `rgba(${rgb}, 0.88)`);
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(dx, dy + dh - 820, dw, 820);
+}
+
 export function renderStoryCardCanvas(
   canvas: HTMLCanvasElement,
   data: StoryCardData,
-  theme: StoryCardTheme
+  theme: StoryCardTheme,
+  backgroundImage?: HTMLImageElement | null,
+  toneMode: PhotoToneMode = 'auto',
+  photoSample?: PhotoToneSample | null
 ): void {
   canvas.width = STORY_W;
   canvas.height = STORY_H;
@@ -258,33 +333,41 @@ export function renderStoryCardCanvas(
   if (!ctx) return;
 
   ctx.clearRect(0, 0, STORY_W, STORY_H);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 
-  const isLight = theme === 'light';
   const isTransparent = theme === 'transparent';
+  const hasPhoto = Boolean(backgroundImage && !isTransparent);
+  const sample = hasPhoto ? photoSample ?? analyzePhotoTone(backgroundImage!) : null;
+  const palette = resolveStoryPalette(sample, toneMode, theme === 'light');
 
-  if (!isTransparent) {
+  const helpers = { traceRoundedRect, drawBrandLogoCanvas, drawRouteInBox, drawCoverImage };
+  if (theme === 'poster') return renderPosterTemplate(ctx, data, backgroundImage, palette, helpers);
+  if (theme === 'glass') return renderGlassTemplate(ctx, data, backgroundImage, palette, helpers);
+  if (theme === 'polaroid') return renderPolaroidTemplate(ctx, data, backgroundImage, palette, helpers);
+  if (theme === 'splits') return renderSplitsTemplate(ctx, data, backgroundImage, palette, helpers);
+  if (theme === 'kinetic') return renderKineticTypeTemplate(ctx, data, backgroundImage, palette, helpers);
+
+  const isMinimal = theme === 'minimal';
+  const isLight = palette.isLight;
+
+  if (hasPhoto && backgroundImage) {
+    drawCoverImage(ctx, backgroundImage, STORY_W, STORY_H, { x: 0, y: 0, w: STORY_W, h: STORY_H, scrim: true, scrimRgb: palette.scrimRgb });
+  } else if (!isTransparent) {
     ctx.fillStyle = isLight ? '#f3f5f8' : '#0b0d10';
     ctx.fillRect(0, 0, STORY_W, STORY_H);
   }
 
-  const primaryText = isLight ? '#0b0d10' : '#f8fafc';
-  const secondaryText = isLight ? '#475569' : '#94a3b8';
-  const accentText = isLight ? '#059669' : '#00dc82';
-  const cardBg = isTransparent
-    ? 'rgba(11, 13, 16, 0.56)'
-    : isLight
-      ? '#ffffff'
-      : '#14181f';
-  const borderStroke = isTransparent
-    ? 'rgba(248, 250, 252, 0.16)'
-    : isLight
-      ? '#cbd5e1'
-      : '#262e3b';
+  const primaryText = palette.primaryText;
+  const secondaryText = palette.secondaryText;
+  const accentText = palette.accent;
+  const cardBg = isTransparent || hasPhoto ? palette.surfaceGlass : isLight ? '#ffffff' : '#14181f';
+  const borderStroke = palette.hairline;
 
   // Top Header (PACELINE Logo + Wordmark + Mode + Date)
   drawBrandLogoCanvas(ctx, 84, 100, 68, isLight);
   ctx.textAlign = 'left';
-  ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+  ctx.fillStyle = primaryText;
   ctx.font = '800 44px -apple-system, BlinkMacSystemFont, sans-serif';
   ctx.fillText('PACELINE', 170, 149);
 
@@ -298,8 +381,10 @@ export function renderStoryCardCanvas(
   ctx.fillText(subMeta, 84, 214);
 
   // Route Visual Container
-  const mapBox = { x: 84, y: 268, w: STORY_W - 168, h: 860 };
-  if (!isTransparent) {
+  const mapBox = isMinimal
+    ? { x: 84, y: 820, w: 360, h: 360 }
+    : { x: 84, y: 268, w: STORY_W - 168, h: 860 };
+  if (!isTransparent && !hasPhoto && !isMinimal) {
     ctx.fillStyle = isLight ? '#e8edf3' : '#10141a';
     ctx.strokeStyle = borderStroke;
     ctx.lineWidth = 3;
@@ -307,7 +392,7 @@ export function renderStoryCardCanvas(
     ctx.fill();
     ctx.stroke();
   }
-  drawRouteInBox(ctx, data.segments, mapBox, theme);
+  drawRouteInBox(ctx, data.segments, mapBox, palette.routeTheme);
 
   // Hero Distance Block
   const metricsY = 1210;
@@ -343,36 +428,21 @@ export function renderStoryCardCanvas(
   ctx.stroke();
 
   // Secondary 2 or 3 columns (Avg Pace, Moving Time, optional Steps / Best KM / Elev Gain)
-  const hasSteps =
-    data.activityMode === 'walk' &&
-    typeof data.steps === 'number' &&
-    Number.isFinite(data.steps);
-  const hasBestKm =
-    typeof data.bestLapPaceSecPerKm === 'number' && Number.isFinite(data.bestLapPaceSecPerKm);
-  const hasElev =
-    typeof data.elevationGainMeters === 'number' && Number.isFinite(data.elevationGainMeters);
-  const cols = hasSteps
-    ? [
-        { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-        { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
-        { label: 'STEPS', value: data.steps!.toLocaleString('en-US') },
-      ]
+  const hasSteps = data.activityMode === 'walk' && typeof data.steps === 'number' && Number.isFinite(data.steps);
+  const hasBestKm = typeof data.bestLapPaceSecPerKm === 'number' && Number.isFinite(data.bestLapPaceSecPerKm);
+  const hasElev = typeof data.elevationGainMeters === 'number' && Number.isFinite(data.elevationGainMeters);
+  const baseCols = [
+    { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
+    { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
+  ];
+  const thirdCol = hasSteps
+    ? { label: 'STEPS', value: data.steps!.toLocaleString('en-US') }
     : hasBestKm
-      ? [
-          { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-          { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
-          { label: 'BEST KM', value: `${formatPaceShort(data.bestLapPaceSecPerKm)} /km` },
-        ]
+      ? { label: 'BEST KM', value: `${formatPaceShort(data.bestLapPaceSecPerKm)} /km` }
       : hasElev
-        ? [
-            { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-            { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
-            { label: 'ELEV GAIN', value: `+${data.elevationGainMeters} m` },
-          ]
-        : [
-            { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-            { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
-          ];
+        ? { label: 'ELEV GAIN', value: `+${data.elevationGainMeters} m` }
+        : null;
+  const cols = thirdCol ? [...baseCols, thirdCol] : baseCols;
 
   const innerW = STORY_W - 168;
   const colW = innerW / cols.length;
@@ -395,12 +465,8 @@ export function renderStoryCardCanvas(
   ctx.fillText('Recorded with PACELINE • GPS Running Tracker', STORY_W / 2, STORY_H - 76);
 }
 
-export async function exportStoryCanvasBlob(
-  canvas: HTMLCanvasElement
-): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png');
-  });
+export async function exportStoryCanvasBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
 }
 
 export async function shareOrDownloadStoryBlob(
@@ -408,25 +474,15 @@ export async function shareOrDownloadStoryBlob(
   filename: string,
   preferNativeShare: boolean
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  if (
-    preferNativeShare &&
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof File !== 'undefined'
-  ) {
+  if (preferNativeShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
     const file = new File([blob], filename, { type: 'image/png' });
-    const shareData: ShareData = {
-      title: 'My PACELINE Activity',
-      files: [file],
-    };
+    const shareData: ShareData = { title: 'My PACELINE Activity', files: [file] };
     if (!navigator.canShare || navigator.canShare(shareData)) {
       try {
         await navigator.share(shareData);
         return 'shared';
       } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') {
-          return 'cancelled';
-        }
+        if ((err as { name?: string })?.name === 'AbortError') return 'cancelled';
       }
     }
   }

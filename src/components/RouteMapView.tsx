@@ -59,13 +59,14 @@ function RouteMapViewBase({
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
+    const isPreRun = snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
     const rafId = requestAnimationFrame(() => {
       renderer.render({
         segments: snap.segments,
         guideRoute: guideRoute?.points ?? null,
         userPosition: snap.userPosition,
         isOnline: snap.isOnline,
-        fitBounds: false,
+        fitBounds: isPreRun && Boolean(guideRoute && guideRoute.points.length > 1),
         isDaylight,
       });
     });

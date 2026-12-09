@@ -1,5 +1,6 @@
 import { RecordingShell } from '@/components/RecordingShell';
 import { ServiceWorkerRegister } from '@/components/DialogsAndOverlays';
+import { LanguageProvider } from '@/lib/i18n';
 
 /**
  * Rendering boundary:
@@ -13,9 +14,9 @@ export const dynamic = 'force-static';
 
 export default function HomePage() {
   return (
-    <>
+    <LanguageProvider>
       <ServiceWorkerRegister />
       <RecordingShell />
-    </>
+    </LanguageProvider>
   );
 }

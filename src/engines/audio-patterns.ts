@@ -27,6 +27,9 @@ export const WORKOUT_EVENTS = Object.freeze({
   TEMPO_PACE_ON: 'TEMPO_PACE_ON',
   TEMPO_PACE_FAST: 'TEMPO_PACE_FAST',
   TEMPO_PACE_SLOW: 'TEMPO_PACE_SLOW',
+  MANUAL_LAP: 'MANUAL_LAP',
+  PACER_UPDATE: 'PACER_UPDATE',
+  HYDRATION_REMINDER: 'HYDRATION_REMINDER',
 } as const);
 
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
@@ -55,6 +58,8 @@ export interface SpeechPayload {
   splitPaceLabel?: string | null;
   distanceMeters?: number;
   averagePaceSecPerKm?: number | null;
+  pacerDeltaMeters?: number;
+  pacerStatus?: 'ahead' | 'on_target' | 'behind';
 }
 
 export interface VisualNotice {
@@ -210,6 +215,18 @@ export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>
     { freq: 523.25, durationSec: 0.08, delaySec: 0, gain: 0.2 },
     { freq: 783.99, durationSec: 0.12, delaySec: 0.1, gain: 0.22 },
   ],
+  [WORKOUT_EVENTS.MANUAL_LAP]: [
+    { freq: 880.0, durationSec: 0.08, delaySec: 0, gain: 0.24 },
+    { freq: 1174.66, durationSec: 0.14, delaySec: 0.1, gain: 0.26 },
+  ],
+  [WORKOUT_EVENTS.PACER_UPDATE]: [
+    { freq: 659.25, durationSec: 0.09, delaySec: 0, gain: 0.18 },
+  ],
+  [WORKOUT_EVENTS.HYDRATION_REMINDER]: [
+    { freq: 523.25, durationSec: 0.08, delaySec: 0, gain: 0.18 },
+    { freq: 659.25, durationSec: 0.08, delaySec: 0.1, gain: 0.18 },
+    { freq: 783.99, durationSec: 0.14, delaySec: 0.2, gain: 0.2 },
+  ],
 });
 
 export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
@@ -234,6 +251,9 @@ export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.
   [WORKOUT_EVENTS.TEMPO_PACE_ON]: [50],
   [WORKOUT_EVENTS.TEMPO_PACE_FAST]: [90, 50, 90],
   [WORKOUT_EVENTS.TEMPO_PACE_SLOW]: [70, 50, 70],
+  [WORKOUT_EVENTS.MANUAL_LAP]: [90, 50, 90],
+  [WORKOUT_EVENTS.PACER_UPDATE]: [50],
+  [WORKOUT_EVENTS.HYDRATION_REMINDER]: [60, 60, 60],
 });
 
 export const NOVELTY_VOICE_NAMES = new Set<string>([

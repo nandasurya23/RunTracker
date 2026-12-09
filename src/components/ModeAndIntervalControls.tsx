@@ -18,6 +18,7 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { buildRunWalkSummaryText, formatDuration, formatPaceShort } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 interface ModeAndIntervalControlsProps {
   snap: WorkoutSnapshot;
@@ -32,6 +33,7 @@ function ModeAndIntervalControlsBase({
   onOpenRunWalkSheet,
   onOpenStructuredSheet,
 }: ModeAndIntervalControlsProps) {
+  const { tr } = useI18n();
   const isPreRun =
     snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
   const hasSession =
@@ -58,12 +60,12 @@ function ModeAndIntervalControlsBase({
   };
 
   let phaseBadgeClass = 'phase-badge phase-badge-run';
-  let phaseBadgeText = 'RUN';
+  let phaseBadgeText = tr('RUN', 'LARI');
   let nextLabelText = '';
   let countdownText = '00:00';
-  let phaseCueText = 'Keep a steady, comfortable pace';
+  let phaseCueText = tr('Keep a steady, comfortable pace', 'Jaga ritme stabil dan nyaman');
   let progressPct = 0;
-  let roundLabel = 'Round 1';
+  let roundLabel = tr('Round 1', 'Ronde 1');
   let phaseAttr = 'run';
 
   if (guide) {
@@ -71,41 +73,43 @@ function ModeAndIntervalControlsBase({
     phaseAttr = phase;
     if (phase === INTERVAL_PHASES.COOLDOWN) {
       phaseBadgeClass = 'phase-badge phase-badge-cooldown';
-      phaseBadgeText = 'COOL DOWN';
+      phaseBadgeText = tr('COOL DOWN', 'PENDINGINAN');
     } else if (phase === INTERVAL_PHASES.WALK) {
       phaseBadgeClass = 'phase-badge phase-badge-walk';
-      phaseBadgeText = 'WALK';
+      phaseBadgeText = tr('WALK', 'JALAN');
     } else if (phase === INTERVAL_PHASES.COMPLETE) {
       phaseBadgeClass = 'phase-badge phase-badge-cooldown';
-      phaseBadgeText = 'COMPLETE';
+      phaseBadgeText = tr('COMPLETE', 'SELESAI');
     }
 
     roundLabel =
       guide.targetRounds > 0
-        ? `Round ${guide.round} / ${guide.targetRounds}`
-        : `Round ${guide.round}`;
+        ? `${tr('Round', 'Ronde')} ${guide.round} / ${guide.targetRounds}`
+        : `${tr('Round', 'Ronde')} ${guide.round}`;
 
     if (guide.nextPhase === INTERVAL_PHASES.COMPLETE) {
       nextLabelText =
-        phase === INTERVAL_PHASES.COMPLETE ? 'Ready to finish' : 'Final stretch';
+        phase === INTERVAL_PHASES.COMPLETE
+          ? tr('Ready to finish', 'Siap selesai')
+          : tr('Final stretch', 'Tahap akhir');
     } else if (guide.nextPhase === INTERVAL_PHASES.COOLDOWN) {
-      nextLabelText = `Next: COOL ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
+      nextLabelText = `${tr('Next: COOL', 'Lanjut: COOL')} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
     } else {
-      nextLabelText = `Next: ${String(guide.nextPhase).toUpperCase()} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
+      nextLabelText = `${tr('Next:', 'Lanjut:')} ${String(guide.nextPhase).toUpperCase()} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
     }
 
     if (phase === INTERVAL_PHASES.COMPLETE) {
       countdownText = '00:00';
-      phaseCueText = 'All done! Hold finish to save.';
+      phaseCueText = tr('All done! Hold finish to save.', 'Selesai! Tahan selesai untuk simpan.');
     } else {
       const remSec = Math.ceil((guide.remainingMs || 0) / 1000);
       countdownText = formatDuration(remSec * 1000);
       phaseCueText =
         phase === INTERVAL_PHASES.COOLDOWN
-          ? 'Walk slowly and let your breathing settle'
+          ? tr('Walk slowly and let your breathing settle', 'Jalan santai dan atur napas')
           : phase === INTERVAL_PHASES.WALK
-            ? 'Catch your breath and recover'
-            : 'Keep a steady, comfortable pace';
+            ? tr('Catch your breath and recover', 'Atur napas dan pulihkan tenaga')
+            : tr('Keep a steady, comfortable pace', 'Jaga ritme stabil dan nyaman');
     }
 
     progressPct = Math.min(100, Math.max(0, guide.progressPct || 0));
@@ -121,7 +125,7 @@ function ModeAndIntervalControlsBase({
           onClick={() => selectMode(ACTIVITY_MODES.RUN)}
         >
           <i className="ri-run-line" aria-hidden="true" />
-          <span>Run</span>
+          <span>{tr('Run', 'Lari')}</span>
         </button>
         <button
           type="button"
@@ -130,7 +134,7 @@ function ModeAndIntervalControlsBase({
           onClick={() => selectMode(ACTIVITY_MODES.WALK)}
         >
           <i className="ri-walk-line" aria-hidden="true" />
-          <span>Walk</span>
+          <span>{tr('Walk', 'Jalan')}</span>
         </button>
         <button
           type="button"

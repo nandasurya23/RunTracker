@@ -18,12 +18,19 @@ import type {
   TempoWorkoutConfig,
 } from './structured-guide';
 
+import type {
+  HydrationAlertConfig,
+  VirtualPacerConfig,
+  VirtualPacerSnapshot,
+} from './virtual-pacer';
+
 export type {
   AccuracyLevel,
   ActivityMode,
   FeedbackCapabilities,
   FeedbackPreferences,
   GpsConfig,
+  HydrationAlertConfig,
   IntervalCue,
   IntervalGuideSnapshot,
   IntervalPhase,
@@ -36,6 +43,8 @@ export type {
   StructuredGuideSnapshot,
   TempoPaceZone,
   TempoWorkoutConfig,
+  VirtualPacerConfig,
+  VirtualPacerSnapshot,
 };
 
 export const WORKOUT_STATES = Object.freeze({
@@ -205,6 +214,9 @@ export interface WorkoutSnapshot {
   runWalkConfig: RunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
   tempoConfig: TempoWorkoutConfig;
+  virtualPacer: VirtualPacerConfig;
+  virtualPacerStatus: VirtualPacerSnapshot | null;
+  hydrationAlert: HydrationAlertConfig;
   structuredGuide: StructuredGuideSnapshot | null;
   elevationGainMeters: number | null;
   bestLap: LapRecord | null;
@@ -266,6 +278,8 @@ export interface PreferencesPatch {
   runWalkConfig?: RunWalkConfig;
   intervalConfig?: IntervalWorkoutConfig;
   tempoConfig?: TempoWorkoutConfig;
+  virtualPacer?: VirtualPacerConfig;
+  hydrationAlert?: HydrationAlertConfig;
 }
 
 export interface FeedbackDispatchResult {
@@ -313,6 +327,7 @@ export interface StorageManagerLike {
   ): Promise<{ ok: boolean; status?: StorageStatusInfo }>;
   discardActiveSession(sessionId?: string | null): Promise<unknown>;
   deleteCompletedActivity(activityId: string): Promise<boolean>;
+  importCompletedActivities?(records: ReadonlyArray<SavedActivityRecord>): Promise<number>;
 }
 
 export interface StepCounterLike {

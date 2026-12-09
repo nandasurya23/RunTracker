@@ -3,10 +3,12 @@ import type { GuideRoutePoint } from '@/engines/gpx-importer';
 import type { RoutePoint, RouteSegment, UserPosition } from '@/engines/workout-manager';
 import {
   TILE_SIZE,
+  extractKmMarkers,
   metersPerPixel,
   projectToWorldPx,
   simplifyScreenPointsRDP,
   traceSmoothPath,
+  unprojectWorldPxToLatLng,
   type ScreenPoint,
 } from '@/lib/route-geometry';
 
@@ -24,6 +26,8 @@ export interface RouteRenderArgs {
   isOnline: boolean;
   fitBounds: boolean;
   isDaylight: boolean;
+  showKmMarkers?: boolean;
+  showFinishMarker?: boolean;
 }
 
 export class RouteCanvasRenderer {
@@ -71,17 +75,32 @@ export class RouteCanvasRenderer {
   }
 
   zoomIn(): void {
-    this.zoom = Math.min(18, this.zoom + 1);
-    if (this.lastRenderArgs) {
-      this.render(this.lastRenderArgs);
-    }
+    this.zoom = Math.min(19, this.zoom + 1);
+    if (this.lastRenderArgs) this.render({ ...this.lastRenderArgs, fitBounds: false });
   }
 
   zoomOut(): void {
-    this.zoom = Math.max(13, this.zoom - 1);
-    if (this.lastRenderArgs) {
-      this.render(this.lastRenderArgs);
+    this.zoom = Math.max(11, this.zoom - 1);
+    if (this.lastRenderArgs) this.render({ ...this.lastRenderArgs, fitBounds: false });
+  }
+
+  panByPixels(dx: number, dy: number): void {
+    if (!this.center || !this.lastRenderArgs) return;
+    this.followUser = false;
+    const world = projectToWorldPx(this.center.lat, this.center.lng, this.zoom);
+    this.center = unprojectWorldPxToLatLng(world.x - dx, world.y - dy, this.zoom);
+    this.render({ ...this.lastRenderArgs, fitBounds: false });
+  }
+
+  fitRoute(): void {
+    if (!this.lastRenderArgs) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const fitted = this.#computeFitBounds(this.lastRenderArgs.segments, rect.width || 360, rect.height || 480);
+    if (fitted) {
+      this.center = { lat: fitted.lat, lng: fitted.lng };
+      this.zoom = fitted.zoom;
     }
+    this.render({ ...this.lastRenderArgs, fitBounds: false });
   }
 
   recenter(userPos: UserPosition | null): void {
@@ -221,10 +240,12 @@ export class RouteCanvasRenderer {
     let activeZoom = this.zoom;
 
     if (fitBounds) {
-      const fitted = this.#computeFitBounds(segments, w, h);
+      const hasRec = segments.some((s) => (s.points?.length || 0) > 0);
+      const fitSegs = hasRec ? segments : guideRoute?.length ? [{ segmentIndex: 0, points: guideRoute as unknown as RoutePoint[] }] : [];
+      const fitted = this.#computeFitBounds(fitSegs, w, h);
       if (fitted) {
-        activeCenter = { lat: fitted.lat, lng: fitted.lng };
-        activeZoom = fitted.zoom;
+        activeCenter = this.center = { lat: fitted.lat, lng: fitted.lng };
+        activeZoom = this.zoom = fitted.zoom;
       }
     } else if (this.followUser && userPosition) {
       activeCenter = { lat: userPosition.lat, lng: userPosition.lng };
@@ -389,7 +410,7 @@ export class RouteCanvasRenderer {
       ctx.stroke();
     }
 
-    if (fitBounds && lastPt && totalPts >= 2) {
+    if ((fitBounds || args.showFinishMarker) && lastPt && totalPts >= 2) {
       const fw = projectToWorldPx(lastPt.lat, lastPt.lng, activeZoom);
       ctx.beginPath();
       ctx.arc(fw.x + offsetX, fw.y + offsetY, 6, 0, Math.PI * 2);
@@ -398,6 +419,27 @@ export class RouteCanvasRenderer {
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
+    }
+
+    if (args.showKmMarkers) {
+      const kmPins = extractKmMarkers(segments);
+      ctx.font = '700 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pin of kmPins) {
+        const pw = projectToWorldPx(pin.lat, pin.lng, activeZoom);
+        const px = pw.x + offsetX;
+        const py = pw.y + offsetY;
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.fillStyle = isDaylight ? '#0f172a' : '#0b0d10';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#00dc82';
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(`${pin.km}`, px, py + 0.5);
+      }
     }
 
     const mpp = metersPerPixel(activeCenter.lat, activeZoom);
