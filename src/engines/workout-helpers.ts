@@ -1,10 +1,7 @@
 import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
-import {
-  ACTIVITY_MODES,
-  INTERVAL_PHASES,
-  computePhaseSummaryFromSplits,
-} from './interval-presets';
+import { ACTIVITY_MODES, INTERVAL_PHASES, computePhaseSummaryFromSplits } from './interval-presets';
+import { computeVirtualPacerSnapshot } from './virtual-pacer';
 import type { StructuredCue } from './structured-guide';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
 import type { SessionOpsHost } from './workout-session-ops';
@@ -199,7 +196,79 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       host.dirtySnapshot = true;
     }
   }
+  if (host.virtualPacer.enabled && movingMs >= 120000) {
+    const pIdx = Math.floor(movingMs / 120000);
+    if (pIdx > host.lastPacerCheckIndex) {
+      host.lastPacerCheckIndex = pIdx;
+      const pSnap = computeVirtualPacerSnapshot(
+        host.virtualPacer,
+        movingMs,
+        host.movingDistanceMeters
+      );
+      if (pSnap) {
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACER_UPDATE, {
+          pacerDeltaMeters: pSnap.deltaMeters,
+          pacerStatus: pSnap.status,
+        });
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 3800);
+      }
+    }
+  }
+  if (host.hydrationAlert.enabled) {
+    const intervalMs = Math.max(5, host.hydrationAlert.intervalMinutes) * 60000;
+    const hIdx = Math.floor(movingMs / intervalMs);
+    if (hIdx > host.lastHydrationCheckIndex) {
+      host.lastHydrationCheckIndex = hIdx;
+      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.HYDRATION_REMINDER);
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+    }
+  }
   host.emit();
+}
+
+export function runRecordManualLap(host: TransitionHost): boolean {
+  if (host.state !== WORKOUT_STATES.RECORDING) return false;
+  const nowMs = Date.now();
+  const movingMs = host.computeMovingTimeMs(nowMs);
+  const splitDurationMs = Math.max(1000, movingMs - host.lastLapBoundaryMovingMs);
+  const prevDist =
+    host.laps.length > 0 ? host.laps[host.laps.length - 1].targetDistanceMeters : 0;
+  const lapDistanceMeters = Math.max(0, host.movingDistanceMeters - prevDist);
+  const splitPaceSecPerKm =
+    lapDistanceMeters >= 15 ? splitDurationMs / 1000 / (lapDistanceMeters / 1000) : 0;
+
+  const lapNumber = host.laps.length + 1;
+  host.laps = [
+    ...host.laps,
+    {
+      lapNumber,
+      targetDistanceMeters: host.movingDistanceMeters,
+      lapDistanceMeters,
+      splitDurationMs,
+      splitPaceSecPerKm,
+      cumulativeMovingTimeMs: movingMs,
+      completedAtMs: nowMs,
+      isManual: true,
+    },
+  ];
+  host.lastLapBoundaryMovingMs = movingMs;
+  host.dirtySnapshot = true;
+
+  const totalSec = Math.round(splitPaceSecPerKm);
+  const paceLabel =
+    splitPaceSecPerKm > 0 && splitPaceSecPerKm <= 3600
+      ? `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`
+      : '--:--';
+  const fb = host.audioManager.dispatch(WORKOUT_EVENTS.MANUAL_LAP, {
+    lapNumber,
+    durationSec: Math.round(splitDurationMs / 1000),
+    distanceMeters: lapDistanceMeters,
+    splitPaceLabel: paceLabel,
+  });
+  if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+  void host.flushActiveSnapshot('manual_lap');
+  host.emit();
+  return true;
 }
 
 export function runStartWorkout(host: TransitionHost): boolean {

@@ -109,6 +109,17 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             {(remMeters / 1000).toFixed(2)} / 1.00 km
           </span>
         </div>
+        {hasSession && snap.virtualPacerStatus && (
+          <div className={`pacer-live-strip pacer-${snap.virtualPacerStatus.status}`}>
+            <span className="pacer-live-target tabular-nums">
+              <i className="ri-ghost-line" aria-hidden="true" />
+              <span>Pacer {formatPaceShort(snap.virtualPacerStatus.targetPaceSecPerKm)}/km</span>
+            </span>
+            <strong className="pacer-live-delta tabular-nums">
+              {snap.virtualPacerStatus.label}
+            </strong>
+          </div>
+        )}
       </div>
 
       <div className="secondary-grid">

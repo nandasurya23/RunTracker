@@ -14,6 +14,43 @@ export function projectToWorldPx(lat: number, lng: number, zoom: number): Screen
   return { x, y };
 }
 
+export function unprojectWorldPxToLatLng(
+  x: number,
+  y: number,
+  zoom: number
+): { lat: number; lng: number } {
+  const scale = TILE_SIZE * Math.pow(2, zoom);
+  const lng = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat: Math.max(-85.0511, Math.min(85.0511, lat)), lng };
+}
+
+export interface KmRouteMarker {
+  km: number;
+  lat: number;
+  lng: number;
+}
+
+export function extractKmMarkers(
+  segments: ReadonlyArray<{
+    points?: ReadonlyArray<{ lat: number; lng: number; cumulativeDistanceMeters?: number }>;
+  }>
+): KmRouteMarker[] {
+  const markers: KmRouteMarker[] = [];
+  let nextKm = 1;
+  for (const seg of segments) {
+    for (const pt of seg.points || []) {
+      const dist = pt.cumulativeDistanceMeters;
+      if (typeof dist === 'number' && Number.isFinite(dist) && dist >= nextKm * 1000) {
+        markers.push({ km: nextKm, lat: pt.lat, lng: pt.lng });
+        nextKm = Math.floor(dist / 1000) + 1;
+      }
+    }
+  }
+  return markers;
+}
+
 export function metersPerPixel(lat: number, zoom: number): number {
   return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
 }

@@ -2,51 +2,97 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  analyzePhotoTone,
   exportStoryCanvasBlob,
   renderStoryCardCanvas,
   shareOrDownloadStoryBlob,
+  type PhotoToneMode,
+  type PhotoToneSample,
   type StoryCardData,
   type StoryCardTheme,
 } from '@/lib/story-card';
 
 interface ShareStoryModalProps {
   open: boolean;
+  defaultTheme?: StoryCardTheme;
   data: StoryCardData;
-  defaultTheme: 'dark' | 'light';
   onClose: () => void;
 }
 
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+
+const THEME_OPTIONS: ReadonlyArray<{ id: StoryCardTheme; label: string; icon: string }> = [
+  { id: 'poster', label: 'Poster', icon: 'ri-layout-top-2-line' },
+  { id: 'splits', label: 'Splits', icon: 'ri-bar-chart-horizontal-line' },
+  { id: 'kinetic', label: 'Bold Type', icon: 'ri-font-size-2' },
+  { id: 'glass', label: 'Glass', icon: 'ri-contrast-drop-2-line' },
+  { id: 'polaroid', label: 'Polaroid', icon: 'ri-polaroid-line' },
+  { id: 'dark', label: 'Classic', icon: 'ri-moon-clear-line' },
+  { id: 'minimal', label: 'Minimal', icon: 'ri-sparkling-line' },
+  { id: 'transparent', label: 'Sticker', icon: 'ri-sticky-note-line' },
+];
+
 export function ShareStoryModal({
   open,
+  defaultTheme = 'poster',
   data,
-  defaultTheme,
   onClose,
 }: ShareStoryModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [theme, setTheme] = useState<StoryCardTheme>(defaultTheme);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [theme, setTheme] = useState<StoryCardTheme>(
+    defaultTheme === 'light' ? 'polaroid' : defaultTheme
+  );
+  const [toneMode, setToneMode] = useState<PhotoToneMode>('auto');
+  const [bgImg, setBgImg] = useState<HTMLImageElement | null>(null);
+  const [photoSample, setPhotoSample] = useState<PhotoToneSample | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    setTheme(defaultTheme);
-    setStatusMsg(null);
-  }, [open, defaultTheme]);
+    if (!open || !canvasRef.current) return;
+    renderStoryCardCanvas(canvasRef.current, data, theme, bgImg, toneMode, photoSample);
+  }, [open, data, theme, bgImg, toneMode, photoSample]);
 
   useEffect(() => {
-    if (!open || !canvasRef.current) return;
-    renderStoryCardCanvas(canvasRef.current, data, theme);
-  }, [open, data, theme]);
+    if (!open) {
+      setBgImg(null);
+      setPhotoSample(null);
+      setToneMode('auto');
+      setStatusMsg(null);
+    }
+  }, [open]);
 
   if (!open) return null;
+
+  const handlePhotoSelected = (file: File) => {
+    setStatusMsg(null);
+    if (file.size > MAX_PHOTO_BYTES) {
+      setStatusMsg('Photo is too large (max 15 MB).');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      setBgImg(img);
+      setPhotoSample(analyzePhotoTone(img));
+      setToneMode('auto');
+      if (theme === 'transparent') setTheme('glass');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setStatusMsg('Could not load selected photo.');
+    };
+    img.src = url;
+  };
 
   const buildFilename = () => {
     const stamp = new Date(data.startedAtMs || Date.now())
       .toISOString()
       .replace(/[:.]/g, '-')
       .slice(0, 19);
-    const suffix = theme === 'transparent' ? 'sticker' : 'story';
-    return `paceline-${suffix}-${stamp}.png`;
+    return `paceline-${theme === 'transparent' ? 'sticker' : theme}-${stamp}.png`;
   };
 
   const handleExport = async (preferNativeShare: boolean) => {
@@ -59,16 +105,9 @@ export function ShareStoryModal({
         setStatusMsg('Could not generate image on this browser.');
         return;
       }
-      const outcome = await shareOrDownloadStoryBlob(
-        blob,
-        buildFilename(),
-        preferNativeShare
-      );
-      if (outcome === 'shared') {
-        setStatusMsg('Shared successfully.');
-      } else if (outcome === 'downloaded') {
-        setStatusMsg('PNG saved to your device.');
-      }
+      const outcome = await shareOrDownloadStoryBlob(blob, buildFilename(), preferNativeShare);
+      if (outcome === 'shared') setStatusMsg('Shared successfully.');
+      else if (outcome === 'downloaded') setStatusMsg('PNG saved to your device.');
     } finally {
       setBusy(false);
     }
@@ -76,75 +115,113 @@ export function ShareStoryModal({
 
   return (
     <div
-      className="center-modal-backdrop"
+      className="bottom-sheet-backdrop story-sheet-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-story-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
+        if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="center-modal-card story-modal-card">
+      <div className="bottom-sheet-card bottom-sheet-tall story-sheet-card">
+        <div className="sheet-grabber" aria-hidden="true" />
+
         <div className="sheet-header">
           <h2 id="share-story-title" className="sheet-title">
-            Share Story Card
+            Share Story
           </h2>
           <button
             type="button"
-            className="icon-btn"
-            aria-label="Close share preview"
-            disabled={busy}
+            className="icon-btn icon-btn-sm"
+            aria-label="Close share story"
             onClick={onClose}
           >
             <i className="ri-close-line" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="segmented-tabs story-theme-tabs">
-          <button
-            type="button"
-            className="tab-chip"
-            aria-pressed={theme === 'dark'}
-            onClick={() => setTheme('dark')}
+        <div className="story-sheet-body">
+          <div
+            className={`story-preview-frame story-preview-studio${
+              theme === 'transparent' ? ' story-preview-checker' : ''
+            }`}
           >
-            Dark Story
-          </button>
-          <button
-            type="button"
-            className="tab-chip"
-            aria-pressed={theme === 'light'}
-            onClick={() => setTheme('light')}
-          >
-            Light Story
-          </button>
-          <button
-            type="button"
-            className="tab-chip"
-            aria-pressed={theme === 'transparent'}
-            onClick={() => setTheme('transparent')}
-          >
-            Transparent PNG
-          </button>
+            <canvas ref={canvasRef} className="story-preview-canvas" />
+          </div>
+
+          <div className="story-photo-bar">
+            <button
+              type="button"
+              className="story-photo-btn"
+              onClick={() => photoInputRef.current?.click()}
+            >
+              <i className="ri-image-add-line" aria-hidden="true" />
+              <span>{bgImg ? 'Change Photo' : 'Add Background Photo'}</span>
+            </button>
+            {bgImg && (
+              <button
+                type="button"
+                className="story-photo-btn story-photo-remove"
+                onClick={() => {
+                  setBgImg(null);
+                  setPhotoSample(null);
+                }}
+              >
+                <i className="ri-close-line" aria-hidden="true" />
+                <span>Remove</span>
+              </button>
+            )}
+            <div className="guide-lang-switch" role="group" aria-label="Story color tone">
+              {(['auto', 'dark', 'light'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className="guide-lang-btn"
+                  aria-pressed={toneMode === m}
+                  onClick={() => setToneMode(m)}
+                >
+                  {m === 'auto'
+                    ? photoSample
+                      ? `Auto (${photoSample.luminance >= 142 ? 'Light' : 'Dark'})`
+                      : 'Auto'
+                    : m === 'dark'
+                      ? 'Dark'
+                      : 'Light'}
+                </button>
+              ))}
+            </div>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handlePhotoSelected(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+
+          <div className="story-template-strip" role="group" aria-label="Story template">
+            {THEME_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className="story-template-pill"
+                aria-pressed={theme === opt.id}
+                onClick={() => setTheme(opt.id)}
+              >
+                <i className={opt.icon} aria-hidden="true" />
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {statusMsg && <p className="setting-desc story-status-msg">{statusMsg}</p>}
         </div>
 
-        <div
-          className={`story-preview-frame${theme === 'transparent' ? ' story-preview-checker' : ''}`}
-        >
-          <canvas ref={canvasRef} className="story-preview-canvas" />
-        </div>
-
-        {statusMsg && <p className="setting-desc story-status-msg">{statusMsg}</p>}
-
-        <div className="controls-row controls-split">
-          <button
-            type="button"
-            className="btn btn-primary btn-compact"
-            disabled={busy}
-            onClick={() => void handleExport(true)}
-          >
-            <i className="ri-share-forward-line" aria-hidden="true" />
-            <span>{busy ? 'Exporting...' : 'Share Story'}</span>
-          </button>
+        <div className="dialog-actions">
           <button
             type="button"
             className="btn btn-secondary btn-compact"
@@ -153,6 +230,15 @@ export function ShareStoryModal({
           >
             <i className="ri-download-2-line" aria-hidden="true" />
             <span>Save PNG</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-compact"
+            disabled={busy}
+            onClick={() => void handleExport(true)}
+          >
+            <i className="ri-share-forward-line" aria-hidden="true" />
+            <span>{busy ? 'Preparing...' : 'Share Story'}</span>
           </button>
         </div>
       </div>

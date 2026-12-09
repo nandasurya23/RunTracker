@@ -114,7 +114,8 @@ export function SplitsTable({
                 >
                   <div className="split-row-main">
                     <strong>
-                      KM {lap.lapNumber}
+                      {lap.isManual ? `LAP ${lap.lapNumber}` : `KM ${lap.lapNumber}`}
+                      {lap.isManual && <span className="split-partial-tag">M</span>}
                       {isFastest && <span className="split-fastest-tag">BEST</span>}
                     </strong>
                     <span>{formatPaceShort(lap.splitPaceSecPerKm)} /km</span>

@@ -22,6 +22,14 @@ import {
   type IntervalWorkoutConfig,
   type TempoWorkoutConfig,
 } from './structured-guide';
+import {
+  DEFAULT_HYDRATION_ALERT,
+  DEFAULT_VIRTUAL_PACER,
+  normalizeHydrationConfig,
+  normalizeVirtualPacerConfig,
+  type HydrationAlertConfig,
+  type VirtualPacerConfig,
+} from './virtual-pacer';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -171,6 +179,8 @@ export interface UserPreferencesRecord {
   runWalkConfig: StoredRunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
   tempoConfig: TempoWorkoutConfig;
+  virtualPacer: VirtualPacerConfig;
+  hydrationAlert: HydrationAlertConfig;
   updatedAtMs: number;
 }
 
@@ -259,6 +269,8 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
     intervalConfig: { ...DEFAULT_INTERVAL_CONFIG },
     tempoConfig: { ...DEFAULT_TEMPO_CONFIG },
+    virtualPacer: { ...DEFAULT_VIRTUAL_PACER },
+    hydrationAlert: { ...DEFAULT_HYDRATION_ALERT },
     updatedAtMs: Date.now(),
   };
 }
@@ -287,6 +299,8 @@ export function normalizeStoredPreferences(
     runWalkConfig: normalizeRunWalkConfig(saved.runWalkConfig, DEFAULT_RUN_WALK_CONFIG),
     intervalConfig: normalizeIntervalConfig(saved.intervalConfig, DEFAULT_INTERVAL_CONFIG),
     tempoConfig: normalizeTempoConfig(saved.tempoConfig, DEFAULT_TEMPO_CONFIG),
+    virtualPacer: normalizeVirtualPacerConfig(saved.virtualPacer, DEFAULT_VIRTUAL_PACER),
+    hydrationAlert: normalizeHydrationConfig(saved.hydrationAlert, DEFAULT_HYDRATION_ALERT),
     updatedAtMs: saved.updatedAtMs || Date.now(),
   };
 }

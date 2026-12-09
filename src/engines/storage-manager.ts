@@ -387,6 +387,24 @@ export class StorageManager {
     });
   }
 
+  async importCompletedActivities(records: ReadonlyArray<CompletedActivity>): Promise<number> {
+    if (!this.available || !this.db || !Array.isArray(records) || records.length === 0) return 0;
+    return this.#enqueue<number>(async () => {
+      if (!this.db) return 0;
+      try {
+        const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readwrite');
+        const store = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+        for (const rec of records) {
+          store.put(rec);
+        }
+        await promisifyTransaction(tx);
+        return records.length;
+      } catch {
+        return 0;
+      }
+    });
+  }
+
   async deleteCompletedActivity(activityId: string): Promise<boolean> {
     if (!this.available || !this.db) return false;
 

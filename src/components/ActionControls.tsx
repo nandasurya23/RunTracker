@@ -289,9 +289,18 @@ function ActionControlsBase({
         </div>
 
         <div
-          className="controls-row controls-split"
+          className="controls-row controls-triple"
           hidden={!(isRecording && !isScreenLocked)}
         >
+          <button
+            type="button"
+            className="btn btn-secondary btn-lap"
+            aria-label="Mark manual lap"
+            onClick={() => manager.recordManualLap()}
+          >
+            <i className="ri-flag-2-line" aria-hidden="true" />
+            <span>LAP</span>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-major"

@@ -12,7 +12,9 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { StaticRouteCanvas } from '@/components/RouteMapView';
+import { RouteFullscreenModal } from '@/components/RouteFullscreenModal';
 import { BrandLogo } from '@/components/BrandLogo';
+import { PaceCurveChart } from '@/components/PaceCurveChart';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
 import { findBestLap } from '@/engines/structured-guide';
 import {
@@ -62,6 +64,7 @@ export function ActivitySummaryModal({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
 
   const activeId = isFinished ? snap.sessionId || 'current' : detailActivity?.id || null;
   const activeMode = isFinished
@@ -73,6 +76,7 @@ export function ActivitySummaryModal({
       setSaving(false);
       setSaveError(null);
       setShareOpen(false);
+      setMapExpanded(false);
       return;
     }
     setSplitsTab(
@@ -198,7 +202,21 @@ export function ActivitySummaryModal({
       </div>
 
       <div className="summary-scroll">
-        <div className="summary-map-box">
+        <div
+          className={`summary-map-box${totalRoutePoints > 0 ? ' summary-map-interactive' : ''}`}
+          role={totalRoutePoints > 0 ? 'button' : undefined}
+          tabIndex={totalRoutePoints > 0 ? 0 : undefined}
+          aria-label={totalRoutePoints > 0 ? 'Expand route map for evaluation' : undefined}
+          onClick={() => {
+            if (totalRoutePoints > 0) setMapExpanded(true);
+          }}
+          onKeyDown={(e) => {
+            if (totalRoutePoints > 0 && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setMapExpanded(true);
+            }
+          }}
+        >
           <StaticRouteCanvas
             segments={segments}
             isOnline={snap.isOnline}
@@ -223,6 +241,12 @@ export function ActivitySummaryModal({
               Cool
             </span>
           </div>
+          {totalRoutePoints > 0 && (
+            <span className="summary-map-expand-pill" aria-hidden="true">
+              <i className="ri-fullscreen-line" />
+              <span>Expand</span>
+            </span>
+          )}
         </div>
 
         <div className="summary-hero-card">
@@ -364,6 +388,8 @@ export function ActivitySummaryModal({
           </div>
         </div>
 
+        <PaceCurveChart laps={laps} />
+
         <div className="splits-section">
           <div className="splits-header-bar">
             <h2 className="section-heading">
@@ -451,9 +477,21 @@ export function ActivitySummaryModal({
             effortRating,
             elevationGainMeters,
             bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
-            segments,
+            laps, segments,
           }}
           onClose={() => setShareOpen(false)}
+        />
+      )}
+      {mapExpanded && (
+        <RouteFullscreenModal
+          open
+          onClose={() => setMapExpanded(false)}
+          segments={segments}
+          isOnline={snap.isOnline}
+          isDaylight={isDaylight}
+          distanceMeters={distanceMeters}
+          averagePaceSecPerKm={averagePaceSecPerKm}
+          movingTimeMs={movingTimeMs}
         />
       )}
     </div>

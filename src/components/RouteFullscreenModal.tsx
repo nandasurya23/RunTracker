@@ -1,0 +1,156 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { RouteCanvasRenderer } from '@/lib/route-canvas';
+import type { RouteSegment } from '@/engines/workout-manager';
+import { formatDistanceKm, formatDuration, formatPaceShort } from '@/lib/formatters';
+
+interface RouteFullscreenModalProps {
+  open: boolean;
+  onClose: () => void;
+  segments: ReadonlyArray<RouteSegment>;
+  isOnline: boolean;
+  isDaylight: boolean;
+  distanceMeters: number;
+  averagePaceSecPerKm: number | null | undefined;
+  movingTimeMs: number;
+}
+
+export function RouteFullscreenModal({
+  open,
+  onClose,
+  segments,
+  isOnline,
+  isDaylight,
+  distanceMeters,
+  averagePaceSecPerKm,
+  movingTimeMs,
+}: RouteFullscreenModalProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const attributionRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<RouteCanvasRenderer | null>(null);
+  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const [showKmPins, setShowKmPins] = useState(true);
+
+  useEffect(() => {
+    if (!open || !canvasRef.current) return;
+    const renderer = new RouteCanvasRenderer(canvasRef.current, attributionRef.current);
+    rendererRef.current = renderer;
+
+    const rafId = requestAnimationFrame(() => {
+      renderer.render({
+        segments,
+        userPosition: null,
+        isOnline,
+        fitBounds: true,
+        isDaylight,
+        showKmMarkers: showKmPins,
+        showFinishMarker: true,
+      });
+    });
+
+    const onResize = () => renderer.redraw();
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      renderer.destroy();
+      rendererRef.current = null;
+    };
+  }, [open, segments, isOnline, isDaylight, showKmPins]);
+
+  if (!open) return null;
+
+  return (
+    <div className="route-fullscreen-modal" role="dialog" aria-modal="true" aria-label="Interactive route map">
+      <div className="route-fs-topbar">
+        <button type="button" className="icon-btn icon-btn-sm" aria-label="Close fullscreen map" onClick={onClose}>
+          <i className="ri-arrow-left-line" aria-hidden="true" />
+        </button>
+        <span className="route-fs-title">Route Evaluation</span>
+        <button
+          type="button"
+          className="chip-btn"
+          aria-pressed={showKmPins}
+          onClick={() => setShowKmPins((prev) => !prev)}
+        >
+          <i className="ri-map-pin-line" aria-hidden="true" />
+          <span>KM Pins</span>
+        </button>
+      </div>
+
+      <div className="route-fs-canvas-wrap">
+        <canvas
+          ref={canvasRef}
+          className="route-canvas route-fs-canvas"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            if (!dragRef.current.active) return;
+            const dx = e.clientX - dragRef.current.x;
+            const dy = e.clientY - dragRef.current.y;
+            dragRef.current.x = e.clientX;
+            dragRef.current.y = e.clientY;
+            rendererRef.current?.panByPixels(dx, dy);
+          }}
+          onPointerUp={(e) => {
+            dragRef.current.active = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          }}
+          onPointerCancel={() => {
+            dragRef.current.active = false;
+          }}
+        />
+        <div ref={attributionRef} className="map-attribution" aria-hidden="true">
+          © OpenStreetMap
+        </div>
+
+        <div className="route-fs-controls">
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label="Zoom in route"
+            onClick={() => rendererRef.current?.zoomIn()}
+          >
+            <i className="ri-add-line" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label="Zoom out route"
+            onClick={() => rendererRef.current?.zoomOut()}
+          >
+            <i className="ri-subtract-line" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label="Reset route view"
+            onClick={() => rendererRef.current?.fitRoute()}
+          >
+            <i className="ri-focus-3-line" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="route-fs-footer tabular-nums">
+        <div>
+          <span className="metric-label">DISTANCE</span>
+          <strong>{formatDistanceKm(distanceMeters)} km</strong>
+        </div>
+        <div>
+          <span className="metric-label">AVG PACE</span>
+          <strong>{formatPaceShort(averagePaceSecPerKm)} /km</strong>
+        </div>
+        <div>
+          <span className="metric-label">MOVING</span>
+          <strong>{formatDuration(movingTimeMs)}</strong>
+        </div>
+      </div>
+    </div>
+  );
+}

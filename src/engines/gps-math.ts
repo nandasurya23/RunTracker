@@ -96,6 +96,7 @@ export interface LapSplit {
   splitPaceSecPerKm: number;
   cumulativeMovingTimeMs: number;
   completedAtMs: number;
+  isManual?: boolean;
 }
 
 export interface GpsProcessContext {
