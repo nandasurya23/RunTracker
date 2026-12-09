@@ -32,6 +32,28 @@ export interface StoryCardData {
 const STORY_W = 1080;
 const STORY_H = 1920;
 
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, radius);
+    return;
+  }
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
 function drawBrandLogoCanvas(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -46,14 +68,12 @@ function drawBrandLogoCanvas(
 
   // Squircle badge
   ctx.fillStyle = isLight ? '#0f172a' : '#0b0d10';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, 512, 512, 116);
+  traceRoundedRect(ctx, 0, 0, 512, 512, 116);
   ctx.fill();
 
   ctx.strokeStyle = isLight ? '#334155' : '#1f2937';
   ctx.lineWidth = 14;
-  ctx.beginPath();
-  ctx.roundRect(20, 20, 472, 472, 98);
+  traceRoundedRect(ctx, 20, 20, 472, 472, 98);
   ctx.stroke();
 
   // Baseline track
@@ -161,8 +181,7 @@ function drawRouteInBox(
   let lastPt: ScreenPoint | null = null;
 
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(box.x, box.y, box.w, box.h, 36);
+  traceRoundedRect(ctx, box.x, box.y, box.w, box.h, 36);
   ctx.clip();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -282,8 +301,7 @@ export function renderStoryCardCanvas(
     ctx.fillStyle = isLight ? '#e8edf3' : '#10141a';
     ctx.strokeStyle = borderStroke;
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(mapBox.x, mapBox.y, mapBox.w, mapBox.h, 36);
+    traceRoundedRect(ctx, mapBox.x, mapBox.y, mapBox.w, mapBox.h, 36);
     ctx.fill();
     ctx.stroke();
   }
@@ -294,8 +312,7 @@ export function renderStoryCardCanvas(
   ctx.fillStyle = cardBg;
   ctx.strokeStyle = borderStroke;
   ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(84, metricsY, STORY_W - 168, 540, 36);
+  traceRoundedRect(ctx, 84, metricsY, STORY_W - 168, 540, 36);
   ctx.fill();
   ctx.stroke();
 

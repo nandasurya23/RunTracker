@@ -144,6 +144,9 @@ export function handleGpsError(host: GpsSessionHost, err: GpsErrorInfo): void {
     err.code === GPS_ERROR_CODES.TIMEOUT
   ) {
     host.accuracyLevel = ACCURACY_LEVELS.UNAVAILABLE;
+    if (host.gpsPermissionStatus === 'checking') {
+      host.gpsPermissionStatus = 'prompt';
+    }
   }
   host.emit();
 }

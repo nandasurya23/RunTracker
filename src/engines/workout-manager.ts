@@ -271,7 +271,9 @@ export class WorkoutManager {
     }
     this.gpsError = null;
     this.gpsPermissionStatus = 'checking';
+    this.gpsWatcher.stop();
     this.startGpsWatcher();
+    this.gpsWatcher.nudge?.();
     this.emit();
   }
 
@@ -489,11 +491,6 @@ export class WorkoutManager {
     });
   }
 
-  async updateFeedbackPreferences(partial: PreferencesPatch): Promise<void> {
-    return this.updatePreferences(partial);
-  }
-
-  getSnapshot(): WorkoutSnapshot {
-    return buildWorkoutSnapshot(this as unknown as SessionOpsHost);
-  }
+  async updateFeedbackPreferences(partial: PreferencesPatch): Promise<void> { return this.updatePreferences(partial); }
+  getSnapshot(): WorkoutSnapshot { return buildWorkoutSnapshot(this as unknown as SessionOpsHost); }
 }

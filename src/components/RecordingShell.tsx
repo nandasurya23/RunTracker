@@ -97,6 +97,15 @@ export function RecordingShell() {
   const [confirmConfig, setConfirmConfig] = useState<ConfirmModalConfig | null>(null);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
+  const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    if (/Barcelona|Threads|Instagram|FBAN|FBAV|Line\/|TikTok/i.test(ua)) {
+      setInAppBrowserHint(true);
+    }
+  }, []);
 
   const isDaylight = Boolean(snap?.uiPreferences?.daylightMode);
   const isFocusMetrics = Boolean(snap?.uiPreferences?.focusMetricsMode);
@@ -288,6 +297,22 @@ export function RecordingShell() {
           className="banner-close"
           aria-label="Dismiss notification"
           onClick={() => setDismissedBannerKey(bannerKey)}
+        >
+          <i className="ri-close-line" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="warning-strip" hidden={!inAppBrowserHint}>
+        <i className="ri-external-link-line" aria-hidden="true" />
+        <span>
+          Opened in an in-app browser. Tap ⋯ and choose <strong>Open in Safari / Chrome</strong>{' '}
+          for full GPS, Wake Lock &amp; Story downloads.
+        </span>
+        <button
+          type="button"
+          className="banner-close"
+          aria-label="Dismiss browser notice"
+          onClick={() => setInAppBrowserHint(false)}
         >
           <i className="ri-close-line" aria-hidden="true" />
         </button>

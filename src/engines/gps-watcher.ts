@@ -54,6 +54,14 @@ export class GpsWatcher {
     onPosition?: ((pos: RawPosition) => void) | null,
     onError?: ((err: GpsError) => void) | null
   ): boolean {
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      onError?.({
+        code: GPS_ERROR_CODES.PERMISSION_DENIED,
+        message: 'HTTPS is required for GPS tracking. Open this app via a secure https:// link.',
+      });
+      return false;
+    }
+
     if (!this.isSupported()) {
       onError?.({
         code: GPS_ERROR_CODES.UNSUPPORTED,

@@ -179,6 +179,7 @@ export function ActionControls({
     }
 
     cancelCountdown();
+    void manager.acquireWakeLock();
     let remaining = 3;
     setCountdownVal(remaining);
     manager.playCountdownTick(remaining);

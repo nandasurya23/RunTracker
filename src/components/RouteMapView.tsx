@@ -107,10 +107,6 @@ function RouteMapViewBase({
       snap.gpsError?.message ||
       'Open your browser site settings to allow location access, then tap below.';
     reqBtnLabel = 'Check Permission Again';
-  } else if (snap.gpsPermissionStatus === 'checking') {
-    overlayTitle = 'Checking GPS Signal...';
-    overlayDesc = 'Allow location access in the browser prompt if requested.';
-    showReqBtn = false;
   } else if (
     snap.gpsError &&
     (snap.gpsError.code === GPS_ERROR_CODES.POSITION_UNAVAILABLE ||
@@ -120,6 +116,10 @@ function RouteMapViewBase({
     overlayTitle = 'Waiting for GPS Signal';
     overlayDesc = snap.gpsError.message;
     reqBtnLabel = 'Try Again';
+  } else if (snap.gpsPermissionStatus === 'checking') {
+    overlayTitle = 'Checking GPS Signal...';
+    overlayDesc = 'Allow location access in the browser prompt if requested.';
+    showReqBtn = false;
   }
 
   return (
