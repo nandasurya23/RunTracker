@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v3';
+const CACHE_NAME = 'paceline-v4';
 
 const APP_SHELL_URLS = [
   '/',
@@ -47,14 +47,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === REMIXICON_CDN_ORIGIN && url.pathname.startsWith(REMIXICON_CDN_PREFIX)) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response && (response.ok || response.type === 'opaque')) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
+        if (cached && !(request.mode === 'cors' && cached.type === 'opaque')) {
+          return cached;
+        }
+        return fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type !== 'opaque') {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => cached || Response.error());
       })
     );
     return;
