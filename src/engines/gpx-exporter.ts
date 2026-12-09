@@ -24,7 +24,11 @@ export function buildGpxXml(activity?: Partial<CompletedActivity> | null): strin
       ? 'Walk'
       : activity?.activityMode === ACTIVITY_MODES.RUN_WALK
         ? 'Run-Walk'
-        : 'Run';
+        : activity?.activityMode === ACTIVITY_MODES.INTERVAL
+          ? 'Interval'
+          : activity?.activityMode === ACTIVITY_MODES.TEMPO
+            ? 'Tempo Run'
+            : 'Run';
   const trackName = escapeXml(
     `PACELINE ${modeLabel} ${distKm} km (${startedIso.slice(0, 10)})`
   );
@@ -39,7 +43,11 @@ export function buildGpxXml(activity?: Partial<CompletedActivity> | null): strin
             typeof pt.timestampMs === 'number' && Number.isFinite(pt.timestampMs)
               ? new Date(pt.timestampMs).toISOString()
               : startedIso;
-          return `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}">\n        <time>${timeIso}</time>\n      </trkpt>`;
+          const eleTag =
+            typeof pt.altitudeMeters === 'number' && Number.isFinite(pt.altitudeMeters)
+              ? `\n        <ele>${pt.altitudeMeters.toFixed(1)}</ele>`
+              : '';
+          return `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}">${eleTag}\n        <time>${timeIso}</time>\n      </trkpt>`;
         })
         .join('\n');
       return `    <trkseg>\n${ptsXml}\n    </trkseg>`;

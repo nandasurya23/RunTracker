@@ -37,15 +37,17 @@ export function SplitsTable({
             intervalSplits.map((split, idx) => {
               const phase = split.phase || INTERVAL_PHASES.RUN;
               const badgeClass =
-                phase === INTERVAL_PHASES.COOLDOWN
+                phase === INTERVAL_PHASES.COOLDOWN || phase === INTERVAL_PHASES.WARMUP
                   ? 'phase-badge-cooldown'
-                  : phase === INTERVAL_PHASES.WALK
+                  : phase === INTERVAL_PHASES.WALK || phase === INTERVAL_PHASES.RECOVERY
                     ? 'phase-badge-walk'
                     : 'phase-badge-run';
               const label =
                 phase === INTERVAL_PHASES.COOLDOWN
                   ? 'COOL'
-                  : `#${split.index ?? idx + 1} ${phase.toUpperCase()}`;
+                  : phase === INTERVAL_PHASES.WARMUP
+                    ? 'WARM'
+                    : `#${split.index ?? idx + 1} ${phase.toUpperCase()}`;
               const distText = `${(Math.max(0, split.distanceMeters || 0) / 1000).toFixed(2)} km`;
               const paceText =
                 split.paceSecPerKm !== null ? formatPaceShort(split.paceSecPerKm) : '--:--';
@@ -103,22 +105,31 @@ export function SplitsTable({
           <div className="empty-state">No full 1 KM auto laps yet.</div>
         ) : (
           <>
-            {laps.map((lap) => (
-              <div key={lap.lapNumber} className="split-row">
-                <div className="split-row-main">
-                  <strong>KM {lap.lapNumber}</strong>
-                  <span>{formatPaceShort(lap.splitPaceSecPerKm)} /km</span>
-                  <span>{formatDuration(lap.splitDurationMs)}</span>
-                  <span>{formatDuration(lap.cumulativeMovingTimeMs)}</span>
+            {laps.map((lap) => {
+              const isFastest = laps.length >= 2 && lap.splitPaceSecPerKm === fastest;
+              return (
+                <div
+                  key={lap.lapNumber}
+                  className={`split-row${isFastest ? ' split-row-fastest' : ''}`}
+                >
+                  <div className="split-row-main">
+                    <strong>
+                      KM {lap.lapNumber}
+                      {isFastest && <span className="split-fastest-tag">BEST</span>}
+                    </strong>
+                    <span>{formatPaceShort(lap.splitPaceSecPerKm)} /km</span>
+                    <span>{formatDuration(lap.splitDurationMs)}</span>
+                    <span>{formatDuration(lap.cumulativeMovingTimeMs)}</span>
+                  </div>
+                  <div className="split-bar-track">
+                    <div
+                      className="split-bar-fill"
+                      style={{ width: `${calcBarWidth(lap.splitPaceSecPerKm)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="split-bar-track">
-                  <div
-                    className="split-bar-fill"
-                    style={{ width: `${calcBarWidth(lap.splitPaceSecPerKm)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
             {hasPartial && partialPaceSecPerKm !== null && (
               <div className="split-row split-row-partial">
                 <div className="split-row-main">

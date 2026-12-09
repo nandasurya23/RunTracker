@@ -1,56 +1,30 @@
 import {
-  GPS_ERROR_CODES,
-  calculateAveragePaceSecPerKm,
-  getGpsConfigForMode,
-  type GpsTrackProcessor,
+  GPS_ERROR_CODES, calculateAveragePaceSecPerKm, getGpsConfigForMode, type GpsTrackProcessor,
 } from './gps-engine';
 import {
-  ACTIVITY_MODES,
-  DEFAULT_RUN_WALK_CONFIG,
-  computePhaseSummaryFromSplits,
-  normalizeRunWalkConfig,
+  ACTIVITY_MODES, DEFAULT_RUN_WALK_CONFIG, computePhaseSummaryFromSplits, normalizeRunWalkConfig,
   type IntervalGuideEngine,
 } from './interval-guide';
 import { STEP_SENSOR_STATUS } from './step-counter';
 import type { WakeLockController } from './wake-lock';
 import {
-  createActiveSessionRecord,
-  createCompletedActivityRecord,
-  hydrateRecoveryData,
+  createActiveSessionRecord, createCompletedActivityRecord, hydrateRecoveryData,
 } from './workout-persistence';
-import {
-  bindWorkoutPlatformListeners,
-  type GpsSessionHost,
-} from './workout-gps-handler';
+import { bindWorkoutPlatformListeners, type GpsSessionHost } from './workout-gps-handler';
 import { AutoPauseDetector } from './workout-goals';
+import { ElevationGainTracker } from './gps-elevation';
 import {
-  WORKOUT_STATES,
-  type AccuracyLevel,
-  type ActivityMode,
-  type AudioManagerLike,
-  type BannerNotice,
-  type EffortRating,
-  type GpsConfig,
-  type GpsErrorInfo,
-  type GpsPermissionStatus,
-  type GpsWatcherLike,
-  type IntervalSplit,
-  type LapRecord,
-  type PendingRecovery,
-  type PhaseSummary,
-  type PreferencesPatch,
-  type RecoveryAction,
-  type RouteSegment,
-  type RunWalkConfig,
-  type SaveActivityResult,
-  type SavedActivityRecord,
-  type StepCounterLike,
-  type StorageManagerLike,
-  type TrackPoint,
-  type UiPreferences,
-  type UserPosition,
-  type WorkoutSnapshot,
-  type WorkoutState,
+  DEFAULT_INTERVAL_CONFIG, DEFAULT_TEMPO_CONFIG, StructuredWorkoutEngine, findBestLap,
+  normalizeIntervalConfig, normalizeTempoConfig, type IntervalWorkoutConfig, type TempoWorkoutConfig,
+} from './structured-guide';
+import { WORKOUT_STATES } from './workout-types';
+import type {
+  AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
+  GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike, IntervalSplit,
+  LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch, RecoveryAction,
+  RouteSegment, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
+  WorkoutSnapshot, WorkoutState,
 } from './workout-types';
 
 export interface SessionOpsHost {
@@ -58,6 +32,10 @@ export interface SessionOpsHost {
   config: GpsConfig;
   activityMode: ActivityMode;
   runWalkConfig: RunWalkConfig;
+  intervalConfig: IntervalWorkoutConfig;
+  tempoConfig: TempoWorkoutConfig;
+  structuredGuide: StructuredWorkoutEngine;
+  elevationTracker: ElevationGainTracker;
   autoPause: AutoPauseDetector;
   gpsSupported: boolean;
   gpsPermissionStatus: GpsPermissionStatus;
@@ -139,6 +117,14 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
       prefs.runWalkConfig as Partial<RunWalkConfig> | undefined,
       DEFAULT_RUN_WALK_CONFIG
     );
+    host.intervalConfig = normalizeIntervalConfig(
+      prefs.intervalConfig as Partial<IntervalWorkoutConfig> | undefined,
+      DEFAULT_INTERVAL_CONFIG
+    );
+    host.tempoConfig = normalizeTempoConfig(
+      prefs.tempoConfig as Partial<TempoWorkoutConfig> | undefined,
+      DEFAULT_TEMPO_CONFIG
+    );
     host.intervalGuide.configure(host.runWalkConfig);
     host.config = getGpsConfigForMode(host.activityMode);
     host.trackProcessor.setConfig(host.config);
@@ -203,6 +189,7 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     segmentIndex: host.segmentIndex,
     pointCount: host.trackPoints.length,
     laps: host.laps,
+    elevationGainMeters: host.elevationTracker.getGainMeters(),
     lastLapBoundaryMovingMs: host.lastLapBoundaryMovingMs,
     lastBreathCheckIndex: host.lastBreathCheckIndex,
     effortRating: host.effortRating,
@@ -241,6 +228,7 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       config: host.config,
       stepCounter: host.stepCounter,
       laps: host.laps,
+      elevationGainMeters: host.elevationTracker.getGainMeters(),
       effortRating: host.effortRating,
       runWalkConfig: host.runWalkConfig,
       intervalSplits: host.intervalSplits,
@@ -398,12 +386,22 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     host.activityMode === ACTIVITY_MODES.RUN_WALK
       ? host.intervalGuide.getSnapshot(movingTimeMs, host.movingDistanceMeters)
       : null;
+  const currentPaceSecPerKm = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, isRecording);
+  const structuredSnap =
+    host.activityMode === ACTIVITY_MODES.INTERVAL || host.activityMode === ACTIVITY_MODES.TEMPO
+      ? host.structuredGuide.getSnapshot(movingTimeMs, currentPaceSecPerKm)
+      : null;
 
   return {
     state: host.state,
     isAutoPaused: host.autoPause.isAutoPaused,
     activityMode: host.activityMode,
     runWalkConfig: host.runWalkConfig,
+    intervalConfig: host.intervalConfig,
+    tempoConfig: host.tempoConfig,
+    structuredGuide: structuredSnap,
+    elevationGainMeters: host.elevationTracker.getGainMeters(),
+    bestLap: findBestLap(host.laps),
     gpsSupported: host.gpsSupported,
     gpsPermissionStatus: host.gpsPermissionStatus,
     gpsError: host.gpsError,
@@ -428,7 +426,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     movingDistanceMeters: host.movingDistanceMeters,
     movingTimeMs,
     elapsedTimeMs,
-    currentPaceSecPerKm: host.trackProcessor.getCurrentPaceSecPerKm(nowMs, isRecording),
+    currentPaceSecPerKm,
     averagePaceSecPerKm: calculateAveragePaceSecPerKm(
       movingTimeMs,
       host.movingDistanceMeters,
@@ -439,7 +437,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     intervalSplits:
       host.state === WORKOUT_STATES.FINISHED
         ? host.intervalSplits
-        : intervalSnap?.intervalSplits || [],
+        : intervalSnap?.intervalSplits || structuredSnap?.splits || [],
     phaseSummary:
       host.state === WORKOUT_STATES.FINISHED
         ? host.phaseSummary

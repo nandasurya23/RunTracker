@@ -56,6 +56,8 @@ export function formatTimeOnly(ms: number | null | undefined): string {
 export function getModeLabel(mode: string | null | undefined): string {
   if (mode === ACTIVITY_MODES.WALK) return 'WALK';
   if (mode === ACTIVITY_MODES.RUN_WALK) return 'RUN-WALK';
+  if (mode === ACTIVITY_MODES.INTERVAL) return 'INTERVAL';
+  if (mode === ACTIVITY_MODES.TEMPO) return 'TEMPO';
   return 'RUN';
 }
 
@@ -83,7 +85,7 @@ export function downloadGpxFile(activity: CompletedActivity): void {
     .slice(0, 19);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `runtracker-${stamp}.gpx`;
+  a.download = `paceline-${stamp}.gpx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

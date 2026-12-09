@@ -1,4 +1,5 @@
 import { ACCURACY_LEVELS, GPS_ERROR_CODES, type GpsTrackProcessor } from './gps-engine';
+import { ElevationGainTracker } from './gps-elevation';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { AutoPauseDetector } from './workout-goals';
 import { appendPointToSegments } from './workout-helpers';
@@ -52,6 +53,7 @@ export interface GpsSessionHost {
   audioManager: AudioManagerLike;
   uiPreferences: UiPreferences;
   autoPause: AutoPauseDetector;
+  elevationTracker: ElevationGainTracker;
   computeMovingTimeMs(nowMs?: number): number;
   getCurrentPhaseType(): string;
   showBanner(notice: BannerNotice | null | undefined, durationMs?: number): void;
@@ -194,6 +196,10 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   }
 
   if (result.accepted && isRecording && result.point) {
+    const smoothedAlt = host.elevationTracker.update(
+      rawPos.altitudeMeters,
+      rawPos.altitudeAccuracyMeters
+    );
     const pt: TrackPoint = {
       sessionId: host.sessionId,
       seq: host.pointSeq,
@@ -205,6 +211,7 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       timestampMs: result.point.timestampMs,
       cumulativeDistanceMeters: result.point.cumulativeDistanceMeters,
       movingTimeMs: result.point.movingTimeMs,
+      altitudeMeters: smoothedAlt,
     };
     host.pointSeq += 1;
     host.trackPoints.push(pt);

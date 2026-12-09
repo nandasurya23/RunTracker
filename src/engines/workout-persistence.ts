@@ -39,6 +39,7 @@ export interface ActiveSnapshotInputs {
   segmentIndex: number;
   pointCount: number;
   laps: LapRecord[];
+  elevationGainMeters: number | null;
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
@@ -75,6 +76,7 @@ export function createActiveSessionRecord(
     segmentIndex: inputs.segmentIndex,
     pointCount: inputs.pointCount,
     laps: inputs.laps,
+    elevationGainMeters: inputs.elevationGainMeters,
     lastCompletedLapBoundaryMs: inputs.lastLapBoundaryMovingMs,
     lastBreathCheckIndex: inputs.lastBreathCheckIndex,
     effortRating: inputs.effortRating || null,
@@ -97,6 +99,7 @@ export interface CompletedRecordInputs {
   config: GpsConfig;
   stepCounter: StepCounterLike;
   laps: LapRecord[];
+  elevationGainMeters: number | null;
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig;
   intervalSplits: IntervalSplit[];
@@ -134,11 +137,16 @@ export function createCompletedActivityRecord(
         ? 'device_motion'
         : 'unavailable',
     laps: [...inputs.laps],
+    elevationGainMeters: inputs.elevationGainMeters,
     effortRating: inputs.effortRating || null,
     runWalkConfig:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
     intervalSplits:
-      inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? [...inputs.intervalSplits] : [],
+      inputs.activityMode === ACTIVITY_MODES.RUN_WALK ||
+      inputs.activityMode === ACTIVITY_MODES.INTERVAL ||
+      inputs.activityMode === ACTIVITY_MODES.TEMPO
+        ? [...inputs.intervalSplits]
+        : [],
     phaseSummary:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? inputs.phaseSummary : null,
     segments: buildSegmentsFromPoints(inputs.trackPoints),
@@ -156,6 +164,7 @@ export interface HydratedRecoveryState {
   movingDistanceMeters: number;
   segmentIndex: number;
   laps: LapRecord[];
+  elevationGainMeters: number | null;
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
@@ -200,6 +209,11 @@ export function hydrateRecoveryData(
     movingDistanceMeters: session.movingDistanceMeters || 0,
     segmentIndex: session.segmentIndex || 0,
     laps: Array.isArray(session.laps) ? [...session.laps] : [],
+    elevationGainMeters:
+      typeof session.elevationGainMeters === 'number' &&
+      Number.isFinite(session.elevationGainMeters)
+        ? session.elevationGainMeters
+        : null,
     lastLapBoundaryMovingMs: session.lastCompletedLapBoundaryMs || 0,
     lastBreathCheckIndex:
       typeof session.lastBreathCheckIndex === 'number' &&

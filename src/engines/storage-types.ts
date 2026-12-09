@@ -14,6 +14,14 @@ import {
   DEFAULT_RUN_WALK_CONFIG,
   normalizeRunWalkConfig,
 } from './interval-guide';
+import {
+  DEFAULT_INTERVAL_CONFIG,
+  DEFAULT_TEMPO_CONFIG,
+  normalizeIntervalConfig,
+  normalizeTempoConfig,
+  type IntervalWorkoutConfig,
+  type TempoWorkoutConfig,
+} from './structured-guide';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -76,6 +84,7 @@ export interface StoredRoutePoint {
   timestampMs?: number;
   cumulativeDistanceMeters?: number;
   phaseType?: string;
+  altitudeMeters?: number | null;
 }
 
 export interface StoredRouteSegment {
@@ -139,6 +148,7 @@ export interface CompletedActivity {
   steps?: number | null;
   stepSource?: string;
   laps?: unknown[];
+  elevationGainMeters?: number | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalSplits?: unknown[];
@@ -159,6 +169,8 @@ export interface UserPreferencesRecord {
   autoPauseEnabled: boolean;
   activityMode: string;
   runWalkConfig: StoredRunWalkConfig;
+  intervalConfig: IntervalWorkoutConfig;
+  tempoConfig: TempoWorkoutConfig;
   updatedAtMs: number;
 }
 
@@ -245,6 +257,8 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     autoPauseEnabled: false,
     activityMode: ACTIVITY_MODES.RUN,
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
+    intervalConfig: { ...DEFAULT_INTERVAL_CONFIG },
+    tempoConfig: { ...DEFAULT_TEMPO_CONFIG },
     updatedAtMs: Date.now(),
   };
 }
@@ -271,6 +285,8 @@ export function normalizeStoredPreferences(
         ? saved.activityMode
         : ACTIVITY_MODES.RUN,
     runWalkConfig: normalizeRunWalkConfig(saved.runWalkConfig, DEFAULT_RUN_WALK_CONFIG),
+    intervalConfig: normalizeIntervalConfig(saved.intervalConfig, DEFAULT_INTERVAL_CONFIG),
+    tempoConfig: normalizeTempoConfig(saved.tempoConfig, DEFAULT_TEMPO_CONFIG),
     updatedAtMs: saved.updatedAtMs || Date.now(),
   };
 }

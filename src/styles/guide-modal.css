@@ -378,6 +378,63 @@
   animation: bannerDropIn 0.2s ease-out both;
 }
 
+/* === 5-Mode Scrollable Selector, Tempo Zone Badge & Best KM Highlight === */
+.mode-selector-strip {
+  display: flex;
+  grid-template-columns: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+}
+
+.mode-selector-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.mode-selector-strip .mode-tab {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.tempo-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.tempo-zone-pill.zone-on_pace {
+  background: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+}
+
+.tempo-zone-pill.zone-too_fast {
+  background: var(--color-semantic-warning-tint);
+  color: var(--color-semantic-warning);
+}
+
+.tempo-zone-pill.zone-too_slow {
+  background: var(--color-phase-walk-tint);
+  color: var(--color-phase-walk);
+}
+
+.split-fastest-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+  vertical-align: middle;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-spinner,
   .skeleton-box::after,

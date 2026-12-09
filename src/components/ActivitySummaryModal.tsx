@@ -14,6 +14,7 @@ import {
 import { StaticRouteCanvas } from '@/components/RouteMapView';
 import { BrandLogo } from '@/components/BrandLogo';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
+import { findBestLap } from '@/engines/structured-guide';
 import {
   downloadGpxFile,
   formatDateTime,
@@ -74,7 +75,13 @@ export function ActivitySummaryModal({
       setShareOpen(false);
       return;
     }
-    setSplitsTab(activeMode === ACTIVITY_MODES.RUN_WALK ? 'intervals' : 'laps');
+    setSplitsTab(
+      activeMode === ACTIVITY_MODES.RUN_WALK ||
+        activeMode === ACTIVITY_MODES.INTERVAL ||
+        activeMode === ACTIVITY_MODES.TEMPO
+        ? 'intervals'
+        : 'laps'
+    );
     setSaveError(null);
   }, [showSummary, activeId, activeMode]);
 
@@ -96,6 +103,10 @@ export function ActivitySummaryModal({
       : null
     : detailActivity!.steps ?? null;
   const laps = isFinished ? snap.laps : detailActivity!.laps || [];
+  const bestLap = findBestLap(laps);
+  const elevationGainMeters = isFinished
+    ? snap.elevationGainMeters
+    : detailActivity!.elevationGainMeters ?? null;
   const intervalSplits = isFinished
     ? snap.intervalSplits || []
     : detailActivity!.intervalSplits || [];
@@ -108,7 +119,9 @@ export function ActivitySummaryModal({
   const segments = isFinished ? snap.segments : detailActivity!.segments || [];
 
   const isRunWalk = activeMode === ACTIVITY_MODES.RUN_WALK;
-  const effectiveTab: SplitsTabMode = isRunWalk ? splitsTab : 'laps';
+  const hasStructuredSplits =
+    isRunWalk || activeMode === ACTIVITY_MODES.INTERVAL || activeMode === ACTIVITY_MODES.TEMPO;
+  const effectiveTab: SplitsTabMode = hasStructuredSplits ? splitsTab : 'laps';
   const readonlyEffort = getEffortLabel(effortRating);
   const totalRoutePoints = segments.reduce((acc, s) => acc + (s.points?.length || 0), 0);
 
@@ -246,6 +259,24 @@ export function ActivitySummaryModal({
               </span>
             </div>
           </div>
+          <div className="metric-card">
+            <span className="metric-label">BEST KM</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">
+                {bestLap ? formatPaceShort(bestLap.splitPaceSecPerKm) : '--:--'}
+              </span>
+              {bestLap && <span className="metric-unit">KM {bestLap.lapNumber}</span>}
+            </div>
+          </div>
+          <div className="metric-card">
+            <span className="metric-label">ELEV GAIN</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">
+                {typeof elevationGainMeters === 'number' ? `+${elevationGainMeters}` : '--'}
+              </span>
+              {typeof elevationGainMeters === 'number' && <span className="metric-unit">m</span>}
+            </div>
+          </div>
         </div>
 
         <div className="walk-steps-card" hidden={activeMode !== ACTIVITY_MODES.WALK}>
@@ -338,7 +369,7 @@ export function ActivitySummaryModal({
             <h2 className="section-heading">
               {effectiveTab === 'intervals' ? 'INTERVAL SPLITS' : 'SPLIT SUMMARY (AUTO LAP 1 KM)'}
             </h2>
-            <div className="segmented-tabs" hidden={!isRunWalk}>
+            <div className="segmented-tabs" hidden={!hasStructuredSplits}>
               <button
                 type="button"
                 className="tab-chip"
@@ -418,6 +449,8 @@ export function ActivitySummaryModal({
             movingTimeMs,
             steps,
             effortRating,
+            elevationGainMeters,
+            bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
             segments,
           }}
           onClose={() => setShareOpen(false)}

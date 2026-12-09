@@ -26,6 +26,8 @@ export interface StoryCardData {
   movingTimeMs: number;
   steps?: number | null;
   effortRating?: EffortRating;
+  elevationGainMeters?: number | null;
+  bestLapPaceSecPerKm?: number | null;
   segments: ReadonlyArray<RouteSegment>;
 }
 
@@ -340,21 +342,37 @@ export function renderStoryCardCanvas(
   ctx.lineTo(STORY_W - 140, metricsY + 320);
   ctx.stroke();
 
-  // Secondary 2 or 3 columns (Avg Pace, Moving Time, optional Steps)
+  // Secondary 2 or 3 columns (Avg Pace, Moving Time, optional Steps / Best KM / Elev Gain)
   const hasSteps =
     data.activityMode === 'walk' &&
     typeof data.steps === 'number' &&
     Number.isFinite(data.steps);
+  const hasBestKm =
+    typeof data.bestLapPaceSecPerKm === 'number' && Number.isFinite(data.bestLapPaceSecPerKm);
+  const hasElev =
+    typeof data.elevationGainMeters === 'number' && Number.isFinite(data.elevationGainMeters);
   const cols = hasSteps
     ? [
         { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
         { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
         { label: 'STEPS', value: data.steps!.toLocaleString('en-US') },
       ]
-    : [
-        { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-        { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
-      ];
+    : hasBestKm
+      ? [
+          { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
+          { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
+          { label: 'BEST KM', value: `${formatPaceShort(data.bestLapPaceSecPerKm)} /km` },
+        ]
+      : hasElev
+        ? [
+            { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
+            { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
+            { label: 'ELEV GAIN', value: `+${data.elevationGainMeters} m` },
+          ]
+        : [
+            { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
+            { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
+          ];
 
   const innerW = STORY_W - 168;
   const colW = innerW / cols.length;

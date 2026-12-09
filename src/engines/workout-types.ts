@@ -11,6 +11,12 @@ import type {
   RunWalkConfig,
 } from './interval-presets';
 import type { StepSnapshot } from './step-counter';
+import type {
+  IntervalWorkoutConfig,
+  StructuredGuideSnapshot,
+  TempoPaceZone,
+  TempoWorkoutConfig,
+} from './structured-guide';
 
 export type {
   AccuracyLevel,
@@ -22,10 +28,14 @@ export type {
   IntervalGuideSnapshot,
   IntervalPhase,
   IntervalSplit,
+  IntervalWorkoutConfig,
   PhaseSummary,
   PhaseSummaryBucket,
   RunWalkConfig,
   StepSnapshot,
+  StructuredGuideSnapshot,
+  TempoPaceZone,
+  TempoWorkoutConfig,
 };
 
 export const WORKOUT_STATES = Object.freeze({
@@ -54,6 +64,8 @@ export interface RawGpsPosition {
   accuracy: number;
   timestampMs: number;
   speedMps?: number | null;
+  altitudeMeters?: number | null;
+  altitudeAccuracyMeters?: number | null;
 }
 
 export interface GpsErrorInfo {
@@ -91,6 +103,7 @@ export interface RoutePoint {
   timestampMs: number;
   cumulativeDistanceMeters: number;
   phaseType: string;
+  altitudeMeters?: number | null;
 }
 
 export interface RouteSegment {
@@ -128,6 +141,7 @@ export interface SavedActivityRecord {
   steps: number | null;
   stepSource: string;
   laps: LapRecord[];
+  elevationGainMeters?: number | null;
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig | null;
   intervalSplits: IntervalSplit[];
@@ -154,6 +168,7 @@ export interface ActiveSessionRecord {
   segmentIndex: number;
   pointCount: number;
   laps: LapRecord[];
+  elevationGainMeters?: number | null;
   lastCompletedLapBoundaryMs: number;
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
@@ -188,6 +203,11 @@ export interface WorkoutSnapshot {
   isAutoPaused: boolean;
   activityMode: ActivityMode;
   runWalkConfig: RunWalkConfig;
+  intervalConfig: IntervalWorkoutConfig;
+  tempoConfig: TempoWorkoutConfig;
+  structuredGuide: StructuredGuideSnapshot | null;
+  elevationGainMeters: number | null;
+  bestLap: LapRecord | null;
   gpsSupported: boolean;
   gpsPermissionStatus: GpsPermissionStatus;
   gpsError: GpsErrorInfo | null;
@@ -244,6 +264,8 @@ export interface PreferencesPatch {
   autoPauseEnabled?: boolean;
   activityMode?: ActivityMode;
   runWalkConfig?: RunWalkConfig;
+  intervalConfig?: IntervalWorkoutConfig;
+  tempoConfig?: TempoWorkoutConfig;
 }
 
 export interface FeedbackDispatchResult {

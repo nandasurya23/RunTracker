@@ -1,6 +1,11 @@
 import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
-import { ACTIVITY_MODES, INTERVAL_PHASES } from './interval-presets';
+import {
+  ACTIVITY_MODES,
+  INTERVAL_PHASES,
+  computePhaseSummaryFromSplits,
+} from './interval-presets';
+import type { StructuredCue } from './structured-guide';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
 import type { SessionOpsHost } from './workout-session-ops';
 import {
@@ -30,6 +35,7 @@ export function appendPointToSegments(
     timestampMs: pt.timestampMs,
     cumulativeDistanceMeters: pt.cumulativeDistanceMeters,
     phaseType: pt.phaseType || INTERVAL_PHASES.RUN,
+    altitudeMeters: pt.altitudeMeters ?? null,
   });
 }
 
@@ -108,7 +114,93 @@ export function dispatchIntervalCues(
   }
 }
 
+export function dispatchStructuredCues(
+  cues: StructuredCue[],
+  audioManager: AudioManagerLike,
+  showBanner: (notice: BannerNotice | null | undefined, durationMs?: number) => void
+): void {
+  for (const cue of cues) {
+    if (cue.type === 'COUNTDOWN_TICK') {
+      audioManager.playCountdownTick(cue.step);
+    } else if (cue.type === 'PHASE_SWITCH') {
+      const ev =
+        cue.phase === INTERVAL_PHASES.WARMUP
+          ? WORKOUT_EVENTS.PHASE_WARMUP
+          : cue.phase === INTERVAL_PHASES.WORK
+            ? WORKOUT_EVENTS.PHASE_WORK
+            : cue.phase === INTERVAL_PHASES.RECOVERY
+              ? WORKOUT_EVENTS.PHASE_RECOVERY
+              : cue.phase === INTERVAL_PHASES.TEMPO
+                ? WORKOUT_EVENTS.PHASE_TEMPO
+                : WORKOUT_EVENTS.PHASE_COOLDOWN;
+      const fb = audioManager.dispatch(ev, { round: cue.round, durationSec: cue.durationSec });
+      if (fb.visualNotice) showBanner(fb.visualNotice, 4000);
+    } else if (cue.type === 'TEMPO_PACE_CHECK') {
+      const ev =
+        cue.zone === 'on_pace'
+          ? WORKOUT_EVENTS.TEMPO_PACE_ON
+          : cue.zone === 'too_fast'
+            ? WORKOUT_EVENTS.TEMPO_PACE_FAST
+            : WORKOUT_EVENTS.TEMPO_PACE_SLOW;
+      const fb = audioManager.dispatch(ev);
+      if (fb.visualNotice) showBanner(fb.visualNotice, 3500);
+    } else if (cue.type === 'GUIDE_COMPLETE') {
+      const fb = audioManager.dispatch(WORKOUT_EVENTS.GUIDE_COMPLETE);
+      if (fb.visualNotice) showBanner(fb.visualNotice, 5000);
+    }
+  }
+}
+
 export type TransitionHost = SessionOpsHost & GpsSessionHost;
+
+export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
+  if (host.state !== WORKOUT_STATES.RECORDING) {
+    host.emit();
+    return;
+  }
+  const movingMs = host.computeMovingTimeMs(nowMs);
+  if (host.activityMode === ACTIVITY_MODES.RUN_WALK) {
+    const { cues, phaseChanged } = host.intervalGuide.update(movingMs, host.movingDistanceMeters);
+    if (cues.length > 0 || phaseChanged) {
+      dispatchIntervalCues(cues, host.audioManager, host.uiPreferences.talkTestEnabled, (n, d) =>
+        host.showBanner(n, d)
+      );
+      if (phaseChanged) {
+        host.intervalSplits = [...host.intervalGuide.intervalSplits];
+        host.phaseSummary = computePhaseSummaryFromSplits(host.intervalGuide.intervalSplits);
+        host.dirtySnapshot = true;
+        void host.flushActiveSnapshot('phase_switch');
+      }
+    }
+  } else if (
+    host.activityMode === ACTIVITY_MODES.INTERVAL ||
+    host.activityMode === ACTIVITY_MODES.TEMPO
+  ) {
+    const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+    const { cues, phaseChanged } = host.structuredGuide.update(
+      movingMs,
+      host.movingDistanceMeters,
+      curPace
+    );
+    if (cues.length > 0) {
+      dispatchStructuredCues(cues, host.audioManager, (n, d) => host.showBanner(n, d));
+    }
+    if (phaseChanged) {
+      host.intervalSplits = [...host.structuredGuide.splits];
+      host.dirtySnapshot = true;
+      void host.flushActiveSnapshot('phase_switch');
+    }
+  } else if (host.uiPreferences.talkTestEnabled) {
+    const idx = Math.floor(movingMs / 600000);
+    if (idx > host.lastBreathCheckIndex) {
+      host.lastBreathCheckIndex = idx;
+      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+      host.dirtySnapshot = true;
+    }
+  }
+  host.emit();
+}
 
 export function runStartWorkout(host: TransitionHost): boolean {
   if (!canTransition(host.state, WORKOUT_STATES.RECORDING)) return false;
@@ -121,6 +213,13 @@ export function runStartWorkout(host: TransitionHost): boolean {
   host.state = WORKOUT_STATES.RECORDING;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.startCounting(0);
+  if (host.activityMode === ACTIVITY_MODES.INTERVAL) {
+    host.structuredGuide.configureInterval(host.intervalConfig);
+    host.structuredGuide.start(0, 0);
+  } else if (host.activityMode === ACTIVITY_MODES.TEMPO) {
+    host.structuredGuide.configureTempo(host.tempoConfig);
+    host.structuredGuide.start(0, 0);
+  }
   const initial =
     host.activityMode === ACTIVITY_MODES.RUN_WALK
       ? (host.intervalGuide.configure(host.runWalkConfig), host.intervalGuide.start(0, 0))
@@ -210,6 +309,11 @@ export function runFinishWorkout(host: TransitionHost): boolean {
     const fin = host.intervalGuide.finalize(finalMovingMs, host.movingDistanceMeters);
     host.intervalSplits = fin.intervalSplits;
     host.phaseSummary = fin.phaseSummary;
+  } else if (
+    host.activityMode === ACTIVITY_MODES.INTERVAL ||
+    host.activityMode === ACTIVITY_MODES.TEMPO
+  ) {
+    host.intervalSplits = host.structuredGuide.finalize(finalMovingMs, host.movingDistanceMeters);
   }
   const avgPace = calculateAveragePaceSecPerKm(finalMovingMs, host.movingDistanceMeters, host.config);
   const fb = host.audioManager.dispatch(WORKOUT_EVENTS.WORKOUT_FINISHED, {

@@ -59,6 +59,8 @@ export interface RawPosition {
   accuracy: number;
   timestampMs: number;
   speedMps?: number | null;
+  altitudeMeters?: number | null;
+  altitudeAccuracyMeters?: number | null;
 }
 
 export interface GpsError {
@@ -83,6 +85,7 @@ export interface TrackPoint {
   timestampMs: number;
   cumulativeDistanceMeters: number;
   movingTimeMs: number;
+  altitudeMeters?: number | null;
 }
 
 export interface LapSplit {

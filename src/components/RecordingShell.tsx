@@ -26,31 +26,13 @@ const AUTO_LOCK_IDLE_MS = 15000;
 const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
 const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
 
-const WelcomeGuideModal = dynamic(
-  () => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal),
-  { ssr: false }
-);
-
-const LapListDrawer = dynamic(
-  () => import('@/components/LapListDrawer').then((m) => m.LapListDrawer),
-  { ssr: false }
-);
-const FeedbackSettingsSheet = dynamic(
-  () => import('@/components/FeedbackSettingsSheet').then((m) => m.FeedbackSettingsSheet),
-  { ssr: false }
-);
-const RunWalkSheet = dynamic(
-  () => import('@/components/RunWalkSheet').then((m) => m.RunWalkSheet),
-  { ssr: false }
-);
-const SavedHistorySheet = dynamic(
-  () => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet),
-  { ssr: false }
-);
-const ActivitySummaryModal = dynamic(
-  () => import('@/components/ActivitySummaryModal').then((m) => m.ActivitySummaryModal),
-  { ssr: false }
-);
+const WelcomeGuideModal = dynamic(() => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal), { ssr: false });
+const LapListDrawer = dynamic(() => import('@/components/LapListDrawer').then((m) => m.LapListDrawer), { ssr: false });
+const FeedbackSettingsSheet = dynamic(() => import('@/components/FeedbackSettingsSheet').then((m) => m.FeedbackSettingsSheet), { ssr: false });
+const RunWalkSheet = dynamic(() => import('@/components/RunWalkSheet').then((m) => m.RunWalkSheet), { ssr: false });
+const StructuredSetupSheet = dynamic(() => import('@/components/StructuredSetupSheet').then((m) => m.StructuredSetupSheet), { ssr: false });
+const SavedHistorySheet = dynamic(() => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet), { ssr: false });
+const ActivitySummaryModal = dynamic(() => import('@/components/ActivitySummaryModal').then((m) => m.ActivitySummaryModal), { ssr: false });
 
 function computeWarningMessage(snap: WorkoutSnapshot): string | null {
   if (!snap.storageStatus.available && snap.storageStatus.lastError) {
@@ -98,6 +80,7 @@ export function RecordingShell() {
   const [lapsOpen, setLapsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [runWalkSheetOpen, setRunWalkSheetOpen] = useState(false);
+  const [structuredSheetOpen, setStructuredSheetOpen] = useState(false);
   const [detailActivityId, setDetailActivityId] = useState<string | null>(null);
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmModalConfig | null>(null);
@@ -192,6 +175,7 @@ export function RecordingShell() {
       lapsOpen ||
       historyOpen ||
       runWalkSheetOpen ||
+      structuredSheetOpen ||
       confirmConfig ||
       snap?.pendingRecovery ||
       snap?.state === WORKOUT_STATES.FINISHED ||
@@ -205,6 +189,7 @@ export function RecordingShell() {
       if (confirmConfig) setConfirmConfig(null);
       else if (guideOpen) closeGuide();
       else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
+      else if (structuredSheetOpen) setStructuredSheetOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (lapsOpen) setLapsOpen(false);
       else if (historyOpen) setHistoryOpen(false);
@@ -218,6 +203,7 @@ export function RecordingShell() {
     guideOpen,
     closeGuide,
     runWalkSheetOpen,
+    structuredSheetOpen,
     settingsOpen,
     lapsOpen,
     historyOpen,
@@ -362,6 +348,7 @@ export function RecordingShell() {
         snap={snap}
         manager={manager}
         onOpenRunWalkSheet={() => setRunWalkSheetOpen(true)}
+        onOpenStructuredSheet={() => setStructuredSheetOpen(true)}
       />
 
       <RouteMapView
@@ -420,6 +407,17 @@ export function RecordingShell() {
               },
             })
           }
+        />
+      )}
+
+      {structuredSheetOpen && (
+        <StructuredSetupSheet
+          open={structuredSheetOpen}
+          mode={snap.activityMode}
+          intervalConfig={snap.intervalConfig}
+          tempoConfig={snap.tempoConfig}
+          manager={manager}
+          onClose={() => setStructuredSheetOpen(false)}
         />
       )}
 

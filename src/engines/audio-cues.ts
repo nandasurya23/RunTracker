@@ -135,6 +135,20 @@ export function buildSpeechText(
       return 'Auto paused.';
     case WORKOUT_EVENTS.AUTO_RESUMED:
       return 'Resumed.';
+    case WORKOUT_EVENTS.PHASE_WARMUP:
+      return `Warm up, ${formatDurationSpeech(payload.durationSec || 180)}. Easy pace.`;
+    case WORKOUT_EVENTS.PHASE_WORK:
+      return `Interval ${payload.round ?? 1}. Push hard for ${formatDurationSpeech(payload.durationSec || 60)}!`;
+    case WORKOUT_EVENTS.PHASE_RECOVERY:
+      return `Recovery, ${formatDurationSpeech(payload.durationSec || 60)}. Jog easy.`;
+    case WORKOUT_EVENTS.PHASE_TEMPO:
+      return `Tempo block, ${formatDurationSpeech(payload.durationSec || 900)}. Hold your target pace.`;
+    case WORKOUT_EVENTS.TEMPO_PACE_ON:
+      return 'On target tempo pace. Keep it steady.';
+    case WORKOUT_EVENTS.TEMPO_PACE_FAST:
+      return 'Slightly too fast. Ease back to target pace.';
+    case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
+      return 'Slightly behind target pace. Pick it up gently.';
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
@@ -242,6 +256,40 @@ export function buildVisualNotice(
         title: 'Auto Resumed',
         detail: 'Movement detected. Recording resumed.',
       };
+    case WORKOUT_EVENTS.PHASE_WARMUP:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Warm-Up',
+        detail: `Easy pace for ${formatDurationSpeech(payload.durationSec || 180)}.`,
+      };
+    case WORKOUT_EVENTS.PHASE_WORK:
+      return {
+        eventType,
+        tone: 'good',
+        title: `Interval ${payload.round ?? 1} — FAST`,
+        detail: `Push hard for ${formatDurationSpeech(payload.durationSec || 60)}.`,
+      };
+    case WORKOUT_EVENTS.PHASE_RECOVERY:
+      return {
+        eventType,
+        tone: 'good',
+        title: `Recovery ${payload.round ?? 1}`,
+        detail: `Easy jog for ${formatDurationSpeech(payload.durationSec || 60)}.`,
+      };
+    case WORKOUT_EVENTS.PHASE_TEMPO:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Tempo Block Started',
+        detail: `Hold steady target pace for ${formatDurationSpeech(payload.durationSec || 900)}.`,
+      };
+    case WORKOUT_EVENTS.TEMPO_PACE_ON:
+      return { eventType, tone: 'good', title: 'Tempo: On Pace', detail: 'Right in your target zone.' };
+    case WORKOUT_EVENTS.TEMPO_PACE_FAST:
+      return { eventType, tone: 'warning', title: 'Tempo: Too Fast', detail: 'Ease back slightly to stay steady.' };
+    case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
+      return { eventType, tone: 'warning', title: 'Tempo: Too Slow', detail: 'Pick up your pace slightly.' };
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceLabel = payload.splitPaceLabel || '--:--';

@@ -8,13 +8,19 @@ export const ACTIVITY_MODES = Object.freeze({
   RUN: 'run',
   WALK: 'walk',
   RUN_WALK: 'run_walk',
+  INTERVAL: 'interval',
+  TEMPO: 'tempo',
 } as const);
 
 export type ActivityMode = (typeof ACTIVITY_MODES)[keyof typeof ACTIVITY_MODES];
 
 export const INTERVAL_PHASES = Object.freeze({
+  WARMUP: 'warmup',
   RUN: 'run',
   WALK: 'walk',
+  WORK: 'work',
+  RECOVERY: 'recovery',
+  TEMPO: 'tempo',
   COOLDOWN: 'cooldown',
   COMPLETE: 'complete',
 } as const);

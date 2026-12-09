@@ -23,6 +23,16 @@ import {
 } from './interval-guide';
 import { WakeLockController } from './wake-lock';
 import { AutoPauseDetector } from './workout-goals';
+import { ElevationGainTracker } from './gps-elevation';
+import {
+  DEFAULT_INTERVAL_CONFIG,
+  DEFAULT_TEMPO_CONFIG,
+  StructuredWorkoutEngine,
+  normalizeIntervalConfig,
+  normalizeTempoConfig,
+  type IntervalWorkoutConfig,
+  type TempoWorkoutConfig,
+} from './structured-guide';
 import {
   dispatchIntervalCues,
   runAnnounceLiveStatus,
@@ -30,6 +40,7 @@ import {
   runPauseWorkout,
   runResumeWorkout,
   runStartWorkout,
+  runWorkoutTick,
   type TransitionHost,
 } from './workout-helpers';
 import {
@@ -72,6 +83,10 @@ export class WorkoutManager {
   wakeLock: WakeLockController;
   activityMode: ActivityMode = ACTIVITY_MODES.RUN;
   runWalkConfig: RunWalkConfig = { ...DEFAULT_RUN_WALK_CONFIG };
+  intervalConfig: IntervalWorkoutConfig = { ...DEFAULT_INTERVAL_CONFIG };
+  tempoConfig: TempoWorkoutConfig = { ...DEFAULT_TEMPO_CONFIG };
+  structuredGuide = new StructuredWorkoutEngine();
+  elevationTracker = new ElevationGainTracker();
   autoPause = new AutoPauseDetector();
   listeners = new Set<WorkoutListener>();
 
@@ -186,6 +201,8 @@ export class WorkoutManager {
     this.positionVersion += 1;
     this.trackProcessor.reset();
     this.intervalGuide.reset();
+    this.structuredGuide.reset();
+    this.elevationTracker.reset();
     this.stepCounter.stopAndReset();
     this.autoPause.reset();
   }
@@ -195,6 +212,12 @@ export class WorkoutManager {
     if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
       const p = this.intervalGuide.phase;
       if (p === INTERVAL_PHASES.WALK || p === INTERVAL_PHASES.COOLDOWN) return p;
+    }
+    if (
+      this.activityMode === ACTIVITY_MODES.INTERVAL ||
+      this.activityMode === ACTIVITY_MODES.TEMPO
+    ) {
+      return this.structuredGuide.getCurrentPhase();
     }
     return INTERVAL_PHASES.RUN;
   }
@@ -287,26 +310,7 @@ export class WorkoutManager {
   startTimers(): void {
     this.stopTimers();
     this.uiTickTimerId = setInterval(() => {
-      const nowMs = Date.now();
-      if (this.state === WORKOUT_STATES.RECORDING) {
-        const movingMs = this.computeMovingTimeMs(nowMs);
-        if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
-          const { cues, phaseChanged } = this.intervalGuide.update(
-            movingMs,
-            this.movingDistanceMeters
-          );
-          if (cues.length > 0 || phaseChanged) this.#handleIntervalCues(cues, phaseChanged);
-        } else if (this.uiPreferences.talkTestEnabled) {
-          const idx = Math.floor(movingMs / 600000);
-          if (idx > this.lastBreathCheckIndex) {
-            this.lastBreathCheckIndex = idx;
-            const fb = this.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
-            if (fb.visualNotice) this.showBanner(fb.visualNotice, 4500);
-            this.dirtySnapshot = true;
-          }
-        }
-      }
-      this.emit();
+      runWorkoutTick(this as unknown as TransitionHost, Date.now());
     }, this.uiTickIntervalMs);
 
     this.autoSaveTimerId = setInterval(() => {
@@ -346,33 +350,13 @@ export class WorkoutManager {
     return runFlushActiveSnapshot(this as unknown as SessionOpsHost);
   }
 
-  startWorkout(): boolean {
-    return runStartWorkout(this as unknown as TransitionHost);
-  }
-
-  pauseWorkout(isAuto = false): boolean {
-    return runPauseWorkout(this as unknown as TransitionHost, isAuto);
-  }
-
-  resumeWorkout(isAuto = false): boolean {
-    return runResumeWorkout(this as unknown as TransitionHost, isAuto);
-  }
-
-  finishWorkout(): boolean {
-    return runFinishWorkout(this as unknown as TransitionHost);
-  }
-
-  saveActivity(): Promise<SaveActivityResult> {
-    return runSaveActivity(this as unknown as SessionOpsHost);
-  }
-
-  discardActivity(): Promise<void> {
-    return runDiscardActivity(this as unknown as SessionOpsHost);
-  }
-
-  recoverSession(action: RecoveryAction): Promise<void> {
-    return runRecoverSession(this as unknown as SessionOpsHost, action);
-  }
+  startWorkout(): boolean { return runStartWorkout(this as unknown as TransitionHost); }
+  pauseWorkout(isAuto = false): boolean { return runPauseWorkout(this as unknown as TransitionHost, isAuto); }
+  resumeWorkout(isAuto = false): boolean { return runResumeWorkout(this as unknown as TransitionHost, isAuto); }
+  finishWorkout(): boolean { return runFinishWorkout(this as unknown as TransitionHost); }
+  saveActivity(): Promise<SaveActivityResult> { return runSaveActivity(this as unknown as SessionOpsHost); }
+  discardActivity(): Promise<void> { return runDiscardActivity(this as unknown as SessionOpsHost); }
+  recoverSession(action: RecoveryAction): Promise<void> { return runRecoverSession(this as unknown as SessionOpsHost, action); }
 
   async deleteSavedActivity(activityId: string): Promise<boolean> {
     const ok = await this.storageManager.deleteCompletedActivity(activityId);
@@ -408,6 +392,8 @@ export class WorkoutManager {
     this.trackProcessor.setConfig(this.config);
     if (mode === ACTIVITY_MODES.WALK) this.stepCounter.initPassiveProbe();
     if (mode === ACTIVITY_MODES.RUN_WALK) this.intervalGuide.configure(this.runWalkConfig);
+    if (mode === ACTIVITY_MODES.INTERVAL) this.structuredGuide.configureInterval(this.intervalConfig);
+    if (mode === ACTIVITY_MODES.TEMPO) this.structuredGuide.configureTempo(this.tempoConfig);
     await this.updatePreferences({ activityMode: mode });
     return true;
   }
@@ -416,6 +402,22 @@ export class WorkoutManager {
     if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
     this.runWalkConfig = this.intervalGuide.configure(partial);
     await this.updatePreferences({ runWalkConfig: this.runWalkConfig });
+    return true;
+  }
+
+  async updateIntervalConfig(partial: Partial<IntervalWorkoutConfig>): Promise<boolean> {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
+    this.intervalConfig = normalizeIntervalConfig(partial, this.intervalConfig);
+    this.structuredGuide.configureInterval(this.intervalConfig);
+    await this.updatePreferences({ intervalConfig: this.intervalConfig });
+    return true;
+  }
+
+  async updateTempoConfig(partial: Partial<TempoWorkoutConfig>): Promise<boolean> {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
+    this.tempoConfig = normalizeTempoConfig(partial, this.tempoConfig);
+    this.structuredGuide.configureTempo(this.tempoConfig);
+    await this.updatePreferences({ tempoConfig: this.tempoConfig });
     return true;
   }
 
@@ -469,6 +471,8 @@ export class WorkoutManager {
       ...this.uiPreferences,
       activityMode: this.activityMode,
       runWalkConfig: this.runWalkConfig,
+      intervalConfig: this.intervalConfig,
+      tempoConfig: this.tempoConfig,
     });
   }
 

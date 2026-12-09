@@ -7,23 +7,29 @@ import {
   formatDurationCompact,
 } from '@/engines/interval-guide';
 import {
+  INTERVAL_WORKOUT_PRESETS,
+  TEMPO_WORKOUT_PRESETS,
+} from '@/engines/structured-guide';
+import {
   WORKOUT_STATES,
   type ActivityMode,
   type WorkoutManager,
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
-import { buildRunWalkSummaryText, formatDuration } from '@/lib/formatters';
+import { buildRunWalkSummaryText, formatDuration, formatPaceShort } from '@/lib/formatters';
 
 interface ModeAndIntervalControlsProps {
   snap: WorkoutSnapshot;
   manager: WorkoutManager;
   onOpenRunWalkSheet: () => void;
+  onOpenStructuredSheet: () => void;
 }
 
 export function ModeAndIntervalControls({
   snap,
   manager,
   onOpenRunWalkSheet,
+  onOpenStructuredSheet,
 }: ModeAndIntervalControlsProps) {
   const isPreRun =
     snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
@@ -31,10 +37,20 @@ export function ModeAndIntervalControls({
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
 
   const rwCfg = snap.runWalkConfig;
+  const ivCfg = snap.intervalConfig;
+  const tpCfg = snap.tempoConfig;
   const showRunWalkSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.RUN_WALK;
+  const showIntervalSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.INTERVAL;
+  const showTempoSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.TEMPO;
   const guide = snap.intervalGuide;
+  const structured = snap.structuredGuide;
   const showGuideCard =
     hasSession && snap.activityMode === ACTIVITY_MODES.RUN_WALK && Boolean(guide);
+  const showStructuredCard =
+    hasSession &&
+    (snap.activityMode === ACTIVITY_MODES.INTERVAL ||
+      snap.activityMode === ACTIVITY_MODES.TEMPO) &&
+    Boolean(structured);
 
   const selectMode = (mode: ActivityMode) => {
     void manager.setActivityMode(mode);
@@ -124,6 +140,24 @@ export function ModeAndIntervalControls({
           <i className="ri-timer-2-line" aria-hidden="true" />
           <span>Run-Walk</span>
         </button>
+        <button
+          type="button"
+          className="mode-tab"
+          aria-pressed={snap.activityMode === ACTIVITY_MODES.INTERVAL}
+          onClick={() => selectMode(ACTIVITY_MODES.INTERVAL)}
+        >
+          <i className="ri-flashlight-line" aria-hidden="true" />
+          <span>Interval</span>
+        </button>
+        <button
+          type="button"
+          className="mode-tab"
+          aria-pressed={snap.activityMode === ACTIVITY_MODES.TEMPO}
+          onClick={() => selectMode(ACTIVITY_MODES.TEMPO)}
+        >
+          <i className="ri-speed-up-line" aria-hidden="true" />
+          <span>Tempo</span>
+        </button>
       </section>
 
       <section
@@ -180,6 +214,76 @@ export function ModeAndIntervalControls({
       </section>
 
       <section
+        className="runwalk-setup-strip"
+        aria-label="Interval Setup"
+        hidden={!showIntervalSetup}
+      >
+        <div className="runwalk-preset-row">
+          {Object.values(INTERVAL_WORKOUT_PRESETS).map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="preset-pill"
+              aria-pressed={ivCfg.presetId === preset.id}
+              onClick={() => void manager.updateIntervalConfig(preset)}
+            >
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="preset-pill preset-pill-custom"
+            aria-pressed={ivCfg.presetId === 'custom'}
+            onClick={onOpenStructuredSheet}
+          >
+            <i className="ri-sliders-horizontal-line" aria-hidden="true" />
+            <span>Custom</span>
+          </button>
+        </div>
+        <div className="runwalk-setup-summary tabular-nums">
+          Warm {formatDurationCompact(ivCfg.warmupDurationSec)} • Work{' '}
+          {formatDurationCompact(ivCfg.workDurationSec)} / Rec{' '}
+          {formatDurationCompact(ivCfg.recoveryDurationSec)} × {ivCfg.targetRounds} • Cool{' '}
+          {formatDurationCompact(ivCfg.cooldownDurationSec)}
+        </div>
+      </section>
+
+      <section
+        className="runwalk-setup-strip"
+        aria-label="Tempo Run Setup"
+        hidden={!showTempoSetup}
+      >
+        <div className="runwalk-preset-row">
+          {Object.values(TEMPO_WORKOUT_PRESETS).map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="preset-pill"
+              aria-pressed={tpCfg.presetId === preset.id}
+              onClick={() => void manager.updateTempoConfig(preset)}
+            >
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="preset-pill preset-pill-custom"
+            aria-pressed={tpCfg.presetId === 'custom'}
+            onClick={onOpenStructuredSheet}
+          >
+            <i className="ri-sliders-horizontal-line" aria-hidden="true" />
+            <span>Custom</span>
+          </button>
+        </div>
+        <div className="runwalk-setup-summary tabular-nums">
+          Warm {formatDurationCompact(tpCfg.warmupDurationSec)} • Tempo{' '}
+          {formatDurationCompact(tpCfg.tempoDurationSec)} @{' '}
+          {formatPaceShort(tpCfg.targetPaceSecPerKm)}/km • Cool{' '}
+          {formatDurationCompact(tpCfg.cooldownDurationSec)}
+        </div>
+      </section>
+
+      <section
         className="interval-guide-card"
         data-phase={phaseAttr}
         aria-label="Run-Walk Guide"
@@ -214,6 +318,83 @@ export function ModeAndIntervalControls({
           />
         </div>
       </section>
+
+      {showStructuredCard && structured && (
+        <section
+          className="interval-guide-card"
+          data-phase={
+            structured.phase === INTERVAL_PHASES.RECOVERY
+              ? 'walk'
+              : structured.phase === INTERVAL_PHASES.WARMUP ||
+                  structured.phase === INTERVAL_PHASES.COOLDOWN
+                ? 'cooldown'
+                : 'run'
+          }
+          aria-label="Structured Workout Guide"
+        >
+          <div className="interval-guide-top">
+            <div className="interval-guide-badges">
+              <span
+                className={`phase-badge ${
+                  structured.phase === INTERVAL_PHASES.RECOVERY
+                    ? 'phase-badge-walk'
+                    : structured.phase === INTERVAL_PHASES.WARMUP ||
+                        structured.phase === INTERVAL_PHASES.COOLDOWN
+                      ? 'phase-badge-cooldown'
+                      : 'phase-badge-run'
+                }`}
+              >
+                {structured.phase.toUpperCase()}
+              </span>
+              <span className="interval-round-label tabular-nums">
+                {structured.mode === ACTIVITY_MODES.TEMPO && structured.targetPaceSecPerKm
+                  ? `Target ${formatPaceShort(structured.targetPaceSecPerKm)} /km`
+                  : structured.round > 0
+                    ? `Round ${structured.round} / ${structured.targetRounds}`
+                    : 'Warm-Up'}
+              </span>
+            </div>
+            {structured.tempoZone && (
+              <span className={`tempo-zone-pill zone-${structured.tempoZone}`}>
+                {structured.tempoZone === 'on_pace'
+                  ? 'ON PACE'
+                  : structured.tempoZone === 'too_fast'
+                    ? 'TOO FAST'
+                    : 'TOO SLOW'}
+              </span>
+            )}
+          </div>
+          <div className="interval-guide-middle">
+            <span className="interval-countdown tabular-nums">
+              {formatDuration(Math.ceil((structured.remainingMs || 0) / 1000) * 1000)}
+            </span>
+            <div className="interval-meta-right">
+              <span className="interval-next-label tabular-nums">
+                {structured.nextPhase === INTERVAL_PHASES.COMPLETE
+                  ? 'Final stretch'
+                  : `Next: ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
+              </span>
+              <span className="interval-phase-cue">
+                {structured.phase === INTERVAL_PHASES.WORK
+                  ? 'Push hard — stay strong!'
+                  : structured.phase === INTERVAL_PHASES.RECOVERY
+                    ? 'Easy jog to recover'
+                    : structured.phase === INTERVAL_PHASES.TEMPO
+                      ? 'Hold steady tempo pace'
+                      : structured.phase === INTERVAL_PHASES.WARMUP
+                        ? 'Easy warm-up pace'
+                        : 'Walk/jog easy to cool down'}
+              </span>
+            </div>
+          </div>
+          <div className="interval-progress-bar">
+            <div
+              className="interval-progress-fill"
+              style={{ width: `${Math.min(100, Math.max(0, structured.progressPct)).toFixed(1)}%` }}
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

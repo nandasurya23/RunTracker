@@ -53,18 +53,18 @@ const COPY: Record<GuideLang, GuideCopy> = {
     features: [
       {
         icon: 'ri-run-line',
-        title: '3 Mode: Run, Walk & Run-Walk',
-        desc: 'Lari biasa, jalan kaki dengan penghitung langkah asli (accelerometer), atau interval Run-Walk dengan panduan suara & cool down.',
+        title: '5 Mode: Run, Walk, Run-Walk, Interval & Tempo',
+        desc: 'Lari santai, jalan dengan penghitung langkah, Run-Walk pemula, Interval (Work/Recovery), hingga Tempo Run dengan target pace.',
       },
       {
         icon: 'ri-route-line',
-        title: 'GPS Presisi + Import GPX Guide',
-        desc: 'Smoothing Kalman agar garis rute rapi tidak keriting, peta rute langsung, dan bisa import file .gpx sebagai jalur panduan.',
+        title: 'GPS Presisi, Elevasi & Import GPX Guide',
+        desc: 'Kalman smoothing anti-keriting, Elevation Gain anti-noise, peta rute langsung, dan import file .gpx sebagai jalur panduan.',
       },
       {
         icon: 'ri-flag-line',
-        title: '1 KM Auto Lap & Pacing Splits',
-        desc: 'Otomatis mencatat split setiap 1 KM lengkap dengan pengumuman suara pace dan tabel perbandingan split setelah selesai.',
+        title: '1 KM Auto Lap, Best KM & Pacing Splits',
+        desc: 'Otomatis mencatat split tiap 1 KM + pengumuman suara, highlight Best KM tercepat, dan tabel perbandingan split.',
       },
       {
         icon: 'ri-heart-pulse-line',
@@ -121,18 +121,18 @@ const COPY: Record<GuideLang, GuideCopy> = {
     features: [
       {
         icon: 'ri-run-line',
-        title: '3 Modes: Run, Walk & Run-Walk',
-        desc: 'Standard run, walk with real accelerometer steps, or guided Run-Walk intervals with voice coach and cool-down phase.',
+        title: '5 Modes: Run, Walk, Run-Walk, Interval & Tempo',
+        desc: 'Standard run, walk with real steps, beginner Run-Walk, Work/Recovery Intervals, and Tempo Run with target pace alerts.',
       },
       {
         icon: 'ri-route-line',
-        title: 'Smooth GPS + Import GPX Guide',
-        desc: 'Kalman-filtered route smoothing to prevent jagged lines, live route map, and .gpx route guide overlay.',
+        title: 'Smooth GPS, Elevation Gain & GPX Guide',
+        desc: 'Kalman-filtered route smoothing, anti-noise Elevation Gain, live route map, and .gpx route guide overlay.',
       },
       {
         icon: 'ri-flag-line',
-        title: '1 KM Auto Laps & Pacing Splits',
-        desc: 'Automatic 1 KM split announcements with clear English voice cues and a full split breakdown after your run.',
+        title: '1 KM Auto Laps, Best KM & Pacing Splits',
+        desc: 'Automatic 1 KM split voice announcements, Best KM fastest split highlight, and full split breakdown.',
       },
       {
         icon: 'ri-heart-pulse-line',

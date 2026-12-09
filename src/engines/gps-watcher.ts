@@ -95,6 +95,15 @@ export class GpsWatcher {
             position.coords.speed >= 0
               ? position.coords.speed
               : null,
+          altitudeMeters:
+            position.coords.altitude !== null && Number.isFinite(position.coords.altitude)
+              ? position.coords.altitude
+              : null,
+          altitudeAccuracyMeters:
+            position.coords.altitudeAccuracy !== null &&
+            Number.isFinite(position.coords.altitudeAccuracy)
+              ? position.coords.altitudeAccuracy
+              : null,
           timestampMs: Number.isFinite(position.timestamp)
             ? position.timestamp
             : Date.now(),
@@ -139,6 +148,15 @@ export class GpsWatcher {
               Number.isFinite(position.coords.speed) &&
               position.coords.speed >= 0
                 ? position.coords.speed
+                : null,
+            altitudeMeters:
+              position.coords.altitude !== null && Number.isFinite(position.coords.altitude)
+                ? position.coords.altitude
+                : null,
+            altitudeAccuracyMeters:
+              position.coords.altitudeAccuracy !== null &&
+              Number.isFinite(position.coords.altitudeAccuracy)
+                ? position.coords.altitudeAccuracy
                 : null,
             timestampMs: Number.isFinite(position.timestamp)
               ? position.timestamp
