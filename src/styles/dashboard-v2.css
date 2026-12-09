@@ -154,10 +154,12 @@
 .history-filter-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 2px;
+  padding: 2px 0;
+  min-height: 38px;
+  flex-shrink: 0;
 }
 
 .history-filter-row::-webkit-scrollbar {
@@ -165,12 +167,31 @@
 }
 
 .history-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-right: 2px;
+  gap: 14px;
+  padding: 0 2px 16px 0;
+}
+
+/* Prevent iOS Safari from vertically squishing children inside flex scroll containers */
+.history-scroll-body > *,
+.settings-panel > *,
+.guide-scroll > *,
+.summary-scroll > *,
+.story-sheet-body > * {
+  flex-shrink: 0;
+}
+
+.settings-panel,
+.guide-scroll,
+.summary-scroll,
+.story-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* === Story Studio v2 Photo Picker === */
