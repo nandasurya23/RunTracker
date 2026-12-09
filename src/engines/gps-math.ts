@@ -188,10 +188,10 @@ export function getGpsConfigForMode(mode: string = 'run'): GpsConfig {
     return {
       ...DEFAULT_GPS_CONFIG,
       minDisplacementMeters: 2.0,
-      minPaceWindowDistanceMeters: 5,
+      minPaceWindowDistanceMeters: 4,
       stationarySpeedThresholdMps: 0.35,
-      maxHumanSpeedMps: 4.5,
-      kalmanProcessNoiseMps: 2.5,
+      maxHumanSpeedMps: 7.0,
+      kalmanProcessNoiseMps: 2.8,
     };
   }
   return { ...DEFAULT_GPS_CONFIG };
