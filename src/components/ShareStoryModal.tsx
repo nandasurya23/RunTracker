@@ -46,7 +46,7 @@ export function ShareStoryModal({
       .replace(/[:.]/g, '-')
       .slice(0, 19);
     const suffix = theme === 'transparent' ? 'sticker' : 'story';
-    return `runtracker-${suffix}-${stamp}.png`;
+    return `paceline-${suffix}-${stamp}.png`;
   };
 
   const handleExport = async (preferNativeShare: boolean) => {

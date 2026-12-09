@@ -11,6 +11,7 @@ import {
 } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
 import { TopStatusBar } from '@/components/TopStatusBar';
+import { BrandLogo } from '@/components/BrandLogo';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
 import { GoalControlStrip } from '@/components/GoalControlStrip';
 import { RouteMapView } from '@/components/RouteMapView';
@@ -212,6 +213,7 @@ export function RecordingShell() {
       <div className="app-shell" data-state="IDLE">
         <header className="top-bar">
           <div className="top-bar-left">
+            <BrandLogo size={24} />
             <span className="pill pill-idle">IDLE</span>
             <span className="pill pill-gps-unavailable tabular-nums">
               <span className="gps-dot" aria-hidden="true" />

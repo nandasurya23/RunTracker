@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { ACCURACY_LEVELS } from '@/engines/gps-engine';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { WORKOUT_STATES, type WorkoutSnapshot } from '@/engines/workout-manager';
+import { BrandLogo } from '@/components/BrandLogo';
 
 interface TopStatusBarProps {
   snap: WorkoutSnapshot;
@@ -88,6 +89,7 @@ function TopStatusBarBase({
   return (
     <header className="top-bar">
       <div className="top-bar-left">
+        <BrandLogo size={24} />
         <span className={stateMeta.cls}>{stateMeta.text}</span>
         <span className={gpsMeta.cls} title="GPS Accuracy Status">
           <span className="gps-dot" aria-hidden="true" />

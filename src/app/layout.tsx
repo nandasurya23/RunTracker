@@ -2,18 +2,19 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'RunTracker — Mobile GPS Running Tracker',
+  title: 'PACELINE — Mobile GPS Running Tracker',
   description:
-    'Mobile-first offline-resilient GPS running tracker with 1 KM auto laps and voice announcements.',
+    'PACELINE mobile-first offline-resilient GPS running tracker with 1 KM auto laps, Run-Walk coach, and voice announcements.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
     ],
+    shortcut: '/icon.svg',
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
-  appleWebApp: { capable: true, statusBarStyle: 'black-translucent' },
+  appleWebApp: { capable: true, title: 'PACELINE', statusBarStyle: 'black-translucent' },
 };
 
 export const viewport: Viewport = {

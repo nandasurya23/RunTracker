@@ -12,6 +12,7 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { StaticRouteCanvas } from '@/components/RouteMapView';
+import { BrandLogo } from '@/components/BrandLogo';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
 import {
   downloadGpxFile,
@@ -145,6 +146,9 @@ export function ActivitySummaryModal({
     >
       <div className="modal-header modal-header-split">
         <div>
+          <div className="summary-brand-row">
+            <BrandLogo size={18} showWordmark />
+          </div>
           <div className="summary-title-row">
             <h1 id="summary-title" className="sheet-title">
               {isFinished ? 'Activity Summary' : 'Activity Details'}

@@ -462,6 +462,33 @@
   min-height: 34px;
 }
 
+/* === PACELINE Brand Logo === */
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.brand-logo-mark {
+  display: block;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.brand-wordmark {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--color-accent);
+  line-height: 1;
+}
+
+.summary-brand-row {
+  margin-bottom: 4px;
+}
+
+
 
 
 

@@ -31,6 +31,74 @@ export interface StoryCardData {
 const STORY_W = 1080;
 const STORY_H = 1920;
 
+function drawBrandLogoCanvas(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  isLight: boolean
+): void {
+  const s = size / 512;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+
+  // Squircle badge
+  ctx.fillStyle = isLight ? '#0f172a' : '#0b0d10';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, 512, 512, 116);
+  ctx.fill();
+
+  ctx.strokeStyle = isLight ? '#334155' : '#1f2937';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.roundRect(20, 20, 472, 472, 98);
+  ctx.stroke();
+
+  // Baseline track
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(84, 368);
+  ctx.lineTo(428, 368);
+  ctx.stroke();
+
+  // Kinetic pace-line route
+  ctx.strokeStyle = '#00dc82';
+  ctx.lineWidth = 44;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(112, 368);
+  ctx.lineTo(178, 268);
+  ctx.lineTo(244, 312);
+  ctx.lineTo(340, 156);
+  ctx.lineTo(396, 196);
+  ctx.stroke();
+
+  // Start anchor
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(112, 368, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Live GPS finish beacon
+  ctx.fillStyle = 'rgba(0, 220, 130, 0.24)';
+  ctx.beginPath();
+  ctx.arc(396, 196, 46, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#00dc82';
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(396, 196, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawRouteInBox(
   ctx: CanvasRenderingContext2D,
   segments: ReadonlyArray<RouteSegment>,
@@ -183,11 +251,12 @@ export function renderStoryCardCanvas(
       ? '#cbd5e1'
       : '#262e3b';
 
-  // Top Header (Brand + Mode + Date)
+  // Top Header (PACELINE Logo + Wordmark + Mode + Date)
+  drawBrandLogoCanvas(ctx, 84, 100, 68, isLight);
   ctx.textAlign = 'left';
-  ctx.fillStyle = accentText;
-  ctx.font = '800 42px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText('RUNTRACKER', 84, 150);
+  ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+  ctx.font = '800 44px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText('PACELINE', 170, 149);
 
   const modeLabel = getModeLabel(data.activityMode);
   const effortLabel = getEffortLabel(data.effortRating);
@@ -196,7 +265,7 @@ export function renderStoryCardCanvas(
     .join('  •  ');
   ctx.fillStyle = isTransparent ? 'rgba(248, 250, 252, 0.85)' : secondaryText;
   ctx.font = '600 30px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText(subMeta, 84, 206);
+  ctx.fillText(subMeta, 84, 214);
 
   // Route Visual Container
   const mapBox = { x: 84, y: 268, w: STORY_W - 168, h: 860 };
@@ -279,7 +348,7 @@ export function renderStoryCardCanvas(
   ctx.textAlign = 'center';
   ctx.fillStyle = isTransparent ? 'rgba(248, 250, 252, 0.65)' : secondaryText;
   ctx.font = '600 26px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText('Recorded with RunTracker • GPS Web App', STORY_W / 2, STORY_H - 76);
+  ctx.fillText('Recorded with PACELINE • GPS Running Tracker', STORY_W / 2, STORY_H - 76);
 }
 
 export async function exportStoryCanvasBlob(
@@ -303,7 +372,7 @@ export async function shareOrDownloadStoryBlob(
   ) {
     const file = new File([blob], filename, { type: 'image/png' });
     const shareData: ShareData = {
-      title: 'My RunTracker Activity',
+      title: 'My PACELINE Activity',
       files: [file],
     };
     if (!navigator.canShare || navigator.canShare(shareData)) {

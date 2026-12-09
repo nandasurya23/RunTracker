@@ -26,7 +26,7 @@ export function buildGpxXml(activity?: Partial<CompletedActivity> | null): strin
         ? 'Run-Walk'
         : 'Run';
   const trackName = escapeXml(
-    `RunTracker ${modeLabel} ${distKm} km (${startedIso.slice(0, 10)})`
+    `PACELINE ${modeLabel} ${distKm} km (${startedIso.slice(0, 10)})`
   );
 
   const segmentsXml = (Array.isArray(activity?.segments) ? activity.segments : [])
@@ -47,7 +47,7 @@ export function buildGpxXml(activity?: Partial<CompletedActivity> | null): strin
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="RunTracker MVP" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="PACELINE GPS Running Tracker" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${trackName}</name>
     <time>${startedIso}</time>

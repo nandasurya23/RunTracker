@@ -1,13 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0b0d10" />
-  <path
-    d="M112 336 L192 224 L256 288 L352 152 L400 184"
+  <defs>
+    <linearGradient id="pl-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11161d" />
+      <stop offset="100%" stop-color="#07090c" />
+    </linearGradient>
+    <linearGradient id="pl-accent" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00b86b" />
+      <stop offset="100%" stop-color="#00f090" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#pl-bg)" />
+  <rect
+    x="20"
+    y="20"
+    width="472"
+    height="472"
+    rx="98"
     fill="none"
-    stroke="#00dc82"
-    stroke-width="36"
+    stroke="#1f2937"
+    stroke-width="8"
+  />
+  <!-- Subtle horizontal pace track line -->
+  <path
+    d="M84 368 L428 368"
+    fill="none"
+    stroke="#1e293b"
+    stroke-width="14"
+    stroke-linecap="round"
+  />
+  <!-- Kinetic GPS Pace-Line route forming a forward stride -->
+  <path
+    d="M112 368 L178 268 L244 312 L340 156 L396 196"
+    fill="none"
+    stroke="url(#pl-accent)"
+    stroke-width="40"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
-  <circle cx="112" cy="336" r="24" fill="#f8fafc" />
-  <circle cx="400" cy="184" r="28" fill="#00dc82" stroke="#f8fafc" stroke-width="10" />
+  <!-- Start anchor dot -->
+  <circle cx="112" cy="368" r="24" fill="#f8fafc" />
+  <!-- Live GPS finish beacon -->
+  <circle cx="396" cy="196" r="44" fill="#00dc82" fill-opacity="0.22" />
+  <circle cx="396" cy="196" r="26" fill="#00dc82" stroke="#f8fafc" stroke-width="10" />
 </svg>
