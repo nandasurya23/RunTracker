@@ -14,6 +14,7 @@ import {
   formatPaceShort,
   getModeLabel,
 } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 interface MetricsGridProps {
   snap: WorkoutSnapshot;
@@ -21,6 +22,7 @@ interface MetricsGridProps {
 }
 
 export function MetricsGrid({ snap, manager }: MetricsGridProps) {
+  const { tr } = useI18n();
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
@@ -36,22 +38,24 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
   let stepsValue = '--';
   let stepsStatus =
     snap.state === WORKOUT_STATES.RECORDING
-      ? 'Waiting for motion sensor...'
-      : 'Counts during Walk (if sensor supported)';
+      ? tr('Waiting for motion sensor...', 'Menunggu sensor gerak...')
+      : tr('Counts during Walk (if sensor supported)', 'Menghitung langkah saat Walk');
   let showEnableMotion = false;
 
   if (sensor?.sensorConfirmed && typeof snap.steps === 'number' && Number.isFinite(snap.steps)) {
     stepsValue = snap.steps.toLocaleString('en-US');
-    stepsStatus = isPaused ? 'Paused • Motion sensor active' : 'Real motion sensor';
+    stepsStatus = isPaused
+      ? tr('Paused • Motion sensor active', 'Jeda • Sensor gerak aktif')
+      : tr('Real motion sensor', 'Sensor gerak aktif');
   } else if (sensor?.insecureContext) {
-    stepsStatus = 'HTTPS required for motion sensor';
+    stepsStatus = tr('HTTPS required for motion sensor', 'Butuh HTTPS untuk sensor gerak');
   } else if (sensor?.status === STEP_SENSOR_STATUS.PROMPT) {
-    stepsStatus = 'Motion permission needed';
+    stepsStatus = tr('Motion permission needed', 'Perlu izin sensor gerak');
     showEnableMotion = true;
   } else if (sensor?.status === STEP_SENSOR_STATUS.DENIED) {
-    stepsStatus = 'Motion permission denied';
+    stepsStatus = tr('Motion permission denied', 'Izin sensor gerak ditolak');
   } else if (sensor?.status === STEP_SENSOR_STATUS.UNSUPPORTED) {
-    stepsStatus = 'Sensor N/A on this device';
+    stepsStatus = tr('Sensor N/A on this device', 'Sensor tidak tersedia di HP ini');
   }
 
   return (
@@ -59,7 +63,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
       <div className="hero-metric-card">
         <div className="hero-card-header">
           <div className="hero-card-title-group">
-            <span className="metric-label">DISTANCE</span>
+            <span className="metric-label">{tr('DISTANCE', 'JARAK')}</span>
             <span
               className="pill pill-mode pill-compact"
               data-mode={snap.activityMode}
@@ -126,7 +130,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         <div className="metric-card">
           <div className="metric-label-row">
             <span className="metric-label">
-              <i className="ri-speed-up-line" aria-hidden="true" /> CURRENT PACE
+              <i className="ri-speed-up-line" aria-hidden="true" /> {tr('CURRENT PACE', 'PACE SAAT INI')}
             </span>
           </div>
           <div className="metric-value-row">
@@ -140,7 +144,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         <div className="metric-card">
           <div className="metric-label-row">
             <span className="metric-label">
-              <i className="ri-dashboard-3-line" aria-hidden="true" /> AVG PACE
+              <i className="ri-dashboard-3-line" aria-hidden="true" /> {tr('AVG PACE', 'PACE RATA-RATA')}
             </span>
           </div>
           <div className="metric-value-row">
@@ -154,10 +158,10 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         <div className="metric-card">
           <div className="metric-label-row">
             <span className="metric-label">
-              <i className="ri-timer-line" aria-hidden="true" /> MOVING
+              <i className="ri-timer-line" aria-hidden="true" /> {tr('MOVING', 'WAKTU GERAK')}
             </span>
             <span className="metric-subhint" hidden={!isPaused}>
-              Paused
+              {tr('Paused', 'Jeda')}
             </span>
           </div>
           <div className="metric-value-row">
@@ -170,10 +174,10 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         <div className="metric-card">
           <div className="metric-label-row">
             <span className="metric-label">
-              <i className="ri-time-line" aria-hidden="true" /> ELAPSED
+              <i className="ri-time-line" aria-hidden="true" /> {tr('ELAPSED', 'TOTAL WAKTU')}
             </span>
             <span className="metric-subhint" hidden={!isPaused}>
-              Running
+              {tr('Running', 'Berjalan')}
             </span>
           </div>
           <div className="metric-value-row">
@@ -187,7 +191,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
       <div className="walk-steps-card" hidden={!isWalkMode}>
         <div className="walk-steps-left">
           <span className="metric-label">
-            <i className="ri-footprint-line" aria-hidden="true" /> STEPS
+            <i className="ri-footprint-line" aria-hidden="true" /> {tr('STEPS', 'LANGKAH')}
           </span>
           <span className="walk-steps-status">{stepsStatus}</span>
         </div>
@@ -199,7 +203,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             hidden={!showEnableMotion}
             onClick={() => void manager.requestMotionPermission()}
           >
-            Enable Steps
+            {tr('Enable Steps', 'Aktifkan Langkah')}
           </button>
         </div>
       </div>

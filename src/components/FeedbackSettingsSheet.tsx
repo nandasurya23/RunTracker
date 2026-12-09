@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
 import { downloadBackupJson, parseAndValidateBackupJson } from '@/lib/backup-manager';
+import { useI18n } from '@/lib/i18n';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 
 type SettingsTab = 'audio' | 'workout' | 'display';
@@ -20,6 +21,7 @@ export function FeedbackSettingsSheet({
   snap,
   manager,
 }: FeedbackSettingsSheetProps) {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<SettingsTab>('audio');
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
@@ -64,9 +66,9 @@ export function FeedbackSettingsSheet({
 
         <div className="sheet-header">
           <h2 id="settings-title" className="sheet-title">
-            Settings
+            {tr('Settings', 'Pengaturan')}
           </h2>
-          <button type="button" className="icon-btn icon-btn-sm" aria-label="Close settings" onClick={onClose}>
+          <button type="button" className="icon-btn icon-btn-sm" aria-label={tr('Close settings', 'Tutup pengaturan')} onClick={onClose}>
             <i className="ri-close-line" aria-hidden="true" />
           </button>
         </div>
@@ -80,7 +82,7 @@ export function FeedbackSettingsSheet({
             onClick={() => setTab('audio')}
           >
             <i className="ri-volume-up-line" aria-hidden="true" />
-            <span>Audio</span>
+            <span>{tr('Audio', 'Audio')}</span>
           </button>
           <button
             type="button"
@@ -90,7 +92,7 @@ export function FeedbackSettingsSheet({
             onClick={() => setTab('workout')}
           >
             <i className="ri-run-line" aria-hidden="true" />
-            <span>Workout</span>
+            <span>{tr('Workout', 'Latihan')}</span>
           </button>
           <button
             type="button"
@@ -100,7 +102,7 @@ export function FeedbackSettingsSheet({
             onClick={() => setTab('display')}
           >
             <i className="ri-sliders-line" aria-hidden="true" />
-            <span>Display</span>
+            <span>{tr('Display', 'Tampilan')}</span>
           </button>
         </div>
 
@@ -108,7 +110,7 @@ export function FeedbackSettingsSheet({
           {tab === 'audio' && (
             <>
               <div className="settings-group">
-                <p className="settings-group-label">Coach &amp; Cues</p>
+                <p className="settings-group-label">{tr('Coach & Cues', 'Panduan & Suara')}</p>
                 <div className="settings-card-group">
                   <label className="setting-item" htmlFor="toggle-audio">
                     <div className="setting-row-left">
@@ -116,9 +118,11 @@ export function FeedbackSettingsSheet({
                         <i className="ri-volume-up-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Sound Cues</div>
+                        <div className="setting-title">{tr('Sound Cues', 'Bunyi Notifikasi')}</div>
                         <div className="setting-desc">
-                          {caps.audioSupported ? 'Beeps on start, 1 KM split, and finish.' : 'Unsupported in this browser.'}
+                          {caps.audioSupported
+                            ? tr('Beeps on start, 1 KM split, and finish.', 'Bunyi beep saat mulai, tiap 1 KM, dan selesai.')
+                            : tr('Unsupported in this browser.', 'Tidak didukung browser ini.')}
                         </div>
                       </div>
                     </div>
@@ -138,9 +142,11 @@ export function FeedbackSettingsSheet({
                         <i className="ri-mic-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Voice Coach</div>
+                        <div className="setting-title">{tr('Voice Coach', 'Panduan Suara (English)')}</div>
                         <div className="setting-desc">
-                          {caps.speechSupported ? 'Spoken pace splits, intervals, and pacer.' : 'Unsupported in this browser.'}
+                          {caps.speechSupported
+                            ? tr('Spoken pace splits, intervals, and pacer.', 'Suara bahasa Inggris untuk split 1 KM, interval & pacer.')
+                            : tr('Unsupported in this browser.', 'Tidak didukung browser ini.')}
                         </div>
                       </div>
                     </div>
@@ -160,8 +166,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-heart-pulse-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Talk Test Check-In</div>
-                        <div className="setting-desc">Periodic breathing check to gauge effort.</div>
+                        <div className="setting-title">{tr('Talk Test Check-In', 'Cek Napas (Talk Test)')}</div>
+                        <div className="setting-desc">{tr('Periodic breathing check to gauge effort.', 'Pengingat berkala untuk cek intensitas napas.')}</div>
                       </div>
                     </div>
                     <input
@@ -179,9 +185,11 @@ export function FeedbackSettingsSheet({
                         <i className="ri-smartphone-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Vibration</div>
+                        <div className="setting-title">{tr('Vibration', 'Getaran / Haptic')}</div>
                         <div className="setting-desc">
-                          {caps.vibrationSupported ? 'Haptic buzz on key workout events.' : 'Not supported on iOS Safari.'}
+                          {caps.vibrationSupported
+                            ? tr('Haptic buzz on key workout events.', 'Getaran HP saat mulai, split, dan selesai.')
+                            : tr('Not supported on iOS Safari.', 'Tidak didukung di Safari iPhone.')}
                         </div>
                       </div>
                     </div>
@@ -199,7 +207,7 @@ export function FeedbackSettingsSheet({
 
               <button type="button" className="btn btn-secondary btn-compact" onClick={() => manager.testFeedback()}>
                 <i className="ri-volume-up-line" aria-hidden="true" />
-                <span>Test Audio &amp; Voice</span>
+                <span>{tr('Test Audio & Voice', 'Tes Audio & Suara')}</span>
               </button>
             </>
           )}
@@ -207,7 +215,7 @@ export function FeedbackSettingsSheet({
           {tab === 'workout' && (
             <>
               <div className="settings-group">
-                <p className="settings-group-label">Pacing &amp; Fuel</p>
+                <p className="settings-group-label">{tr('Pacing & Fuel', 'Pacing & Nutrisi')}</p>
                 <div className="settings-card-group">
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-virtual-pacer">
@@ -216,8 +224,8 @@ export function FeedbackSettingsSheet({
                           <i className="ri-ghost-line" />
                         </span>
                         <div className="setting-copy">
-                          <div className="setting-title">Virtual Pacer</div>
-                          <div className="setting-desc">Live ahead/behind gap vs target pace.</div>
+                          <div className="setting-title">{tr('Virtual Pacer', 'Virtual Pacer')}</div>
+                          <div className="setting-desc">{tr('Live ahead/behind gap vs target pace.', 'Selisih jarak di depan/belakang target pace.')}</div>
                         </div>
                       </div>
                       <input
@@ -231,7 +239,7 @@ export function FeedbackSettingsSheet({
                     {pacer.enabled && (
                       <div className="rw-time-inputs setting-inline-controls">
                         <div className="rw-input-pair">
-                          <span>Min</span>
+                          <span>{tr('Min', 'Mnt')}</span>
                           <NumericStepperInput
                             value={pacerMin}
                             min={2}
@@ -243,7 +251,7 @@ export function FeedbackSettingsSheet({
                           />
                         </div>
                         <div className="rw-input-pair">
-                          <span>Sec</span>
+                          <span>{tr('Sec', 'Dtk')}</span>
                           <NumericStepperInput
                             value={pacerSec}
                             min={0}
@@ -265,8 +273,8 @@ export function FeedbackSettingsSheet({
                           <i className="ri-drop-line" />
                         </span>
                         <div className="setting-copy">
-                          <div className="setting-title">Hydration &amp; Fuel</div>
-                          <div className="setting-desc">Voice reminder to drink or take gel.</div>
+                          <div className="setting-title">{tr('Hydration & Fuel', 'Pengingat Minum & Gel')}</div>
+                          <div className="setting-desc">{tr('Voice reminder to drink or take gel.', 'Alarm suara berkala untuk minum saat long run.')}</div>
                         </div>
                       </div>
                       <input
@@ -279,7 +287,7 @@ export function FeedbackSettingsSheet({
                     </label>
                     {hydration.enabled && (
                       <div className="rw-input-pair setting-inline-controls">
-                        <span>Every (Min)</span>
+                        <span>{tr('Every (Min)', 'Tiap (Mnt)')}</span>
                         <NumericStepperInput
                           value={hydration.intervalMinutes}
                           min={5}
@@ -296,7 +304,7 @@ export function FeedbackSettingsSheet({
               </div>
 
               <div className="settings-group">
-                <p className="settings-group-label">Recording Controls</p>
+                <p className="settings-group-label">{tr('Recording Controls', 'Kontrol Rekam')}</p>
                 <div className="settings-card-group">
                   <label className="setting-item" htmlFor="toggle-countdown">
                     <div className="setting-row-left">
@@ -304,8 +312,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-timer-flash-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">3-Second Countdown</div>
-                        <div className="setting-desc">3-2-1 lead-in before GPS recording starts.</div>
+                        <div className="setting-title">{tr('3-Second Countdown', 'Hitung Mundur 3 Detik')}</div>
+                        <div className="setting-desc">{tr('3-2-1 lead-in before GPS recording starts.', 'Jeda 3-2-1 sebelum perekaman GPS dimulai.')}</div>
                       </div>
                     </div>
                     <input
@@ -323,8 +331,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-pause-circle-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Auto-Pause</div>
-                        <div className="setting-desc">Pause after 7s stopped; resume when moving.</div>
+                        <div className="setting-title">{tr('Auto-Pause', 'Jeda Otomatis')}</div>
+                        <div className="setting-desc">{tr('Pause after 7s stopped; resume when moving.', 'Jeda otomatis saat berhenti 7 detik, lanjut saat bergerak.')}</div>
                       </div>
                     </div>
                     <input
@@ -342,8 +350,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-lock-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Auto Pocket Lock</div>
-                        <div className="setting-desc">Dims &amp; locks screen 15s into your run.</div>
+                        <div className="setting-title">{tr('Auto Pocket Lock', 'Kunci Saku Otomatis')}</div>
+                        <div className="setting-desc">{tr('Dims & locks screen 15s into your run.', 'Redupkan & kunci sentuhan layar setelah 15 detik lari.')}</div>
                       </div>
                     </div>
                     <input
@@ -362,7 +370,7 @@ export function FeedbackSettingsSheet({
           {tab === 'display' && (
             <>
               <div className="settings-group">
-                <p className="settings-group-label">Screen &amp; Theme</p>
+                <p className="settings-group-label">{tr('Screen & Theme', 'Layar & Tema')}</p>
                 <div className="settings-card-group">
                   <label className="setting-item" htmlFor="toggle-daylight">
                     <div className="setting-row-left">
@@ -370,8 +378,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-sun-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Daylight Mode</div>
-                        <div className="setting-desc">Bright high-contrast theme for midday sun.</div>
+                        <div className="setting-title">{tr('Daylight Mode', 'Mode Siang (Terang)')}</div>
+                        <div className="setting-desc">{tr('Bright high-contrast theme for midday sun.', 'Tema terang kontras tinggi untuk lari di bawah matahari.')}</div>
                       </div>
                     </div>
                     <input
@@ -389,8 +397,8 @@ export function FeedbackSettingsSheet({
                         <i className="ri-layout-grid-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">Focus Metrics</div>
-                        <div className="setting-desc">Hide live map and enlarge pace &amp; distance.</div>
+                        <div className="setting-title">{tr('Focus Metrics', 'Mode Fokus Angka')}</div>
+                        <div className="setting-desc">{tr('Hide live map and enlarge pace & distance.', 'Sembunyikan peta agar angka jarak & pace lebih besar.')}</div>
                       </div>
                     </div>
                     <input
@@ -405,13 +413,16 @@ export function FeedbackSettingsSheet({
               </div>
 
               <div className="settings-group">
-                <p className="settings-group-label">Local Data Backup</p>
+                <p className="settings-group-label">{tr('Local Data Backup', 'Cadangan Data Lokal')}</p>
                 <div className="settings-card-group">
                   <div className="setting-item-block">
                     <div className="setting-copy">
-                      <div className="setting-title">Export or Restore (.json)</div>
+                      <div className="setting-title">{tr('Export or Restore (.json)', 'Ekspor atau Pulihkan (.json)')}</div>
                       <div className="setting-desc">
-                        Keep a private copy of your runs &amp; PRs when switching browsers or phones.
+                        {tr(
+                          'Keep a private copy of your runs & PRs when switching browsers or phones.',
+                          'Simpan salinan pribadi riwayat lari & PR untuk pindah HP/browser.'
+                        )}
                       </div>
                     </div>
                     <div className="dialog-actions">
@@ -420,11 +431,16 @@ export function FeedbackSettingsSheet({
                         className="btn btn-secondary btn-compact"
                         onClick={() => {
                           downloadBackupJson(snap.savedActivities);
-                          setBackupMsg(`Exported ${snap.savedActivities.length} activities.`);
+                          setBackupMsg(
+                            tr(
+                              `Exported ${snap.savedActivities.length} activities.`,
+                              `${snap.savedActivities.length} aktivitas berhasil diekspor.`
+                            )
+                          );
                         }}
                       >
                         <i className="ri-download-2-line" aria-hidden="true" />
-                        <span>Export JSON</span>
+                        <span>{tr('Export JSON', 'Ekspor JSON')}</span>
                       </button>
                       <button
                         type="button"
@@ -432,7 +448,7 @@ export function FeedbackSettingsSheet({
                         onClick={() => backupInputRef.current?.click()}
                       >
                         <i className="ri-upload-2-line" aria-hidden="true" />
-                        <span>Restore</span>
+                        <span>{tr('Restore', 'Pulihkan')}</span>
                       </button>
                       <input
                         ref={backupInputRef}

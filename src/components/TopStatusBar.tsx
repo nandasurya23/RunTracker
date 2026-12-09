@@ -5,6 +5,7 @@ import { ACCURACY_LEVELS } from '@/engines/gps-engine';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { WORKOUT_STATES, type WorkoutSnapshot } from '@/engines/workout-manager';
 import { BrandLogo } from '@/components/BrandLogo';
+import { useI18n } from '@/lib/i18n';
 
 interface TopStatusBarProps {
   snap: WorkoutSnapshot;
@@ -73,6 +74,7 @@ function TopStatusBarBase({
   onOpenLaps,
   onLockScreen,
 }: TopStatusBarProps) {
+  const { lang, setLang, tr } = useI18n();
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
@@ -89,12 +91,32 @@ function TopStatusBarBase({
   return (
     <header className="top-bar top-bar-centered">
       <div className="top-bar-slot top-bar-slot-left">
+        {!hasSession && (
+          <div className="guide-lang-switch top-lang-switch" role="group" aria-label={tr('App language', 'Bahasa aplikasi')}>
+            <button
+              type="button"
+              className="guide-lang-btn"
+              aria-pressed={lang === 'id'}
+              onClick={() => setLang('id')}
+            >
+              ID
+            </button>
+            <button
+              type="button"
+              className="guide-lang-btn"
+              aria-pressed={lang === 'en'}
+              onClick={() => setLang('en')}
+            >
+              EN
+            </button>
+          </div>
+        )}
         {isRecording && (
           <span className="pill pill-recording pill-mini">● REC</span>
         )}
         {isPaused && (
           <span className="pill pill-paused pill-mini">
-            {snap.isAutoPaused ? '⏸ AUTO' : '⏸ PAUSED'}
+            {snap.isAutoPaused ? '⏸ AUTO' : tr('⏸ PAUSED', '⏸ JEDA')}
           </span>
         )}
         {hasSession && (

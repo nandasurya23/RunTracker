@@ -11,6 +11,7 @@ import {
   type StoryCardData,
   type StoryCardTheme,
 } from '@/lib/story-card';
+import { useI18n } from '@/lib/i18n';
 
 interface ShareStoryModalProps {
   open: boolean;
@@ -38,6 +39,7 @@ export function ShareStoryModal({
   data,
   onClose,
 }: ShareStoryModalProps) {
+  const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [theme, setTheme] = useState<StoryCardTheme>(
@@ -128,12 +130,12 @@ export function ShareStoryModal({
 
         <div className="sheet-header">
           <h2 id="share-story-title" className="sheet-title">
-            Share Story
+            {tr('Share Story', 'Bagikan Story')}
           </h2>
           <button
             type="button"
             className="icon-btn icon-btn-sm"
-            aria-label="Close share story"
+            aria-label={tr('Close share story', 'Tutup bagikan story')}
             onClick={onClose}
           >
             <i className="ri-close-line" aria-hidden="true" />
@@ -156,7 +158,7 @@ export function ShareStoryModal({
               onClick={() => photoInputRef.current?.click()}
             >
               <i className="ri-image-add-line" aria-hidden="true" />
-              <span>{bgImg ? 'Change Photo' : 'Add Background Photo'}</span>
+              <span>{bgImg ? tr('Change Photo', 'Ganti Foto') : tr('Add Background Photo', 'Tambah Foto')}</span>
             </button>
             {bgImg && (
               <button
@@ -168,7 +170,7 @@ export function ShareStoryModal({
                 }}
               >
                 <i className="ri-close-line" aria-hidden="true" />
-                <span>Remove</span>
+                <span>{tr('Remove', 'Hapus')}</span>
               </button>
             )}
             <div className="guide-lang-switch" role="group" aria-label="Story color tone">
@@ -182,11 +184,11 @@ export function ShareStoryModal({
                 >
                   {m === 'auto'
                     ? photoSample
-                      ? `Auto (${photoSample.luminance >= 142 ? 'Light' : 'Dark'})`
+                      ? `Auto (${photoSample.luminance >= 142 ? tr('Light', 'Terang') : tr('Dark', 'Gelap')})`
                       : 'Auto'
                     : m === 'dark'
-                      ? 'Dark'
-                      : 'Light'}
+                      ? tr('Dark', 'Gelap')
+                      : tr('Light', 'Terang')}
                 </button>
               ))}
             </div>
@@ -229,7 +231,7 @@ export function ShareStoryModal({
             onClick={() => void handleExport(false)}
           >
             <i className="ri-download-2-line" aria-hidden="true" />
-            <span>Save PNG</span>
+            <span>{tr('Save PNG', 'Simpan PNG')}</span>
           </button>
           <button
             type="button"
@@ -238,7 +240,7 @@ export function ShareStoryModal({
             onClick={() => void handleExport(true)}
           >
             <i className="ri-share-forward-line" aria-hidden="true" />
-            <span>{busy ? 'Preparing...' : 'Share Story'}</span>
+            <span>{busy ? tr('Preparing...', 'Menyiapkan...') : tr('Share Story', 'Bagikan')}</span>
           </button>
         </div>
       </div>

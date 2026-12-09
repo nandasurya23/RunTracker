@@ -1,0 +1,315 @@
+import { calculateHaversineMeters } from '@/engines/gps-math';
+import type { GuideRoutePoint, ImportedGpxRoute } from '@/engines/gpx-importer';
+import {
+  extractKmMarkers,
+  metersPerPixel,
+  projectToWorldPx,
+  simplifyScreenPointsRDP,
+  traceSmoothPath,
+} from '@/lib/route-geometry';
+import { formatDistanceKm } from '@/lib/formatters';
+
+export interface SavedCustomRoute {
+  id: string;
+  name: string;
+  points: GuideRoutePoint[];
+  distanceMeters: number;
+  createdAtMs: number;
+}
+
+const CUSTOM_ROUTES_KEY = 'paceline_custom_routes_v1';
+const MAX_URL_POINTS = 120;
+const MAX_SAVED_ROUTES = 20;
+
+export function computeRouteDistanceMeters(points: ReadonlyArray<GuideRoutePoint>): number {
+  if (points.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    total += calculateHaversineMeters(
+      points[i - 1].lat,
+      points[i - 1].lng,
+      points[i].lat,
+      points[i].lng
+    );
+  }
+  return total;
+}
+
+export function buildPointsWithCumulative(
+  points: ReadonlyArray<GuideRoutePoint>
+): Array<{ lat: number; lng: number; cumulativeDistanceMeters: number }> {
+  const out: Array<{ lat: number; lng: number; cumulativeDistanceMeters: number }> = [];
+  let acc = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    if (i > 0) {
+      acc += calculateHaversineMeters(
+        points[i - 1].lat,
+        points[i - 1].lng,
+        points[i].lat,
+        points[i].lng
+      );
+    }
+    out.push({ lat: points[i].lat, lng: points[i].lng, cumulativeDistanceMeters: acc });
+  }
+  return out;
+}
+
+export function buildLoopPoints(points: ReadonlyArray<GuideRoutePoint>): GuideRoutePoint[] {
+  if (points.length < 2) return [...points];
+  const first = points[0];
+  const last = points[points.length - 1];
+  const gap = calculateHaversineMeters(first.lat, first.lng, last.lat, last.lng);
+  if (gap < 8) return [...points];
+  return [...points, { lat: first.lat, lng: first.lng }];
+}
+
+export function buildOutAndBackPoints(points: ReadonlyArray<GuideRoutePoint>): GuideRoutePoint[] {
+  if (points.length < 2) return [...points];
+  const reversed = points.slice(0, -1).reverse().map((p) => ({ lat: p.lat, lng: p.lng }));
+  return [...points, ...reversed];
+}
+
+export function toGuideRoute(name: string, points: ReadonlyArray<GuideRoutePoint>): ImportedGpxRoute {
+  return {
+    name: name.trim() || 'Custom Route',
+    points: points.map((p) => ({ lat: p.lat, lng: p.lng })),
+    distanceMeters: computeRouteDistanceMeters(points),
+    rawPointCount: points.length,
+  };
+}
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64: string): string {
+  const norm = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 === 0 ? '' : '='.repeat(4 - (norm.length % 4));
+  const bin = atob(norm + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+export function encodeSharedRouteUrl(
+  name: string,
+  points: ReadonlyArray<GuideRoutePoint>,
+  originUrl: string
+): string | null {
+  if (points.length < 2) return null;
+  const step = Math.max(1, Math.ceil(points.length / MAX_URL_POINTS));
+  const sampled: GuideRoutePoint[] = [];
+  for (let i = 0; i < points.length; i += step) sampled.push(points[i]);
+  const last = points[points.length - 1];
+  if (sampled[sampled.length - 1] !== last) sampled.push(last);
+
+  // Delta-encode lat/lng at 1e5 precision (~1.1m) for ultra-short URLs
+  const coords: number[] = [];
+  let prevLat = 0;
+  let prevLng = 0;
+  for (const pt of sampled) {
+    const latI = Math.round(pt.lat * 1e5);
+    const lngI = Math.round(pt.lng * 1e5);
+    coords.push(latI - prevLat, lngI - prevLng);
+    prevLat = latI;
+    prevLng = lngI;
+  }
+  const cleanName = (name || 'PACELINE Route').trim().slice(0, 40);
+  const payload = JSON.stringify({ n: cleanName, c: coords });
+  const encoded = toBase64Url(payload);
+  const base = originUrl.split('?')[0].split('#')[0];
+  return `${base}?route=${encoded}`;
+}
+
+export function decodeSharedRouteFromSearch(search: string): ImportedGpxRoute | null {
+  try {
+    const params = new URLSearchParams(search);
+    const raw = params.get('route');
+    if (!raw || raw.length > 8000) return null;
+    const parsed = JSON.parse(fromBase64Url(raw)) as { n?: unknown; c?: unknown };
+    if (!Array.isArray(parsed.c) || parsed.c.length < 4 || parsed.c.length % 2 !== 0) return null;
+    const points: GuideRoutePoint[] = [];
+    let latI = 0;
+    let lngI = 0;
+    for (let i = 0; i < parsed.c.length; i += 2) {
+      const dLat = Number(parsed.c[i]);
+      const dLng = Number(parsed.c[i + 1]);
+      if (!Number.isFinite(dLat) || !Number.isFinite(dLng)) return null;
+      latI += dLat;
+      lngI += dLng;
+      const lat = latI / 1e5;
+      const lng = lngI / 1e5;
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+      points.push({ lat, lng });
+    }
+    const name = typeof parsed.n === 'string' && parsed.n.trim() ? parsed.n.trim().slice(0, 40) : 'Shared Route';
+    return toGuideRoute(name, points);
+  } catch {
+    return null;
+  }
+}
+
+export function loadSavedCustomRoutes(): SavedCustomRoute[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_ROUTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedCustomRoute[];
+    return Array.isArray(parsed) ? parsed.filter((r) => r && Array.isArray(r.points) && r.points.length >= 2) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomRoute(name: string, points: ReadonlyArray<GuideRoutePoint>): SavedCustomRoute[] {
+  const existing = loadSavedCustomRoutes();
+  const next: SavedCustomRoute = {
+    id: `rt-${Date.now()}`,
+    name: name.trim() || `Route ${(computeRouteDistanceMeters(points) / 1000).toFixed(1)}K`,
+    points: points.map((p) => ({ lat: p.lat, lng: p.lng })),
+    distanceMeters: computeRouteDistanceMeters(points),
+    createdAtMs: Date.now(),
+  };
+  const updated = [next, ...existing].slice(0, MAX_SAVED_ROUTES);
+  try {
+    window.localStorage.setItem(CUSTOM_ROUTES_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore quota errors
+  }
+  return updated;
+}
+
+export function deleteCustomRoute(id: string): SavedCustomRoute[] {
+  const updated = loadSavedCustomRoutes().filter((r) => r.id !== id);
+  try {
+    window.localStorage.setItem(CUSTOM_ROUTES_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore
+  }
+  return updated;
+}
+
+export function renderRouteSharePngCanvas(
+  canvas: HTMLCanvasElement,
+  name: string,
+  points: ReadonlyArray<GuideRoutePoint>,
+  distanceMeters: number
+): void {
+  const W = 1080;
+  const H = 1920;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#080b10');
+  grad.addColorStop(1, '#121b26');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  const font = '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#00dc82';
+  ctx.font = `800 30px ${font}`;
+  ctx.fillText('PACELINE  •  RUNNING ROUTE', 80, 128);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = `900 74px ${font}`;
+  ctx.fillText((name || 'Custom Route').slice(0, 28), 80, 218, W - 160);
+
+  ctx.fillStyle = '#00dc82';
+  ctx.font = `900 132px ${font}`;
+  ctx.fillText(`${formatDistanceKm(distanceMeters)} KM`, 80, 356);
+
+  // Route box
+  const box = { x: 72, y: 420, w: W - 144, h: 1260 };
+  ctx.fillStyle = '#0e131b';
+  ctx.beginPath();
+  ctx.roundRect?.(box.x, box.y, box.w, box.h, 38);
+  ctx.fill();
+
+  if (points.length >= 2) {
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    for (const p of points) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lng < minLng) minLng = p.lng;
+      if (p.lng > maxLng) maxLng = p.lng;
+    }
+    const nw = projectToWorldPx(maxLat, minLng, 16);
+    const se = projectToWorldPx(minLat, maxLng, 16);
+    const minSpan = 60 / Math.max(0.1, metersPerPixel((minLat + maxLat) / 2, 16));
+    const spanX = Math.max(minSpan, Math.abs(se.x - nw.x));
+    const spanY = Math.max(minSpan, Math.abs(se.y - nw.y));
+    const scale = Math.min((box.w - 160) / spanX, (box.h - 160) / spanY);
+    const midX = (nw.x + se.x) / 2;
+    const midY = (nw.y + se.y) / 2;
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const toPt = (pt: GuideRoutePoint) => {
+      const wp = projectToWorldPx(pt.lat, pt.lng, 16);
+      return { x: cx + (wp.x - midX) * scale, y: cy + (wp.y - midY) * scale };
+    };
+
+    const scr = points.map(toPt);
+    const smoothScr = simplifyScreenPointsRDP(scr, 3.0);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0, 220, 130, 0.28)';
+    ctx.lineWidth = 28;
+    traceSmoothPath(ctx, smoothScr);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#00dc82';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+
+    // KM Pins
+    const withCum = buildPointsWithCumulative(points);
+    const kmPins = extractKmMarkers([{ points: withCum }]);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 26px ${font}`;
+    for (const pin of kmPins) {
+      const s = toPt(pin);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 26, 0, Math.PI * 2);
+      ctx.fillStyle = '#0b0d10';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#00dc82';
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(`${pin.km}K`, s.x, s.y + 1);
+    }
+
+    // Clear Start (S) & Finish (F) badges
+    const drawEndpoint = (pt: { x: number; y: number }, label: string, bg: string, fg: string) => {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 32, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#0b0d10';
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.font = `900 30px ${font}`;
+      ctx.fillText(label, pt.x, pt.y + 1);
+    };
+    drawEndpoint(scr[0], 'S', '#00dc82', '#05120c');
+    drawEndpoint(scr[scr.length - 1], 'F', '#ef4444', '#ffffff');
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.6)';
+  ctx.font = `600 28px ${font}`;
+  ctx.fillText('Open this route link in PACELINE to run it live', W / 2, H - 96);
+}

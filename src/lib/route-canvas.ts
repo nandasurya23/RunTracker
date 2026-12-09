@@ -240,12 +240,12 @@ export class RouteCanvasRenderer {
     let activeZoom = this.zoom;
 
     if (fitBounds) {
-      const fitted = this.#computeFitBounds(segments, w, h);
+      const hasRec = segments.some((s) => (s.points?.length || 0) > 0);
+      const fitSegs = hasRec ? segments : guideRoute?.length ? [{ segmentIndex: 0, points: guideRoute as unknown as RoutePoint[] }] : [];
+      const fitted = this.#computeFitBounds(fitSegs, w, h);
       if (fitted) {
-        activeCenter = { lat: fitted.lat, lng: fitted.lng };
-        activeZoom = fitted.zoom;
-        this.center = activeCenter;
-        this.zoom = activeZoom;
+        activeCenter = this.center = { lat: fitted.lat, lng: fitted.lng };
+        activeZoom = this.zoom = fitted.zoom;
       }
     } else if (this.followUser && userPosition) {
       activeCenter = { lat: userPosition.lat, lng: userPosition.lng };

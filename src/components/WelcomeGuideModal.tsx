@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { useI18n, type AppLang } from '@/lib/i18n';
 
-type GuideLang = 'id' | 'en';
+type GuideLang = AppLang;
 type GuideTab = 'start' | 'features';
 
 interface WelcomeGuideModalProps {
@@ -72,6 +73,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'Pantau total KM mingguan, streak, dan rekor tercepat (1K/5K/10K/Terjauh) di tab Activity. Bisa backup/restore file kapan saja.',
       },
       {
+        icon: 'ri-route-line',
+        title: 'Gambar & Bagikan Rute Lari Sendiri (Gratis)',
+        desc: 'Ketuk peta di tab Rute untuk bikin jalur lari sendiri (lengkap pin KM, Start & Finish), bagikan link ke teman, atau langsung pakai latihan.',
+      },
+      {
         icon: 'ri-share-forward-line',
         title: 'Share Story Pakai Foto Sendiri',
         desc: 'Tempel data lari & rute langsung di atas foto galerimu, pilih 4 gaya kartu atau stiker transparan, plus export/import GPX.',
@@ -129,6 +135,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'Track weekly mileage, streaks, and automatic PRs (1K/5K/10K/Longest) in Activity, with 1-tap JSON backup & restore.',
       },
       {
+        icon: 'ri-route-line',
+        title: 'Draw & Share Custom Routes (Free)',
+        desc: 'Tap the map in the Route tab to draw your own path with clear KM pins, Start & Finish markers, share a direct link, or run it live.',
+      },
+      {
         icon: 'ri-share-forward-line',
         title: 'Share Story with Your Own Photo',
         desc: 'Overlay your stats & route on any gallery photo, pick from 4 card styles or transparent stickers, plus GPX import/export.',
@@ -139,14 +150,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
 };
 
 export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
-  const [lang, setLang] = useState<GuideLang>('id');
+  const { lang } = useI18n();
   const [tab, setTab] = useState<GuideTab>('start');
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined') return;
-    const browserLang = (navigator.language || '').toLowerCase();
-    setLang(browserLang.startsWith('id') || browserLang.startsWith('ms') ? 'id' : 'en');
-  }, []);
 
   if (!open) return null;
   const t = COPY[lang];
@@ -172,24 +177,6 @@ export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
             </p>
           </div>
           <div className="guide-header-right">
-            <div className="guide-lang-switch" role="group" aria-label="Guide language">
-              <button
-                type="button"
-                className="guide-lang-btn"
-                aria-pressed={lang === 'id'}
-                onClick={() => setLang('id')}
-              >
-                ID
-              </button>
-              <button
-                type="button"
-                className="guide-lang-btn"
-                aria-pressed={lang === 'en'}
-                onClick={() => setLang('en')}
-              >
-                EN
-              </button>
-            </div>
             <button type="button" className="icon-btn icon-btn-sm" aria-label="Close guide" onClick={onClose}>
               <i className="ri-close-line" aria-hidden="true" />
             </button>

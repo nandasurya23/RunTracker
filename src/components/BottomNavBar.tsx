@@ -1,14 +1,16 @@
 'use client';
 
 import { memo } from 'react';
+import { useI18n } from '@/lib/i18n';
 
-export type NavTabId = 'record' | 'activity' | 'guide' | 'settings';
+export type NavTabId = 'record' | 'route' | 'activity' | 'guide' | 'settings';
 
 interface BottomNavBarProps {
   visible: boolean;
   activeTab: NavTabId;
   activityCount: number;
   onSelectRecord: () => void;
+  onSelectRoute: () => void;
   onSelectActivity: () => void;
   onSelectGuide: () => void;
   onSelectSettings: () => void;
@@ -19,10 +21,12 @@ function BottomNavBarBase({
   activeTab,
   activityCount,
   onSelectRecord,
+  onSelectRoute,
   onSelectActivity,
   onSelectGuide,
   onSelectSettings,
 }: BottomNavBarProps) {
+  const { tr } = useI18n();
   if (!visible) return null;
 
   return (
@@ -34,7 +38,17 @@ function BottomNavBarBase({
         onClick={onSelectRecord}
       >
         <i className="ri-run-line" aria-hidden="true" />
-        <span>Record</span>
+        <span>{tr('Record', 'Rekam')}</span>
+      </button>
+
+      <button
+        type="button"
+        className="bottom-nav-item"
+        aria-current={activeTab === 'route' ? 'page' : undefined}
+        onClick={onSelectRoute}
+      >
+        <i className="ri-route-line" aria-hidden="true" />
+        <span>{tr('Route', 'Rute')}</span>
       </button>
 
       <button
@@ -51,7 +65,7 @@ function BottomNavBarBase({
             </span>
           )}
         </span>
-        <span>Activity</span>
+        <span>{tr('Activity', 'Aktivitas')}</span>
       </button>
 
       <button
@@ -61,7 +75,7 @@ function BottomNavBarBase({
         onClick={onSelectGuide}
       >
         <i className="ri-book-open-line" aria-hidden="true" />
-        <span>Guide</span>
+        <span>{tr('Guide', 'Panduan')}</span>
       </button>
 
       <button
@@ -71,7 +85,7 @@ function BottomNavBarBase({
         onClick={onSelectSettings}
       >
         <i className="ri-settings-3-line" aria-hidden="true" />
-        <span>Settings</span>
+        <span>{tr('Settings', 'Pengaturan')}</span>
       </button>
     </nav>
   );

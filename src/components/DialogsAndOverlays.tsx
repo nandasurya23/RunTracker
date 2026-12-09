@@ -6,6 +6,7 @@ import type {
   RecoveryAction,
 } from '@/engines/workout-manager';
 import { formatDistanceKm, formatTimeOnly } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 interface RecoveryDialogProps {
   recovery: PendingRecovery | null;
@@ -13,6 +14,7 @@ interface RecoveryDialogProps {
 }
 
 export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
+  const { tr } = useI18n();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -37,32 +39,34 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
     >
       <div className="center-modal-card">
         <h2 id="recovery-title" className="sheet-title">
-          Unsaved Workout Found
+          {tr('Unsaved Workout Found', 'Latihan Belum Tersimpan')}
         </h2>
         <p className="sheet-body">
-          Your previous run stopped before saving. Data up to the last auto-save has been
-          preserved.
+          {tr(
+            'Your previous run stopped before saving. Data up to the last auto-save has been preserved.',
+            'Sesi lari sebelumnya terhenti sebelum disimpan. Data terakhir sudah diamankan otomatis.'
+          )}
         </p>
 
         <div className="recovery-stats tabular-nums">
           {recovery.corrupted || !session ? (
-            <span>Previous session data is corrupted and cannot be read.</span>
+            <span>{tr('Previous session data is corrupted and cannot be read.', 'Data sesi sebelumnya rusak dan tidak bisa dibaca.')}</span>
           ) : (
             <>
               <div>
-                <span className="metric-label">DISTANCE</span>
+                <span className="metric-label">{tr('DISTANCE', 'JARAK')}</span>
                 <strong>{formatDistanceKm(session.movingDistanceMeters)} km</strong>
               </div>
               <div>
-                <span className="metric-label">1 KM LAPS</span>
+                <span className="metric-label">{tr('1 KM LAPS', 'LAP 1 KM')}</span>
                 <strong>{(session.laps || []).length}</strong>
               </div>
               <div>
-                <span className="metric-label">LAST SAVED</span>
+                <span className="metric-label">{tr('LAST SAVED', 'TERAKHIR SIMPAN')}</span>
                 <strong>{formatTimeOnly(session.updatedAtMs)}</strong>
               </div>
               <div>
-                <span className="metric-label">GPS POINTS</span>
+                <span className="metric-label">{tr('GPS POINTS', 'TITIK GPS')}</span>
                 <strong>{session.pointCount || 0} pts</strong>
               </div>
             </>
@@ -79,7 +83,7 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
                 onClick={() => handleAction('resume')}
               >
                 <i className="ri-play-fill" aria-hidden="true" />
-                <span>Resume Workout (Paused)</span>
+                <span>{tr('Resume Workout (Paused)', 'Lanjutkan Latihan (Jeda)')}</span>
               </button>
               <button
                 type="button"
@@ -87,7 +91,7 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
                 disabled={busy}
                 onClick={() => handleAction('save_last')}
               >
-                Save Up To Last Point
+                {tr('Save Up To Last Point', 'Simpan Sampai Titik Terakhir')}
               </button>
             </>
           )}
@@ -97,7 +101,7 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
             disabled={busy}
             onClick={() => handleAction('discard')}
           >
-            Discard Workout
+            {tr('Discard Workout', 'Buang Latihan')}
           </button>
         </div>
       </div>
@@ -118,6 +122,7 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({ config, onCancel }: ConfirmDialogProps) {
+  const { tr } = useI18n();
   if (!config) return null;
 
   return (
@@ -137,7 +142,7 @@ export function ConfirmDialog({ config, onCancel }: ConfirmDialogProps) {
         <p className="sheet-body">{config.desc}</p>
         <div className="controls-row controls-split">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
-            Cancel
+            {tr('Cancel', 'Batal')}
           </button>
           <button
             type="button"

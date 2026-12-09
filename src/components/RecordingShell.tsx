@@ -10,6 +10,8 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
+import { useI18n } from '@/lib/i18n';
+import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { BottomNavBar, type NavTabId } from '@/components/BottomNavBar';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -34,8 +36,9 @@ const RunWalkSheet = dynamic(() => import('@/components/RunWalkSheet').then((m) 
 const StructuredSetupSheet = dynamic(() => import('@/components/StructuredSetupSheet').then((m) => m.StructuredSetupSheet), { ssr: false });
 const SavedHistorySheet = dynamic(() => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet), { ssr: false });
 const ActivitySummaryModal = dynamic(() => import('@/components/ActivitySummaryModal').then((m) => m.ActivitySummaryModal), { ssr: false });
+const RouteBuilderModal = dynamic(() => import('@/components/RouteBuilderModal').then((m) => m.RouteBuilderModal), { ssr: false });
 
-function computeWarningMessage(snap: WorkoutSnapshot): string | null {
+function computeWarningMessage(snap: WorkoutSnapshot, tr: (en: string, id: string) => string): string | null {
   if (!snap.storageStatus.available && snap.storageStatus.lastError) {
     return snap.storageStatus.lastError.message;
   }
@@ -57,7 +60,10 @@ function computeWarningMessage(snap: WorkoutSnapshot): string | null {
     snap.gpsStale &&
     (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.READY)
   ) {
-    return 'GPS signal stalled (15s+). Reconnecting... Ensure open sky & Precise Location ON.';
+    return tr(
+      'GPS signal stalled (15s+). Reconnecting... Ensure open sky & Precise Location ON.',
+      'Sinyal GPS terhenti (15d+). Menyambungkan ulang... Pastikan di ruang terbuka & Lokasi Akurat aktif.'
+    );
   }
   if (
     snap.state === WORKOUT_STATES.IDLE &&
@@ -65,16 +71,25 @@ function computeWarningMessage(snap: WorkoutSnapshot): string | null {
     typeof snap.accuracyMeters === 'number' &&
     Number.isFinite(snap.accuracyMeters)
   ) {
-    return `GPS accuracy is still coarse (±${Math.round(snap.accuracyMeters)}m). Move to an open area until accuracy is ≤ 35m.`;
+    const m = Math.round(snap.accuracyMeters);
+    return tr(
+      `GPS accuracy is still coarse (±${m}m). Move to an open area until accuracy is ≤ 35m.`,
+      `Akurasi GPS masih lemah (±${m}m). Pindah ke ruang terbuka hingga akurasi ≤ 35m.`
+    );
   }
   if (snap.state === WORKOUT_STATES.READY && snap.accuracyLevel === ACCURACY_LEVELS.POOR) {
-    return `GPS accuracy is weak (±${Math.round(snap.accuracyMeters ?? 0)}m). Moving to an open area improves accuracy.`;
+    const m = Math.round(snap.accuracyMeters ?? 0);
+    return tr(
+      `GPS accuracy is weak (±${m}m). Moving to an open area improves accuracy.`,
+      `Sinyal GPS lemah (±${m}m). Pindah ke ruang terbuka agar lebih akurat.`
+    );
   }
   return null;
 }
 
 export function RecordingShell() {
   const { snap, manager } = useWorkout();
+  const { tr } = useI18n();
 
   const [isScreenLocked, setIsScreenLocked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -86,8 +101,20 @@ export function RecordingShell() {
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmModalConfig | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
+  const [sharedRouteInitial, setSharedRouteInitial] = useState<ImportedGpxRoute | null>(null);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const shared = decodeSharedRouteFromSearch(window.location.search);
+    if (shared) {
+      setSharedRouteInitial(shared);
+      setRouteBuilderOpen(true);
+      setGuideOpen(false);
+    }
+  }, []);
   const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
 
   useEffect(() => {
@@ -133,18 +160,34 @@ export function RecordingShell() {
     setGuideOpen(false);
     try { window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1'); } catch { /* ignore */ }
   }, []);
-  const selectRecordTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }, []);
-  const selectActivityTab = useCallback(() => { setGuideOpen(false); setSettingsOpen(false); setHistoryOpen(true); }, []);
-  const selectGuideTab = useCallback(() => { setHistoryOpen(false); setSettingsOpen(false); setGuideOpen(true); }, []);
-  const selectSettingsTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(true); }, []);
+  const selectRecordTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }, []);
+  const selectRouteTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, []);
+  const selectActivityTab = useCallback(() => { setRouteBuilderOpen(false); setGuideOpen(false); setSettingsOpen(false); setHistoryOpen(true); }, []);
+  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setGuideOpen(true); }, []);
+  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(true); }, []);
+  const requestDeleteActivity = useCallback(
+    (activityId: string) => {
+      setConfirmConfig({
+        title: tr('Delete Saved Activity?', 'Hapus Aktivitas Tersimpan?'),
+        desc: tr('This saved workout will be permanently removed from local storage.', 'Aktivitas ini akan dihapus permanen dari penyimpanan HP.'),
+        acceptLabel: tr('Delete', 'Hapus'),
+        onAccept: async () => {
+          await manager?.deleteSavedActivity(activityId);
+          setDetailActivityId((prev) => (prev === activityId ? null : prev));
+        },
+      });
+    },
+    [manager, tr]
+  );
+
   const requestPausedFinish = useCallback(() => {
     setConfirmConfig({
-      title: 'Finish Workout?',
-      desc: 'You will enter the activity summary screen where you can save or discard this workout.',
-      acceptLabel: 'Finish',
+      title: tr('Finish Workout?', 'Selesaikan Latihan?'),
+      desc: tr('You will enter the activity summary screen where you can save or discard this workout.', 'Kamu akan masuk ke halaman ringkasan untuk menyimpan atau membuang sesi ini.'),
+      acceptLabel: tr('Finish', 'Selesai'),
       onAccept: () => { manager?.finishWorkout(); },
     });
-  }, [manager]);
+  }, [manager, tr]);
 
   const handleImportGpxFile = useCallback((file: File) => {
     setGpxError(null);
@@ -179,16 +222,9 @@ export function RecordingShell() {
   }, [snap?.bannerNotice, dismissedBannerKey]);
 
   const anyModalOpen = Boolean(
-    guideOpen ||
-      settingsOpen ||
-      lapsOpen ||
-      historyOpen ||
-      runWalkSheetOpen ||
-      structuredSheetOpen ||
-      confirmConfig ||
-      snap?.pendingRecovery ||
-      snap?.state === WORKOUT_STATES.FINISHED ||
-      detailActivityId
+    guideOpen || routeBuilderOpen || settingsOpen || lapsOpen || historyOpen ||
+    runWalkSheetOpen || structuredSheetOpen || confirmConfig ||
+    snap?.pendingRecovery || snap?.state === WORKOUT_STATES.FINISHED || detailActivityId
   );
 
   useEffect(() => {
@@ -275,7 +311,7 @@ export function RecordingShell() {
     ? snap.savedActivities.find((a) => a.id === detailActivityId) || null
     : null;
 
-  const warningText = gpxError || computeWarningMessage(snap);
+  const warningText = gpxError || computeWarningMessage(snap, tr);
   const banner = snap.bannerNotice;
   const bannerKey = banner ? `${banner.eventType}:${banner.title}:${banner.detail}` : null;
   const showBanner = Boolean(banner && bannerKey !== dismissedBannerKey);
@@ -329,8 +365,10 @@ export function RecordingShell() {
       <div className="warning-strip" hidden={!inAppBrowserHint}>
         <i className="ri-external-link-line" aria-hidden="true" />
         <span>
-          Opened in an in-app browser. Tap ⋯ and choose <strong>Open in Safari / Chrome</strong>{' '}
-          for full GPS, Wake Lock &amp; Story downloads.
+          {tr(
+            'Opened in an in-app browser. Tap ⋯ and choose Open in Safari / Chrome for full GPS & Story downloads.',
+            'Dibuka dari browser dalam aplikasi. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan Story lancar.'
+          )}
         </span>
         <button
           type="button"
@@ -374,9 +412,10 @@ export function RecordingShell() {
 
       <BottomNavBar
         visible={snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY}
-        activeTab={(historyOpen ? 'activity' : guideOpen ? 'guide' : settingsOpen ? 'settings' : 'record') as NavTabId}
+        activeTab={(routeBuilderOpen ? 'route' : historyOpen ? 'activity' : guideOpen ? 'guide' : settingsOpen ? 'settings' : 'record') as NavTabId}
         activityCount={snap.savedActivities.length}
         onSelectRecord={selectRecordTab}
+        onSelectRoute={selectRouteTab}
         onSelectActivity={selectActivityTab}
         onSelectGuide={selectGuideTab}
         onSelectSettings={selectSettingsTab}
@@ -390,27 +429,13 @@ export function RecordingShell() {
           onCloseDetail={() => setDetailActivityId(null)}
           onRequestDiscard={() =>
             setConfirmConfig({
-              title: 'Discard Activity?',
-              desc: 'This workout has not been saved and will be permanently removed from this device.',
-              acceptLabel: 'Discard',
-              onAccept: async () => {
-                await manager.discardActivity();
-              },
+              title: tr('Discard Activity?', 'Buang Aktivitas?'),
+              desc: tr('This workout has not been saved and will be permanently removed from this device.', 'Latihan ini belum disimpan dan akan dihapus permanen.'),
+              acceptLabel: tr('Discard', 'Buang'),
+              onAccept: async () => { await manager.discardActivity(); },
             })
           }
-          onRequestDeleteHistory={(activityId) =>
-            setConfirmConfig({
-              title: 'Delete Saved Activity?',
-              desc: 'This saved workout will be permanently removed from local storage.',
-              acceptLabel: 'Delete',
-              onAccept: async () => {
-                await manager.deleteSavedActivity(activityId);
-                if (detailActivityId === activityId) {
-                  setDetailActivityId(null);
-                }
-              },
-            })
-          }
+          onRequestDeleteHistory={requestDeleteActivity}
         />
       )}
 
@@ -425,59 +450,31 @@ export function RecordingShell() {
         />
       )}
 
-      <RecoveryDialog
-        recovery={snap.pendingRecovery}
-        onResolve={(action) => void manager.recoverSession(action)}
-      />
-
+      <RecoveryDialog recovery={snap.pendingRecovery} onResolve={(action) => void manager.recoverSession(action)} />
       <ConfirmDialog config={confirmConfig} onCancel={() => setConfirmConfig(null)} />
-
-      {settingsOpen && (
-        <FeedbackSettingsSheet
-          open
-          onClose={() => setSettingsOpen(false)}
-          snap={snap}
-          manager={manager}
-        />
-      )}
-
+      {settingsOpen && <FeedbackSettingsSheet open onClose={() => setSettingsOpen(false)} snap={snap} manager={manager} />}
       {guideOpen && <WelcomeGuideModal open={guideOpen} onClose={closeGuide} />}
-
-      {lapsOpen && (
-        <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />
-      )}
-
-      {runWalkSheetOpen && (
-        <RunWalkSheet
+      {routeBuilderOpen && (
+        <RouteBuilderModal
           open
-          config={snap.runWalkConfig}
-          manager={manager}
-          onClose={() => setRunWalkSheetOpen(false)}
+          isOnline={snap.isOnline}
+          isDaylight={isDaylight}
+          userPosition={snap.userPosition}
+          initialRoute={sharedRouteInitial || guideRoute}
+          isSharedPreview={Boolean(sharedRouteInitial)}
+          onClose={() => { setRouteBuilderOpen(false); setSharedRouteInitial(null); }}
+          onUseRouteForWorkout={(rt) => { setGuideRoute(rt); setRouteBuilderOpen(false); setSharedRouteInitial(null); }}
         />
       )}
-
+      {lapsOpen && <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />}
+      {runWalkSheetOpen && <RunWalkSheet open config={snap.runWalkConfig} manager={manager} onClose={() => setRunWalkSheetOpen(false)} />}
       {historyOpen && (
         <SavedHistorySheet
           open
           onClose={() => setHistoryOpen(false)}
           activities={snap.savedActivities}
-          onSelectActivity={(act) => {
-            setHistoryOpen(false);
-            setDetailActivityId(act.id);
-          }}
-          onRequestDelete={(activityId) =>
-            setConfirmConfig({
-              title: 'Delete Saved Activity?',
-              desc: 'This saved workout will be permanently removed from local storage.',
-              acceptLabel: 'Delete',
-              onAccept: async () => {
-                await manager.deleteSavedActivity(activityId);
-                if (detailActivityId === activityId) {
-                  setDetailActivityId(null);
-                }
-              },
-            })
-          }
+          onSelectActivity={(act) => { setHistoryOpen(false); setDetailActivityId(act.id); }}
+          onRequestDelete={requestDeleteActivity}
         />
       )}
     </div>

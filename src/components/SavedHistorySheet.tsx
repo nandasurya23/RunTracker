@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
 import { computeTrainingStats } from '@/lib/activity-analytics';
+import { useI18n } from '@/lib/i18n';
 import {
   formatDateTime,
   formatDistanceKm,
@@ -37,6 +38,7 @@ export function SavedHistorySheet({
   onSelectActivity,
   onRequestDelete,
 }: SavedHistorySheetProps) {
+  const { tr } = useI18n();
   const [modeFilter, setModeFilter] = useState<string>('all');
 
   const stats = useMemo(() => computeTrainingStats(activities), [activities]);
@@ -73,12 +75,12 @@ export function SavedHistorySheet({
         <div className="sheet-grabber" aria-hidden="true" />
         <div className="sheet-header">
           <h2 id="history-title" className="sheet-title">
-            Activity
+            {tr('Activity', 'Aktivitas')}
           </h2>
           <button
             type="button"
             className="icon-btn icon-btn-sm"
-            aria-label="Close history"
+            aria-label={tr('Close history', 'Tutup aktivitas')}
             onClick={onClose}
           >
             <i className="ri-close-line" aria-hidden="true" />
@@ -90,19 +92,19 @@ export function SavedHistorySheet({
             <>
               <div className="dashboard-kpi-grid tabular-nums">
                 <div className="dashboard-kpi-card">
-                  <span className="metric-label">THIS WEEK</span>
+                  <span className="metric-label">{tr('THIS WEEK', 'MINGGU INI')}</span>
                   <span className="dashboard-kpi-val accent">
                     {formatDistanceKm(stats.thisWeekDistanceMeters)} km
                   </span>
                 </div>
                 <div className="dashboard-kpi-card">
-                  <span className="metric-label">STREAK</span>
+                  <span className="metric-label">{tr('STREAK', 'STREAK')}</span>
                   <span className="dashboard-kpi-val">
-                    {stats.weeklyStreak} {stats.weeklyStreak === 1 ? 'wk' : 'wks'}
+                    {stats.weeklyStreak} {tr(stats.weeklyStreak === 1 ? 'wk' : 'wks', 'mgg')}
                   </span>
                 </div>
                 <div className="dashboard-kpi-card">
-                  <span className="metric-label">MONTH KM</span>
+                  <span className="metric-label">{tr('MONTH KM', 'BULAN INI')}</span>
                   <span className="dashboard-kpi-val">
                     {formatDistanceKm(stats.thisMonthDistanceMeters)} km
                   </span>
@@ -111,9 +113,9 @@ export function SavedHistorySheet({
 
               <div className="weekly-chart-card tabular-nums">
                 <div className="weekly-chart-header">
-                  <span className="metric-label">WEEKLY MILEAGE (6 WEEKS)</span>
+                  <span className="metric-label">{tr('WEEKLY MILEAGE (6 WEEKS)', 'JARAK MINGGUAN (6 MINGGU)')}</span>
                   <span>
-                    {stats.totalRuns} total {stats.totalRuns === 1 ? 'run' : 'runs'}
+                    {stats.totalRuns} {tr(stats.totalRuns === 1 ? 'total run' : 'total runs', 'sesi')}
                   </span>
                 </div>
                 <div className="weekly-bars-grid" aria-label="Weekly mileage bar chart">
@@ -202,14 +204,14 @@ export function SavedHistorySheet({
                   onClick={() => openById(stats.prs.longestRun?.activityId)}
                 >
                   <div className="pr-card-top">
-                    <span>Longest</span>
+                    <span>{tr('Longest', 'Terjauh')}</span>
                     <i className="ri-route-line" aria-hidden="true" />
                   </div>
                   <strong className="pr-card-val">
                     {stats.prs.longestRun?.valueLabel || '--'}
                   </strong>
                   <span className="pr-card-sub">
-                    {stats.prs.longestRun?.subLabel || 'No runs yet'}
+                    {stats.prs.longestRun?.subLabel || tr('No runs yet', 'Belum ada lari')}
                   </span>
                 </button>
               </div>
@@ -223,7 +225,7 @@ export function SavedHistorySheet({
                     aria-pressed={modeFilter === opt.id}
                     onClick={() => setModeFilter(opt.id)}
                   >
-                    {opt.label}
+                    {opt.id === 'all' ? tr('All', 'Semua') : opt.id === ACTIVITY_MODES.RUN ? tr('Run', 'Lari') : opt.id === ACTIVITY_MODES.WALK ? tr('Walk', 'Jalan') : opt.label}
                   </button>
                 ))}
               </div>
@@ -234,8 +236,8 @@ export function SavedHistorySheet({
             {filteredActivities.length === 0 ? (
               <div className="empty-state">
                 {activities.length === 0
-                  ? 'No saved activities on this device yet.'
-                  : 'No activities match this filter.'}
+                  ? tr('No saved activities on this device yet.', 'Belum ada aktivitas tersimpan di HP ini.')
+                  : tr('No activities match this filter.', 'Tidak ada aktivitas untuk filter ini.')}
               </div>
             ) : (
               filteredActivities.map((act) => {
@@ -278,7 +280,7 @@ export function SavedHistorySheet({
                           onClick={() => onSelectActivity(act)}
                         >
                           <i className="ri-eye-line" aria-hidden="true" />
-                          <span>Details</span>
+                          <span>{tr('Details', 'Detail')}</span>
                         </button>
                         <button
                           type="button"
@@ -286,21 +288,21 @@ export function SavedHistorySheet({
                           onClick={() => onRequestDelete(act.id)}
                         >
                           <i className="ri-delete-bin-line" aria-hidden="true" />
-                          <span>Delete</span>
+                          <span>{tr('Delete', 'Hapus')}</span>
                         </button>
                       </div>
                     </div>
                     <div className="history-card-metrics">
                       <div>
-                        <span className="metric-label">AVG PACE</span>
+                        <span className="metric-label">{tr('AVG PACE', 'PACE RATA-RATA')}</span>
                         <strong>{formatPaceShort(act.averagePaceSecPerKm)} /km</strong>
                       </div>
                       <div>
-                        <span className="metric-label">MOVING</span>
+                        <span className="metric-label">{tr('MOVING', 'GERAK')}</span>
                         <strong>{formatDuration(act.movingTimeMs)}</strong>
                       </div>
                       <div>
-                        <span className="metric-label">ELAPSED</span>
+                        <span className="metric-label">{tr('ELAPSED', 'TOTAL')}</span>
                         <strong>{formatDuration(act.elapsedTimeMs)}</strong>
                       </div>
                     </div>

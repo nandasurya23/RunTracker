@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RouteCanvasRenderer } from '@/lib/route-canvas';
 import type { RouteSegment } from '@/engines/workout-manager';
 import { formatDistanceKm, formatDuration, formatPaceShort } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 interface RouteFullscreenModalProps {
   open: boolean;
@@ -26,6 +27,7 @@ export function RouteFullscreenModal({
   averagePaceSecPerKm,
   movingTimeMs,
 }: RouteFullscreenModalProps) {
+  const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const attributionRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<RouteCanvasRenderer | null>(null);
@@ -67,7 +69,7 @@ export function RouteFullscreenModal({
         <button type="button" className="icon-btn icon-btn-sm" aria-label="Close fullscreen map" onClick={onClose}>
           <i className="ri-arrow-left-line" aria-hidden="true" />
         </button>
-        <span className="route-fs-title">Route Evaluation</span>
+        <span className="route-fs-title">{tr('Route Evaluation', 'Evaluasi Rute')}</span>
         <button
           type="button"
           className="chip-btn"
@@ -75,7 +77,7 @@ export function RouteFullscreenModal({
           onClick={() => setShowKmPins((prev) => !prev)}
         >
           <i className="ri-map-pin-line" aria-hidden="true" />
-          <span>KM Pins</span>
+          <span>{tr('KM Pins', 'Pin KM')}</span>
         </button>
       </div>
 
@@ -139,15 +141,15 @@ export function RouteFullscreenModal({
 
       <div className="route-fs-footer tabular-nums">
         <div>
-          <span className="metric-label">DISTANCE</span>
+          <span className="metric-label">{tr('DISTANCE', 'JARAK')}</span>
           <strong>{formatDistanceKm(distanceMeters)} km</strong>
         </div>
         <div>
-          <span className="metric-label">AVG PACE</span>
+          <span className="metric-label">{tr('AVG PACE', 'PACE RATA-RATA')}</span>
           <strong>{formatPaceShort(averagePaceSecPerKm)} /km</strong>
         </div>
         <div>
-          <span className="metric-label">MOVING</span>
+          <span className="metric-label">{tr('MOVING', 'WAKTU GERAK')}</span>
           <strong>{formatDuration(movingTimeMs)}</strong>
         </div>
       </div>

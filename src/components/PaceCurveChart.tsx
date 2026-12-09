@@ -2,6 +2,7 @@
 
 import type { LapRecord } from '@/engines/workout-manager';
 import { evaluateSplitPacingVerdict } from '@/engines/virtual-pacer';
+import { useI18n } from '@/lib/i18n';
 import { formatPaceShort } from '@/lib/formatters';
 
 interface PaceCurveChartProps {
@@ -14,6 +15,7 @@ interface PaceCurveChartProps {
  * Negative Split / Even Pacing verdict badge.
  */
 export function PaceCurveChart({ laps }: PaceCurveChartProps) {
+  const { tr } = useI18n();
   const validLaps = laps.filter(
     (l) => typeof l.splitPaceSecPerKm === 'number' && Number.isFinite(l.splitPaceSecPerKm) && l.splitPaceSecPerKm > 0
   );
@@ -54,12 +56,12 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
   return (
     <div className="pace-chart-card">
       <div className="pace-chart-header">
-        <span className="metric-label">PACE CURVE</span>
+        <span className="metric-label">{tr('PACE CURVE', 'KURVA PACE')}</span>
         {verdict === 'negative_split' && (
           <span className="verdict-pill verdict-good">Negative Split</span>
         )}
         {verdict === 'even_pacing' && (
-          <span className="verdict-pill verdict-neutral">Even Pacing</span>
+          <span className="verdict-pill verdict-neutral">{tr('Even Pacing', 'Pace Stabil')}</span>
         )}
       </div>
 
