@@ -1,6 +1,16 @@
-const CACHE_NAME = 'runtracker-next-v1';
+const CACHE_NAME = 'runtracker-next-v2';
 
-const APP_SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg'];
+const APP_SHELL_URLS = [
+  '/',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png',
+];
+
+const REMIXICON_CDN_ORIGIN = 'https://cdn.jsdelivr.net';
+const REMIXICON_CDN_PREFIX = '/npm/remixicon@4.5.0/';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -30,6 +40,23 @@ self.addEventListener('fetch', (event) => {
 
   // Never bulk-cache OpenStreetMap tiles (respect OSM Tile Usage Policy)
   if (url.hostname.includes('tile.openstreetmap.org')) {
+    return;
+  }
+
+  // Cache-first for pinned immutable Remixicon CDN CSS & fonts so icons work offline
+  if (url.origin === REMIXICON_CDN_ORIGIN && url.pathname.startsWith(REMIXICON_CDN_PREFIX)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response && (response.ok || response.type === 'opaque')) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
+      })
+    );
     return;
   }
 
