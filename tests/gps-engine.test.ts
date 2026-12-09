@@ -421,4 +421,35 @@ describe('gps-engine interpolated 1 KM auto laps and helpers', () => {
     }
     expect(recovered).toBe(true);
   });
+
+  it('drops current pace promptly when runner slows from 4.0 m/s to 2.0 m/s', () => {
+    const processor = new GpsTrackProcessor(getGpsConfigForMode('run'));
+    let distLat = BASE_LAT;
+    let t = 0;
+    // Run fast at 4.0 m/s (pace ~250s/km = 4:10/km) for 10s
+    for (let s = 0; s <= 10; s += 1) {
+      t = s;
+      if (s > 0) distLat += 4.0 / M_PER_DEG;
+      processor.processPosition(
+        { lat: distLat, lng: BASE_LNG, accuracy: 8, timestampMs: TS0 + t * 1000, speedMps: 4.0 },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: t * 1000, receivedAtMs: TS0 + t * 1000 }
+      );
+    }
+    const fastPace = processor.getCurrentPaceSecPerKm(TS0 + t * 1000, true) ?? 0;
+    expect(fastPace).toBeGreaterThan(220);
+    expect(fastPace).toBeLessThan(285);
+
+    // Slow down to 2.0 m/s (pace ~500s/km = 8:20/km) for 5s
+    for (let s = 1; s <= 5; s += 1) {
+      t += 1;
+      distLat += 2.0 / M_PER_DEG;
+      processor.processPosition(
+        { lat: distLat, lng: BASE_LNG, accuracy: 8, timestampMs: TS0 + t * 1000, speedMps: 2.0 },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: t * 1000, receivedAtMs: TS0 + t * 1000 }
+      );
+    }
+    const slowedPace = processor.getCurrentPaceSecPerKm(TS0 + t * 1000, true) ?? 0;
+    // Pace must have slowed substantially (above 400s/km = 6:40/km) within just 5s
+    expect(slowedPace).toBeGreaterThan(400);
+  });
 });

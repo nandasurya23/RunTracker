@@ -6,8 +6,9 @@ interface PaceWindowPoint {
 }
 
 /**
- * Rolling-window + display-only EMA current pace estimator.
- * Separated from GpsTrackProcessor to keep track filtering focused and testable.
+ * Real-time rolling-window + responsive EMA current pace estimator.
+ * Evaluates the most recent moving sub-span (3-6s) so both acceleration
+ * AND deceleration reflect promptly without lagging behind old fast splits.
  */
 export class RollingPaceEstimator {
   windowPoints: PaceWindowPoint[] = [];
@@ -30,13 +31,23 @@ export class RollingPaceEstimator {
   }
 
   updateFromDeviceSpeed(deviceSpeedMps: number | null, config: GpsConfig): boolean {
-    const hasValidDeviceSpeed =
-      typeof deviceSpeedMps === 'number' &&
-      Number.isFinite(deviceSpeedMps) &&
-      deviceSpeedMps >= config.stationarySpeedThresholdMps &&
-      deviceSpeedMps <= config.maxHumanSpeedMps;
-    if (!hasValidDeviceSpeed) return false;
+    if (typeof deviceSpeedMps !== 'number' || !Number.isFinite(deviceSpeedMps) || deviceSpeedMps < 0) {
+      return false;
+    }
+    if (deviceSpeedMps > config.maxHumanSpeedMps) return false;
+
     const alpha = config.currentPaceEmaAlpha;
+    if (deviceSpeedMps < config.stationarySpeedThresholdMps) {
+      // Runner is actively slowing down / stopping: decay smoothed speed promptly
+      if (this.smoothedSpeedMps !== null) {
+        this.smoothedSpeedMps = alpha * deviceSpeedMps + (1 - alpha) * this.smoothedSpeedMps;
+        if (this.smoothedSpeedMps < config.stationarySpeedThresholdMps) {
+          this.smoothedSpeedMps = null;
+        }
+      }
+      return false;
+    }
+
     this.smoothedSpeedMps =
       this.smoothedSpeedMps === null
         ? deviceSpeedMps
@@ -75,24 +86,24 @@ export class RollingPaceEstimator {
     }
 
     const newest = this.windowPoints[this.windowPoints.length - 1];
-    let bestSpeedMps: number | null = null;
+    let recentSpeedMps: number | null = null;
 
-    // Evaluate from oldest -> newest; skip leading idle anchor time if runner waited before moving
-    for (let i = 0; i < this.windowPoints.length - 1; i += 1) {
+    // Walk backwards from newest -> oldest to pick the most recent valid span (>= 2.5s & >= minDist)
+    // so slowing down drops pace immediately instead of averaging with old fast points.
+    for (let i = this.windowPoints.length - 2; i >= 0; i -= 1) {
       const candidate = this.windowPoints[i];
       const spanDist = newest.cumulativeDistanceMeters - candidate.cumulativeDistanceMeters;
       const spanSec = (newest.timestampMs - candidate.timestampMs) / 1000;
-      if (spanDist < config.minPaceWindowDistanceMeters || spanSec < 1.0) {
-        continue;
-      }
+      if (spanSec < 2.0 && i > 0) continue;
+      if (spanDist < config.minPaceWindowDistanceMeters || spanSec < 1.0) continue;
       const speed = spanDist / spanSec;
       if (speed >= config.stationarySpeedThresholdMps && speed <= config.maxHumanSpeedMps) {
-        bestSpeedMps = speed;
+        recentSpeedMps = speed;
         break;
       }
     }
 
-    if (bestSpeedMps === null) {
+    if (recentSpeedMps === null) {
       if (hasValidDeviceSpeed) {
         this.smoothedSpeedMps =
           this.smoothedSpeedMps === null
@@ -103,8 +114,8 @@ export class RollingPaceEstimator {
     }
 
     const combinedSpeed = hasValidDeviceSpeed
-      ? 0.7 * bestSpeedMps + 0.3 * deviceSpeedMps
-      : bestSpeedMps;
+      ? 0.55 * recentSpeedMps + 0.45 * deviceSpeedMps
+      : recentSpeedMps;
 
     this.smoothedSpeedMps =
       this.smoothedSpeedMps === null

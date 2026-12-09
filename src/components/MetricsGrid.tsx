@@ -2,6 +2,7 @@
 
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
+import { useSmoothNumber } from '@/hooks/useSmoothNumber';
 import {
   WORKOUT_STATES,
   type WorkoutManager,
@@ -25,6 +26,8 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const isFocusMetrics = Boolean(snap.uiPreferences?.focusMetricsMode);
   const isWalkMode = snap.activityMode === ACTIVITY_MODES.WALK;
+  const smoothDistanceMeters = useSmoothNumber(snap.movingDistanceMeters, 320) ?? 0;
+  const smoothCurrentPace = useSmoothNumber(snap.currentPaceSecPerKm, 360);
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -93,11 +96,8 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
           </div>
         </div>
         <div className="hero-metric-row">
-          <span
-            key={formatDistanceKm(snap.movingDistanceMeters)}
-            className="metric-hero tabular-nums metric-tick"
-          >
-            {formatDistanceKm(snap.movingDistanceMeters)}
+          <span className="metric-hero tabular-nums">
+            {formatDistanceKm(smoothDistanceMeters)}
           </span>
           <span className="metric-unit-hero">KM</span>
         </div>
@@ -119,11 +119,8 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             </span>
           </div>
           <div className="metric-value-row">
-            <span
-              key={formatPaceShort(snap.currentPaceSecPerKm)}
-              className="metric-primary tabular-nums metric-tick-soft"
-            >
-              {formatPaceShort(snap.currentPaceSecPerKm)}
+            <span className="metric-primary tabular-nums">
+              {formatPaceShort(smoothCurrentPace)}
             </span>
             <span className="metric-unit">/km</span>
           </div>
