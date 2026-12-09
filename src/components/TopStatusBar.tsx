@@ -11,61 +11,58 @@ interface TopStatusBarProps {
   isScreenLocked: boolean;
   onOpenLaps: () => void;
   onLockScreen: () => void;
-  onOpenGuide: () => void;
-  onOpenHistory: () => void;
-  onOpenSettings: () => void;
 }
 
-function getStatePillMeta(
-  state: WorkoutSnapshot['state'],
-  isAutoPaused: boolean
-): { cls: string; text: string } {
-  switch (state) {
-    case WORKOUT_STATES.READY:
-      return { cls: 'pill pill-ready', text: state };
-    case WORKOUT_STATES.RECORDING:
-      return { cls: 'pill pill-recording', text: '● REC' };
-    case WORKOUT_STATES.PAUSED:
-      return {
-        cls: 'pill pill-paused',
-        text: isAutoPaused ? '⏸ AUTO-PAUSED' : '⏸ PAUSED',
-      };
-    case WORKOUT_STATES.FINISHED:
-      return { cls: 'pill pill-finished', text: state };
-    default:
-      return { cls: 'pill pill-idle', text: state };
-  }
-}
-
-function getGpsBadgeMeta(snap: WorkoutSnapshot): { cls: string; text: string } {
+function getGpsSignalMeta(snap: WorkoutSnapshot): {
+  cls: string;
+  icon: string;
+  label: string;
+} {
   if (!snap.gpsSupported || snap.gpsPermissionStatus === 'denied') {
     return {
-      cls: 'pill tabular-nums pill-gps-unavailable',
-      text: snap.gpsPermissionStatus === 'denied' ? 'GPS Denied' : 'GPS N/A',
+      cls: 'gps-signal-btn signal-off',
+      icon: 'ri-signal-wifi-off-line',
+      label: snap.gpsPermissionStatus === 'denied' ? 'GPS Permission Denied' : 'GPS Unavailable',
     };
   }
   if (snap.gpsStale) {
-    return { cls: 'pill tabular-nums pill-gps-poor', text: 'GPS Stale' };
+    return {
+      cls: 'gps-signal-btn signal-poor',
+      icon: 'ri-signal-wifi-error-line',
+      label: 'GPS Signal Weak',
+    };
   }
   if (snap.gpsError && snap.accuracyMeters === null) {
-    return { cls: 'pill tabular-nums pill-gps-unavailable', text: 'Searching...' };
+    return {
+      cls: 'gps-signal-btn signal-searching',
+      icon: 'ri-radar-line',
+      label: 'Searching GPS Signal',
+    };
   }
-  const accText =
-    typeof snap.accuracyMeters === 'number' && Number.isFinite(snap.accuracyMeters)
-      ? ` ±${Math.round(snap.accuracyMeters)}m`
-      : '';
-
   switch (snap.accuracyLevel) {
     case ACCURACY_LEVELS.GOOD:
-      return { cls: 'pill tabular-nums pill-gps-good', text: `GPS${accText}` };
+      return {
+        cls: 'gps-signal-btn signal-good',
+        icon: 'ri-signal-wifi-fill',
+        label: 'GPS Signal Strong',
+      };
     case ACCURACY_LEVELS.FAIR:
-      return { cls: 'pill tabular-nums pill-gps-fair', text: `GPS${accText}` };
+      return {
+        cls: 'gps-signal-btn signal-fair',
+        icon: 'ri-signal-wifi-2-fill',
+        label: 'GPS Signal Fair',
+      };
     case ACCURACY_LEVELS.POOR:
-      return { cls: 'pill tabular-nums pill-gps-poor', text: `GPS${accText}` };
+      return {
+        cls: 'gps-signal-btn signal-poor',
+        icon: 'ri-signal-wifi-1-fill',
+        label: 'GPS Signal Weak',
+      };
     default:
       return {
-        cls: 'pill tabular-nums pill-gps-unavailable',
-        text: accText ? `GPS${accText}` : 'Searching...',
+        cls: 'gps-signal-btn signal-searching',
+        icon: 'ri-radar-line',
+        label: 'Searching GPS Signal',
       };
   }
 }
@@ -75,81 +72,67 @@ function TopStatusBarBase({
   isScreenLocked,
   onOpenLaps,
   onLockScreen,
-  onOpenGuide,
-  onOpenHistory,
-  onOpenSettings,
 }: TopStatusBarProps) {
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
-  const stateMeta = getStatePillMeta(snap.state, snap.isAutoPaused);
-  const gpsMeta = getGpsBadgeMeta(snap);
+  const isRecording = snap.state === WORKOUT_STATES.RECORDING;
+  const isPaused = snap.state === WORKOUT_STATES.PAUSED;
+  const signalMeta = getGpsSignalMeta(snap);
+
   const lapCount =
-    snap.activityMode === ACTIVITY_MODES.RUN_WALK
+    snap.activityMode === ACTIVITY_MODES.RUN_WALK ||
+    snap.activityMode === ACTIVITY_MODES.INTERVAL ||
+    snap.activityMode === ACTIVITY_MODES.TEMPO
       ? (snap.intervalSplits || []).length
       : snap.laps.length;
 
   return (
-    <header className="top-bar">
-      <div className="top-bar-left">
-        <BrandLogo size={24} />
-        <span className={stateMeta.cls}>{stateMeta.text}</span>
-        <span className={gpsMeta.cls} title="GPS Accuracy Status">
-          <span className="gps-dot" aria-hidden="true" />
-          <span>{gpsMeta.text}</span>
-        </span>
-      </div>
-      <div className="top-bar-right">
-        <button
-          type="button"
-          className="chip-btn tabular-nums"
-          aria-label="View Auto Laps"
-          hidden={!hasSession}
-          onClick={onOpenLaps}
-        >
-          <i className="ri-flag-line" aria-hidden="true" />
-          <span>
-            Lap <span>{lapCount}</span>
+    <header className="top-bar top-bar-centered">
+      <div className="top-bar-slot top-bar-slot-left">
+        {isRecording && (
+          <span className="pill pill-recording pill-mini">● REC</span>
+        )}
+        {isPaused && (
+          <span className="pill pill-paused pill-mini">
+            {snap.isAutoPaused ? '⏸ AUTO' : '⏸ PAUSED'}
           </span>
-        </button>
+        )}
+        {hasSession && (
+          <button
+            type="button"
+            className="chip-btn chip-btn-xs tabular-nums"
+            aria-label="View Splits"
+            onClick={onOpenLaps}
+          >
+            <i className="ri-flag-line" aria-hidden="true" />
+            <span>{lapCount}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="top-bar-brand-center">
+        <BrandLogo size={24} showWordmark />
+      </div>
+
+      <div className="top-bar-slot top-bar-slot-right">
         <button
           type="button"
           className="icon-btn icon-btn-sm"
           aria-label="Lock touch controls"
           title="Touch Lock"
-          hidden={snap.state !== WORKOUT_STATES.RECORDING || isScreenLocked}
+          hidden={!(isRecording && !isScreenLocked)}
           onClick={onLockScreen}
         >
           <i className="ri-lock-line" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Quick start guide and features"
-          title="Guide & Features"
-          hidden={hasSession}
-          onClick={onOpenGuide}
+        <span
+          className={signalMeta.cls}
+          role="status"
+          aria-label={signalMeta.label}
+          title={signalMeta.label}
         >
-          <i className="ri-question-line" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Saved activity history"
-          title="History"
-          hidden={hasSession}
-          onClick={onOpenHistory}
-        >
-          <i className="ri-history-line" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Audio and Haptic settings"
-          title="Settings"
-          onClick={onOpenSettings}
-        >
-          <i className="ri-settings-3-line" aria-hidden="true" />
-        </button>
+          <i className={signalMeta.icon} aria-hidden="true" />
+        </span>
       </div>
     </header>
   );

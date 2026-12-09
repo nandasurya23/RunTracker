@@ -36,7 +36,7 @@ const COPY: Record<GuideLang, GuideCopy> = {
       {
         icon: 'ri-map-pin-2-line',
         title: 'Izinkan Lokasi & Mulai di Ruang Terbuka',
-        desc: 'Aktifkan Location + Precise Location. Tunggu sebentar di luar ruangan hingga akurasi GPS hijau/kuning (≤ 35m) lalu tekan START.',
+        desc: 'Aktifkan Location + Precise Location. Tunggu sebentar di luar ruangan hingga ikon sinyal GPS di kanan atas berwarna hijau/kuning lalu tekan START.',
       },
       {
         icon: 'ri-smartphone-line',
@@ -87,7 +87,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'Simpan kartu Story siap upload ke IG/Threads, stiker transparan untuk ditempel di foto, atau export .gpx ke aplikasi lain.',
       },
     ],
-    footerNote: 'Kamu bisa membuka panduan ini lagi kapan saja lewat ikon (?) di kanan atas.',
+    footerNote:
+      'Gunakan menu di bawah untuk membuka Activity (riwayat), Guide (panduan ini), dan Settings kapan saja.',
     cta: 'Siap, Mulai Coba!',
   },
   en: {
@@ -104,7 +105,7 @@ const COPY: Record<GuideLang, GuideCopy> = {
       {
         icon: 'ri-map-pin-2-line',
         title: 'Allow Location & Start Outdoors',
-        desc: 'Enable Location with Precise Location ON. Wait outdoors until GPS accuracy reaches ≤ 35m, then tap START.',
+        desc: 'Enable Location with Precise Location ON. Wait outdoors until the GPS signal icon at the top right turns green or amber, then tap START.',
       },
       {
         icon: 'ri-smartphone-line',
@@ -155,7 +156,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'Export ready-to-post Story cards, transparent route stickers for photos, or standard .gpx files.',
       },
     ],
-    footerNote: 'You can reopen this guide anytime via the (?) icon in the top bar.',
+    footerNote:
+      'Use the bottom navigation bar anytime to switch between Record, Activity history, Guide, and Settings.',
     cta: "Got It, Let's Go!",
   },
 };

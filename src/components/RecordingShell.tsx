@@ -11,6 +11,7 @@ import {
 } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
 import { TopStatusBar } from '@/components/TopStatusBar';
+import { BottomNavBar, type NavTabId } from '@/components/BottomNavBar';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
 import { RouteMapView } from '@/components/RouteMapView';
@@ -237,16 +238,13 @@ export function RecordingShell() {
   if (!snap || !manager) {
     return (
       <div className="app-shell" data-state="IDLE" aria-busy="true">
-        <header className="top-bar">
-          <div className="top-bar-left">
-            <BrandLogo size={24} />
-            <span className="pill pill-idle">
-              <span className="ui-spinner" aria-hidden="true" />
-              <span>Loading</span>
-            </span>
+        <header className="top-bar top-bar-centered">
+          <div className="top-bar-slot top-bar-slot-left" />
+          <div className="top-bar-brand-center">
+            <BrandLogo size={24} showWordmark />
           </div>
-          <div className="top-bar-right">
-            <span className="skeleton-pill" />
+          <div className="top-bar-slot top-bar-slot-right">
+            <span className="ui-spinner" aria-hidden="true" />
           </div>
         </header>
         <div className="skeleton-shell-body">
@@ -290,9 +288,6 @@ export function RecordingShell() {
         isScreenLocked={isScreenLocked}
         onOpenLaps={openLaps}
         onLockScreen={lockScreen}
-        onOpenGuide={openGuide}
-        onOpenHistory={openHistory}
-        onOpenSettings={openSettings}
       />
 
       <div className="paused-banner" hidden={snap.state !== WORKOUT_STATES.PAUSED}>
@@ -376,6 +371,16 @@ export function RecordingShell() {
             },
           })
         }
+      />
+
+      <BottomNavBar
+        visible={snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY}
+        activeTab={(historyOpen ? 'activity' : guideOpen ? 'guide' : settingsOpen ? 'settings' : 'record') as NavTabId}
+        activityCount={snap.savedActivities.length}
+        onSelectRecord={() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }}
+        onSelectActivity={() => { setGuideOpen(false); setSettingsOpen(false); openHistory(); }}
+        onSelectGuide={() => { setHistoryOpen(false); setSettingsOpen(false); openGuide(); }}
+        onSelectSettings={() => { setHistoryOpen(false); setGuideOpen(false); openSettings(); }}
       />
 
       {(snap.state === WORKOUT_STATES.FINISHED || Boolean(detailActivity)) && (
