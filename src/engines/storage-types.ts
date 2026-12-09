@@ -1,0 +1,274 @@
+/**
+ * Local Storage Manager (Native IndexedDB Wrapper, Zero Dependencies)
+ * Database: runners_db (version 1)
+ * Object Stores:
+ *   1. active_session       (keyPath: 'id', singleton key 'current')
+ *   2. active_track_points  (keyPath: 'id', autoIncrement, indexes: by_session, by_session_seq)
+ *   3. completed_activities (keyPath: 'id', index: by_startedAt)
+ *   4. preferences          (keyPath: 'key')
+ */
+
+import { calculateHaversineMeters, isValidRawPosition } from './gps-engine';
+import {
+  ACTIVITY_MODES,
+  DEFAULT_RUN_WALK_CONFIG,
+  normalizeRunWalkConfig,
+} from './interval-guide';
+
+export const DB_NAME = 'runners_db';
+export const DB_VERSION = 1;
+
+export const STORES = Object.freeze({
+  ACTIVE_SESSION: 'active_session',
+  ACTIVE_TRACK_POINTS: 'active_track_points',
+  COMPLETED_ACTIVITIES: 'completed_activities',
+  PREFERENCES: 'preferences',
+} as const);
+
+export const STORAGE_STATUS = Object.freeze({
+  IDLE: 'idle',
+  SAVING: 'saving',
+  SAVED: 'saved',
+  ERROR: 'error',
+  UNAVAILABLE: 'unavailable',
+} as const);
+
+export type StorageStatusValue = (typeof STORAGE_STATUS)[keyof typeof STORAGE_STATUS];
+
+export interface StorageError {
+  code: string;
+  message: string;
+}
+
+export interface StorageStatus {
+  available: boolean;
+  status: StorageStatusValue;
+  lastSavedAtMs: number | null;
+  lastError: StorageError | null;
+}
+
+export interface StoredTrackPoint {
+  id?: number;
+  sessionId: string;
+  seq: number;
+  segmentIndex: number;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  timestampMs: number;
+  cumulativeDistanceMeters: number;
+  phaseType?: string;
+}
+
+export interface StoredRunWalkConfig {
+  presetId: string;
+  runDurationSec: number;
+  walkDurationSec: number;
+  cooldownDurationSec: number;
+  targetRounds: number;
+  startWith: 'run' | 'walk';
+}
+
+export interface StoredRoutePoint {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  timestampMs?: number;
+  cumulativeDistanceMeters?: number;
+  phaseType?: string;
+}
+
+export interface StoredRouteSegment {
+  segmentIndex?: number;
+  points: StoredRoutePoint[];
+}
+
+export interface ActiveSessionRecord {
+  id?: 'current' | string;
+  schemaVersion?: number;
+  activityMode?: string;
+  sessionId: string;
+  status: string;
+  startedAtMs: number | null;
+  finishedAtMs: number | null;
+  updatedAtMs: number;
+  lastActiveSegmentStartMs: number | null;
+  lastPausedAtMs: number | null;
+  accumulatedMovingTimeMs: number;
+  accumulatedPausedTimeMs: number;
+  movingDistanceMeters: number;
+  steps?: number;
+  stepSensorConfirmed?: boolean;
+  segmentIndex: number;
+  pointCount: number;
+  laps: unknown[];
+  lastCompletedLapBoundaryMs?: number;
+  lastBreathCheckIndex?: number;
+  effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  runWalkConfig?: StoredRunWalkConfig | null;
+  intervalState?: unknown | null;
+  revision?: number;
+}
+
+export type RecoveredSession =
+  | {
+      corrupted?: false;
+      session: ActiveSessionRecord;
+      points: StoredTrackPoint[];
+      integrityRepaired: boolean;
+    }
+  | {
+      corrupted: true;
+      error: StorageError;
+      session?: undefined;
+      points?: undefined;
+      integrityRepaired?: undefined;
+    };
+
+export interface CompletedActivity {
+  id: string;
+  schemaVersion?: number;
+  activityMode?: string;
+  startedAtMs: number;
+  finishedAtMs?: number;
+  savedAtMs?: number;
+  movingTimeMs?: number;
+  elapsedTimeMs?: number;
+  distanceMeters: number;
+  averagePaceSecPerKm?: number | null;
+  steps?: number | null;
+  stepSource?: string;
+  laps?: unknown[];
+  effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  runWalkConfig?: StoredRunWalkConfig | null;
+  intervalSplits?: unknown[];
+  phaseSummary?: unknown | null;
+  segments: StoredRouteSegment[];
+}
+
+export interface UserPreferencesRecord {
+  key: 'feedback_prefs' | string;
+  audioEnabled: boolean;
+  voiceEnabled: boolean;
+  hapticEnabled: boolean;
+  countdownEnabled: boolean;
+  daylightMode: boolean;
+  focusMetricsMode: boolean;
+  talkTestEnabled: boolean;
+  autoLockEnabled: boolean;
+  activityMode: string;
+  runWalkConfig: StoredRunWalkConfig;
+  updatedAtMs: number;
+}
+
+export interface SaveSnapshotResult {
+  ok: boolean;
+  status: StorageStatus;
+}
+
+export interface SaveCompletedResult {
+  ok: boolean;
+  status: StorageStatus;
+}
+
+export function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('IndexedDB request failed'));
+  });
+}
+
+export function promisifyTransaction(tx: IDBTransaction): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+  });
+}
+
+export function isValidTrackPoint(pt: unknown): pt is StoredTrackPoint {
+  if (!pt || typeof pt !== 'object') return false;
+  const candidate = pt as Partial<StoredTrackPoint>;
+  return (
+    isValidRawPosition(candidate as StoredTrackPoint) &&
+    Number.isInteger(candidate.seq) &&
+    (candidate.seq as number) >= 0 &&
+    Number.isInteger(candidate.segmentIndex) &&
+    (candidate.segmentIndex as number) >= 0 &&
+    typeof candidate.cumulativeDistanceMeters === 'number' &&
+    Number.isFinite(candidate.cumulativeDistanceMeters) &&
+    candidate.cumulativeDistanceMeters >= 0
+  );
+}
+
+/**
+ * Replays valid points to recompute distance & segment consistency if snapshot metadata lagged behind.
+ */
+export function replayDistanceAndSegments(points: StoredTrackPoint[]): {
+  sortedPoints: StoredTrackPoint[];
+  replayedDistanceMeters: number;
+  maxSegmentIndex: number;
+} {
+  const sorted = [...points].sort((a, b) => a.seq - b.seq);
+  let totalDist = 0;
+  let prev: StoredTrackPoint | null = null;
+  let maxSeg = 0;
+
+  for (const pt of sorted) {
+    if (pt.segmentIndex > maxSeg) maxSeg = pt.segmentIndex;
+    if (prev && prev.segmentIndex === pt.segmentIndex) {
+      totalDist += calculateHaversineMeters(prev.lat, prev.lng, pt.lat, pt.lng);
+    }
+    pt.cumulativeDistanceMeters = totalDist;
+    prev = pt;
+  }
+
+  return {
+    sortedPoints: sorted,
+    replayedDistanceMeters: totalDist,
+    maxSegmentIndex: maxSeg,
+  };
+}
+
+export function createDefaultPreferences(): UserPreferencesRecord {
+  return {
+    key: 'feedback_prefs',
+    audioEnabled: true,
+    voiceEnabled: true,
+    hapticEnabled: true,
+    countdownEnabled: false,
+    daylightMode: false,
+    focusMetricsMode: false,
+    talkTestEnabled: true,
+    autoLockEnabled: true,
+    activityMode: ACTIVITY_MODES.RUN,
+    runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function normalizeStoredPreferences(
+  saved: Partial<UserPreferencesRecord> | undefined
+): UserPreferencesRecord {
+  const defaults = createDefaultPreferences();
+  if (!saved) return defaults;
+  const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
+  return {
+    key: 'feedback_prefs',
+    audioEnabled: typeof saved.audioEnabled === 'boolean' ? saved.audioEnabled : true,
+    voiceEnabled: typeof saved.voiceEnabled === 'boolean' ? saved.voiceEnabled : true,
+    hapticEnabled: typeof saved.hapticEnabled === 'boolean' ? saved.hapticEnabled : true,
+    countdownEnabled: typeof saved.countdownEnabled === 'boolean' ? saved.countdownEnabled : false,
+    daylightMode: typeof saved.daylightMode === 'boolean' ? saved.daylightMode : false,
+    focusMetricsMode: typeof saved.focusMetricsMode === 'boolean' ? saved.focusMetricsMode : false,
+    talkTestEnabled: typeof saved.talkTestEnabled === 'boolean' ? saved.talkTestEnabled : true,
+    autoLockEnabled: typeof saved.autoLockEnabled === 'boolean' ? saved.autoLockEnabled : true,
+    activityMode:
+      saved.activityMode && validModes.has(saved.activityMode)
+        ? saved.activityMode
+        : ACTIVITY_MODES.RUN,
+    runWalkConfig: normalizeRunWalkConfig(saved.runWalkConfig, DEFAULT_RUN_WALK_CONFIG),
+    updatedAtMs: saved.updatedAtMs || Date.now(),
+  };
+}
+

@@ -1,0 +1,347 @@
+import { ACTIVITY_MODES, formatDurationSpeech } from './interval-guide';
+import {
+  AUDIO_PATTERNS,
+  NOVELTY_VOICE_NAMES,
+  PREFERRED_ENGLISH_VOICE_PATTERNS,
+  WORKOUT_EVENTS,
+  type AudioNote,
+  type LiveStatusInput,
+  type SpeechPayload,
+  type VisualNotice,
+  type VoiceLike,
+  type WorkoutEvent,
+} from './audio-patterns';
+
+function isNoveltyVoice(name = ''): boolean {
+  const lower = String(name).toLowerCase();
+  for (const novelty of NOVELTY_VOICE_NAMES) {
+    if (lower === novelty || lower.startsWith(`${novelty} (`) || lower.includes(novelty)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Selects the clearest English voice available, filtering out novelty/robotic OS voices.
+ */
+export function selectBestEnglishVoice<T extends VoiceLike>(voices: readonly T[] = []): T | null {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+
+  const englishVoices = voices.filter(
+    (v): v is T => Boolean(v) && typeof v.lang === 'string' && /^en([-_]|$)/i.test(v.lang)
+  );
+  if (englishVoices.length === 0) return null;
+
+  const clearVoices = englishVoices.filter((v) => !isNoveltyVoice(v.name));
+  const candidates = clearVoices.length > 0 ? clearVoices : englishVoices;
+
+  let bestVoice: T | null = null;
+  let bestScore = -Infinity;
+
+  for (const voice of candidates) {
+    let score = 0;
+    const nameLower = String(voice.name || '').toLowerCase();
+    const langLower = String(voice.lang || '').toLowerCase();
+
+    if (langLower === 'en-us' || langLower === 'en_us') score += 20;
+    else if (langLower === 'en-gb' || langLower === 'en_gb') score += 12;
+
+    if (voice.localService) score += 15;
+    if (voice.default) score += 5;
+
+    for (let i = 0; i < PREFERRED_ENGLISH_VOICE_PATTERNS.length; i += 1) {
+      if (nameLower.includes(PREFERRED_ENGLISH_VOICE_PATTERNS[i])) {
+        score += 40 - i;
+        break;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestVoice = voice;
+    }
+  }
+
+  return bestVoice;
+}
+
+export function getAudioCueDurationMs(eventType: WorkoutEvent | string): number {
+  const notes = (AUDIO_PATTERNS as Record<string, readonly AudioNote[] | undefined>)[eventType];
+  if (!Array.isArray(notes) || notes.length === 0) return 0;
+  let maxEndSec = 0;
+  for (const note of notes) {
+    const endSec = (note.delaySec || 0) + (note.durationSec || 0);
+    if (endSec > maxEndSec) maxEndSec = endSec;
+  }
+  return Math.ceil(maxEndSec * 1000);
+}
+
+function formatPaceSpeech(secPerKm: number | null | undefined): string {
+  if (typeof secPerKm !== 'number' || !Number.isFinite(secPerKm) || secPerKm <= 0) {
+    return '';
+  }
+  const totalSec = Math.round(secPerKm);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const minLabel = mins === 1 ? 'minute' : 'minutes';
+  if (secs === 0) {
+    return `${mins} ${minLabel} per kilometer`;
+  }
+  const secLabel = secs === 1 ? 'second' : 'seconds';
+  return `${mins} ${minLabel} ${secs} ${secLabel} per kilometer`;
+}
+
+export function buildSpeechText(
+  eventType: WorkoutEvent | string,
+  payload: SpeechPayload = {}
+): string {
+  switch (eventType) {
+    case WORKOUT_EVENTS.WORKOUT_STARTED: {
+      if (payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase) {
+        const durText = formatDurationSpeech(payload.durationSec || 60);
+        return payload.initialPhase === 'walk'
+          ? `Workout started. Walk, ${durText}.`
+          : `Workout started. Run, ${durText}.`;
+      }
+      if (payload.activityMode === ACTIVITY_MODES.WALK) {
+        return 'Walk started.';
+      }
+      return 'Workout started.';
+    }
+    case WORKOUT_EVENTS.PHASE_RUN: {
+      const durText = formatDurationSpeech(payload.durationSec || 60);
+      return `Round ${payload.round ?? 1}. Run, ${durText}.`;
+    }
+    case WORKOUT_EVENTS.PHASE_WALK: {
+      const durText = formatDurationSpeech(payload.durationSec || 60);
+      return `Time to walk, ${durText}. Relax.`;
+    }
+    case WORKOUT_EVENTS.PHASE_COOLDOWN: {
+      const durText = formatDurationSpeech(payload.durationSec || 120);
+      return `Cool down, ${durText}. Walk slow and relax.`;
+    }
+    case WORKOUT_EVENTS.COOLDOWN_HALFWAY: {
+      const remText = formatDurationSpeech(payload.remainingSec || 60);
+      return `${remText} left. Keep walking slow.`;
+    }
+    case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
+      return 'Cool down complete. Great work! Hold finish to save.';
+    case WORKOUT_EVENTS.GUIDE_COMPLETE:
+      return 'All rounds complete. Great work! Hold finish to save.';
+    case WORKOUT_EVENTS.BREATH_CHECK:
+      return 'Breath check. Can you talk easy? Slow down if it feels hard.';
+    case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
+      const km = payload.lapNumber ?? 1;
+      const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
+      return paceText
+        ? `Kilometer ${km} completed. Pace, ${paceText}.`
+        : `Kilometer ${km} completed.`;
+    }
+    case WORKOUT_EVENTS.WORKOUT_PAUSED:
+      return 'Workout paused.';
+    case WORKOUT_EVENTS.WORKOUT_RESUMED:
+      return 'Workout resumed.';
+    case WORKOUT_EVENTS.WORKOUT_FINISHED: {
+      const distKm = ((payload.distanceMeters || 0) / 1000).toFixed(2);
+      const unit = distKm === '1.00' ? 'kilometer' : 'kilometers';
+      const avgPaceText = formatPaceSpeech(payload.averagePaceSecPerKm);
+      return avgPaceText
+        ? `Workout finished. Total distance, ${distKm} ${unit}. Average pace, ${avgPaceText}.`
+        : `Workout finished. Total distance, ${distKm} ${unit}.`;
+    }
+    default:
+      return '';
+  }
+}
+
+export function buildVisualNotice(
+  eventType: WorkoutEvent | string,
+  payload: SpeechPayload = {}
+): VisualNotice | null {
+  switch (eventType) {
+    case WORKOUT_EVENTS.WORKOUT_STARTED:
+      return {
+        eventType,
+        tone: 'good',
+        title:
+          payload.activityMode === ACTIVITY_MODES.WALK
+            ? 'Walk Started'
+            : payload.activityMode === ACTIVITY_MODES.RUN_WALK
+              ? 'Run-Walk Started'
+              : 'Workout Started',
+        detail:
+          payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase
+            ? `Starting with ${payload.initialPhase.toUpperCase()} (${formatDurationSpeech(payload.durationSec || 60)}).`
+            : 'GPS recording is active.',
+      };
+    case WORKOUT_EVENTS.PHASE_RUN:
+      return {
+        eventType,
+        tone: 'good',
+        title: `Round ${payload.round ?? 1} — RUN`,
+        detail: `Time to run for ${formatDurationSpeech(payload.durationSec || 60)}.`,
+      };
+    case WORKOUT_EVENTS.PHASE_WALK:
+      return {
+        eventType,
+        tone: 'good',
+        title: `Round ${payload.round ?? 1} — WALK`,
+        detail: `Walk for ${formatDurationSpeech(payload.durationSec || 60)} and catch your breath.`,
+      };
+    case WORKOUT_EVENTS.PHASE_COOLDOWN:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Cool Down Started',
+        detail: `Walk slowly for ${formatDurationSpeech(payload.durationSec || 120)} to relax.`,
+      };
+    case WORKOUT_EVENTS.COOLDOWN_HALFWAY:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Cool Down Halfway',
+        detail: `${formatDurationSpeech(payload.remainingSec || 60)} left. Keep walking easy.`,
+      };
+    case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Cool Down Complete',
+        detail: 'Great work! Hold finish when ready to save.',
+      };
+    case WORKOUT_EVENTS.GUIDE_COMPLETE:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'All Rounds Complete',
+        detail: 'Great work! Hold finish when ready to save.',
+      };
+    case WORKOUT_EVENTS.BREATH_CHECK:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Talk Test Check-In',
+        detail: 'Try speaking one full sentence. Slow down if gasping.',
+      };
+    case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
+      const km = payload.lapNumber ?? 1;
+      const paceLabel = payload.splitPaceLabel || '--:--';
+      return {
+        eventType,
+        tone: 'good',
+        title: `KM ${km} Completed`,
+        detail: `Split pace ${paceLabel} /km`,
+      };
+    }
+    case WORKOUT_EVENTS.WORKOUT_PAUSED:
+      return {
+        eventType,
+        tone: 'warning',
+        title: 'Workout Paused',
+        detail: 'Movement is not counted while paused.',
+      };
+    case WORKOUT_EVENTS.WORKOUT_RESUMED:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Workout Resumed',
+        detail: 'New route segment started.',
+      };
+    case WORKOUT_EVENTS.WORKOUT_FINISHED: {
+      const distKm = ((payload.distanceMeters || 0) / 1000).toFixed(2);
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Workout Finished',
+        detail: `Total distance ${distKm} km.`,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+
+export function buildLiveStatusSpeech(input: LiveStatusInput = {}): { speech: string; detail: string } {
+  const {
+    distanceMeters = 0,
+    currentPaceSecPerKm = null,
+    averagePaceSecPerKm = null,
+    isPaused = false,
+    activityMode = ACTIVITY_MODES.RUN,
+    intervalPhase = null,
+    phaseRemainingSec = null,
+    steps = null,
+  } = input;
+  const distKm = (Math.max(0, distanceMeters) / 1000).toFixed(2);
+  const unit = distKm === '1.00' ? 'kilometer' : 'kilometers';
+  let speech = `Distance, ${distKm} ${unit}.`;
+  if (isPaused) {
+    speech = `Workout paused. Distance, ${distKm} ${unit}.`;
+  } else if (
+    activityMode === ACTIVITY_MODES.RUN_WALK &&
+    intervalPhase &&
+    intervalPhase !== 'complete' &&
+    typeof phaseRemainingSec === 'number' &&
+    Number.isFinite(phaseRemainingSec)
+  ) {
+    const phaseWord = intervalPhase === 'cooldown' ? 'Cooling down' : intervalPhase === 'walk' ? 'Walking' : 'Running';
+    const remSpeech = formatDurationSpeech(phaseRemainingSec);
+    const currentText = formatPaceSpeech(currentPaceSecPerKm);
+    speech = currentText
+      ? `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}. Current pace, ${currentText}.`
+      : `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}.`;
+  } else {
+    const currentText = formatPaceSpeech(currentPaceSecPerKm);
+    const avgText = formatPaceSpeech(averagePaceSecPerKm);
+    const stepsText =
+      activityMode === ACTIVITY_MODES.WALK &&
+      typeof steps === 'number' &&
+      Number.isFinite(steps)
+        ? ` ${steps} steps.`
+        : '';
+    if (currentText) {
+      speech = `Distance, ${distKm} ${unit}. Current pace, ${currentText}.${stepsText}`;
+    } else if (avgText) {
+      speech = `Distance, ${distKm} ${unit}. Average pace, ${avgText}.${stepsText}`;
+    } else if (stepsText) {
+      speech = `Distance, ${distKm} ${unit}.${stepsText}`;
+    }
+  }
+  const paceDisplaySec = isPaused ? averagePaceSecPerKm : currentPaceSecPerKm || averagePaceSecPerKm;
+  let paceShort: string | null = null;
+  if (typeof paceDisplaySec === 'number' && Number.isFinite(paceDisplaySec) && paceDisplaySec > 0 && paceDisplaySec <= 3600) {
+    const totalSec = Math.round(paceDisplaySec);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    paceShort = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return { speech, detail: paceShort ? `${distKm} km • ${paceShort} /km` : `${distKm} km` };
+}
+
+export function playOscillatorNotes(
+  audioCtx: AudioContext,
+  notes: readonly AudioNote[]
+): void {
+  const now = audioCtx.currentTime;
+  for (const note of notes) {
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    const startAt = now + note.delaySec;
+    const stopAt = startAt + note.durationSec;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(note.freq, startAt);
+
+    gainNode.gain.setValueAtTime(0.0001, startAt);
+    gainNode.gain.exponentialRampToValueAtTime(note.gain, startAt + 0.015);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+
+    osc.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    osc.start(startAt);
+    osc.stop(stopAt + 0.02);
+  }
+}

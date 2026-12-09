@@ -1,0 +1,424 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { ACTIVITY_MODES } from '@/engines/interval-guide';
+import {
+  WORKOUT_STATES,
+  type EffortRating,
+  type PhaseSummaryBucket,
+  type SavedActivityRecord,
+  type WorkoutManager,
+  type WorkoutSnapshot,
+} from '@/engines/workout-manager';
+import { StaticRouteCanvas } from '@/components/RouteMapView';
+import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
+import {
+  downloadGpxFile,
+  formatDateTime,
+  formatDistanceKm,
+  formatDuration,
+  formatPaceShort,
+  getEffortLabel,
+  getModeLabel,
+} from '@/lib/formatters';
+
+const ShareStoryModal = dynamic(
+  () => import('@/components/ShareStoryModal').then((m) => m.ShareStoryModal),
+  { ssr: false }
+);
+
+interface ActivitySummaryModalProps {
+  snap: WorkoutSnapshot;
+  manager: WorkoutManager;
+  detailActivity: SavedActivityRecord | null;
+  onCloseDetail: () => void;
+  onRequestDiscard: () => void;
+  onRequestDeleteHistory: (activityId: string) => void;
+}
+
+function fmtPhaseSub(b: PhaseSummaryBucket | undefined): string {
+  const dist = `${((b?.distanceMeters || 0) / 1000).toFixed(2)} km`;
+  const pace =
+    b && typeof b.paceSecPerKm === 'number' && Number.isFinite(b.paceSecPerKm)
+      ? `${formatPaceShort(b.paceSecPerKm)}/km`
+      : '--:--';
+  return `${dist} • ${pace}`;
+}
+
+export function ActivitySummaryModal({
+  snap,
+  manager,
+  detailActivity,
+  onCloseDetail,
+  onRequestDiscard,
+  onRequestDeleteHistory,
+}: ActivitySummaryModalProps) {
+  const isFinished = snap.state === WORKOUT_STATES.FINISHED;
+  const showSummary = isFinished || Boolean(detailActivity);
+  const [splitsTab, setSplitsTab] = useState<SplitsTabMode>('intervals');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const activeId = isFinished ? snap.sessionId || 'current' : detailActivity?.id || null;
+  const activeMode = isFinished
+    ? snap.activityMode
+    : detailActivity?.activityMode || ACTIVITY_MODES.RUN;
+
+  useEffect(() => {
+    if (!showSummary) {
+      setSaving(false);
+      setSaveError(null);
+      setShareOpen(false);
+      return;
+    }
+    setSplitsTab(activeMode === ACTIVITY_MODES.RUN_WALK ? 'intervals' : 'laps');
+    setSaveError(null);
+  }, [showSummary, activeId, activeMode]);
+
+  if (!showSummary) {
+    return null;
+  }
+
+  const isDaylight = Boolean(snap.uiPreferences?.daylightMode);
+  const startedAtMs = isFinished ? snap.startedAtMs : detailActivity!.startedAtMs;
+  const distanceMeters = isFinished ? snap.movingDistanceMeters : detailActivity!.distanceMeters;
+  const averagePaceSecPerKm = isFinished
+    ? snap.averagePaceSecPerKm
+    : detailActivity!.averagePaceSecPerKm;
+  const movingTimeMs = isFinished ? snap.movingTimeMs : detailActivity!.movingTimeMs;
+  const elapsedTimeMs = isFinished ? snap.elapsedTimeMs : detailActivity!.elapsedTimeMs;
+  const steps = isFinished
+    ? snap.activityMode === ACTIVITY_MODES.WALK && snap.stepSensor?.sensorConfirmed
+      ? snap.steps
+      : null
+    : detailActivity!.steps ?? null;
+  const laps = isFinished ? snap.laps : detailActivity!.laps || [];
+  const intervalSplits = isFinished
+    ? snap.intervalSplits || []
+    : detailActivity!.intervalSplits || [];
+  const phaseSummary = isFinished
+    ? snap.phaseSummary || null
+    : detailActivity!.phaseSummary || null;
+  const effortRating: EffortRating = isFinished
+    ? snap.effortRating
+    : (detailActivity!.effortRating as EffortRating) ?? null;
+  const segments = isFinished ? snap.segments : detailActivity!.segments || [];
+
+  const isRunWalk = activeMode === ACTIVITY_MODES.RUN_WALK;
+  const effectiveTab: SplitsTabMode = isRunWalk ? splitsTab : 'laps';
+  const readonlyEffort = getEffortLabel(effortRating);
+  const totalRoutePoints = segments.reduce((acc, s) => acc + (s.points?.length || 0), 0);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    const res = await manager.saveActivity();
+    if (!res.ok) {
+      setSaving(false);
+      const errObj = res.error as { message?: string } | null | undefined;
+      setSaveError(
+        errObj?.message || 'Failed to save activity locally. Try again or export GPX.'
+      );
+    }
+  };
+
+  const handleExportGpx = () => {
+    downloadGpxFile({
+      id: activeId || 'run',
+      activityMode: activeMode,
+      startedAtMs: startedAtMs || Date.now(),
+      distanceMeters,
+      segments,
+    });
+  };
+
+  const renderKey = `${isFinished ? 'finish' : 'history'}:${activeId}:${snap.routeVersion}:${snap.isOnline}:${isDaylight}`;
+
+  return (
+    <div
+      className="full-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="summary-title"
+    >
+      <div className="modal-header modal-header-split">
+        <div>
+          <div className="summary-title-row">
+            <h1 id="summary-title" className="sheet-title">
+              {isFinished ? 'Activity Summary' : 'Activity Details'}
+            </h1>
+            <span className="pill pill-mode" data-mode={activeMode}>
+              {getModeLabel(activeMode)}
+            </span>
+          </div>
+          <p className="sheet-subtitle">{formatDateTime(startedAtMs)}</p>
+        </div>
+        <div className="summary-header-actions">
+          <button
+            type="button"
+            className="chip-btn"
+            aria-label="Share activity as Story card image"
+            title="Share Story Card / Sticker"
+            onClick={() => setShareOpen(true)}
+          >
+            <i className="ri-share-forward-line" aria-hidden="true" />
+            <span>Story</span>
+          </button>
+          <button
+            type="button"
+            className="chip-btn"
+            aria-label="Export route as GPX file"
+            disabled={totalRoutePoints === 0}
+            title={totalRoutePoints === 0 ? 'No GPS points to export' : 'Export GPX'}
+            onClick={handleExportGpx}
+          >
+            <i className="ri-download-2-line" aria-hidden="true" />
+            <span>GPX</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="summary-scroll">
+        <div className="summary-map-box">
+          <StaticRouteCanvas
+            segments={segments}
+            isOnline={snap.isOnline}
+            isDaylight={isDaylight}
+            renderKey={renderKey}
+          />
+          <div className="summary-map-legend">
+            <span>
+              <span className="legend-dot legend-start" />
+              Start
+            </span>
+            <span>
+              <span className="legend-dot legend-finish" />
+              Finish
+            </span>
+            <span className="summary-phase-legend" hidden={!isRunWalk}>
+              <span className="legend-dot legend-run" />
+              Run
+              <span className="legend-dot legend-walk" />
+              Walk
+              <span className="legend-dot legend-cool" />
+              Cool
+            </span>
+          </div>
+        </div>
+
+        <div className="summary-hero-card">
+          <span className="metric-label">TOTAL DISTANCE</span>
+          <div className="hero-metric-row">
+            <span className="metric-hero tabular-nums">{formatDistanceKm(distanceMeters)}</span>
+            <span className="metric-unit-hero">KM</span>
+          </div>
+        </div>
+
+        <div className="summary-stats-grid">
+          <div className="metric-card">
+            <span className="metric-label">AVG PACE</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">
+                {formatPaceShort(averagePaceSecPerKm)}
+              </span>
+              <span className="metric-unit">/km</span>
+            </div>
+          </div>
+          <div className="metric-card">
+            <span className="metric-label">MOVING</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">
+                {formatDuration(movingTimeMs)}
+              </span>
+            </div>
+          </div>
+          <div className="metric-card">
+            <span className="metric-label">ELAPSED</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">
+                {formatDuration(elapsedTimeMs)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="walk-steps-card" hidden={activeMode !== ACTIVITY_MODES.WALK}>
+          <div className="walk-steps-left">
+            <span className="metric-label">
+              <i className="ri-footprint-line" aria-hidden="true" /> TOTAL STEPS
+            </span>
+            <span className="walk-steps-status">
+              {typeof steps === 'number' && Number.isFinite(steps)
+                ? 'Recorded via device motion sensor'
+                : 'Motion sensor unavailable / not permitted'}
+            </span>
+          </div>
+          <span className="metric-secondary tabular-nums">
+            {typeof steps === 'number' && Number.isFinite(steps)
+              ? steps.toLocaleString('en-US')
+              : '--'}
+          </span>
+        </div>
+
+        <div className="effort-section" hidden={!isFinished}>
+          <h2 className="section-heading">HOW DID IT FEEL? (TALK TEST — OPTIONAL)</h2>
+          <div className="effort-grid">
+            <button
+              type="button"
+              className="effort-chip"
+              aria-pressed={effortRating === 'easy'}
+              disabled={saving}
+              onClick={() => manager.setEffortRating('easy')}
+            >
+              <strong>Easy</strong>
+              <span>Full sentences</span>
+            </button>
+            <button
+              type="button"
+              className="effort-chip"
+              aria-pressed={effortRating === 'moderate'}
+              disabled={saving}
+              onClick={() => manager.setEffortRating('moderate')}
+            >
+              <strong>Moderate</strong>
+              <span>Short phrases</span>
+            </button>
+            <button
+              type="button"
+              className="effort-chip"
+              aria-pressed={effortRating === 'hard'}
+              disabled={saving}
+              onClick={() => manager.setEffortRating('hard')}
+            >
+              <strong>Hard</strong>
+              <span>Few words</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="walk-steps-card" hidden={isFinished || !readonlyEffort}>
+          <span className="metric-label">EFFORT (TALK TEST)</span>
+          <span className="pill pill-mode">{readonlyEffort}</span>
+        </div>
+
+        <div className="phase-breakdown-grid" hidden={!isRunWalk}>
+          <div className="metric-card phase-stat-card phase-stat-run">
+            <span className="phase-badge phase-badge-run">RUN</span>
+            <strong className="phase-stat-main tabular-nums">
+              {formatDuration(phaseSummary?.run?.durationMs || 0)}
+            </strong>
+            <span className="setting-desc tabular-nums">{fmtPhaseSub(phaseSummary?.run)}</span>
+          </div>
+          <div className="metric-card phase-stat-card phase-stat-walk">
+            <span className="phase-badge phase-badge-walk">WALK</span>
+            <strong className="phase-stat-main tabular-nums">
+              {formatDuration(phaseSummary?.walk?.durationMs || 0)}
+            </strong>
+            <span className="setting-desc tabular-nums">{fmtPhaseSub(phaseSummary?.walk)}</span>
+          </div>
+          <div className="metric-card phase-stat-card phase-stat-cooldown">
+            <span className="phase-badge phase-badge-cooldown">COOL DOWN</span>
+            <strong className="phase-stat-main tabular-nums">
+              {formatDuration(phaseSummary?.cooldown?.durationMs || 0)}
+            </strong>
+            <span className="setting-desc tabular-nums">
+              {fmtPhaseSub(phaseSummary?.cooldown)}
+            </span>
+          </div>
+        </div>
+
+        <div className="splits-section">
+          <div className="splits-header-bar">
+            <h2 className="section-heading">
+              {effectiveTab === 'intervals' ? 'INTERVAL SPLITS' : 'SPLIT SUMMARY (AUTO LAP 1 KM)'}
+            </h2>
+            <div className="segmented-tabs" hidden={!isRunWalk}>
+              <button
+                type="button"
+                className="tab-chip"
+                aria-pressed={effectiveTab === 'intervals'}
+                onClick={() => setSplitsTab('intervals')}
+              >
+                Intervals
+              </button>
+              <button
+                type="button"
+                className="tab-chip"
+                aria-pressed={effectiveTab === 'laps'}
+                onClick={() => setSplitsTab('laps')}
+              >
+                1 KM Laps
+              </button>
+            </div>
+          </div>
+
+          <SplitsTable
+            mode={effectiveTab}
+            laps={laps}
+            intervalSplits={intervalSplits}
+            totalDistanceMeters={distanceMeters}
+            movingTimeMs={movingTimeMs}
+          />
+        </div>
+      </div>
+
+      <div className="sticky-modal-footer">
+        <div className="warning-strip" hidden={!saveError}>
+          {saveError}
+        </div>
+        <div className="modal-stack-actions" hidden={!isFinished}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving}
+            onClick={() => void handleSave()}
+          >
+            <i className="ri-check-line" aria-hidden="true" />
+            <span>{saving ? 'SAVING...' : 'SAVE ACTIVITY'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost-danger"
+            disabled={saving}
+            onClick={onRequestDiscard}
+          >
+            <i className="ri-delete-bin-line" aria-hidden="true" />
+            <span>Discard Activity</span>
+          </button>
+        </div>
+        <div className="modal-stack-actions" hidden={isFinished}>
+          <button type="button" className="btn btn-secondary" onClick={onCloseDetail}>
+            Close
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost-danger"
+            onClick={() => detailActivity && onRequestDeleteHistory(detailActivity.id)}
+          >
+            <i className="ri-delete-bin-line" aria-hidden="true" />
+            <span>Delete Activity</span>
+          </button>
+        </div>
+      </div>
+      {shareOpen && (
+        <ShareStoryModal
+          open
+          defaultTheme={isDaylight ? 'light' : 'dark'}
+          data={{
+            activityMode: activeMode,
+            startedAtMs,
+            distanceMeters,
+            averagePaceSecPerKm,
+            movingTimeMs,
+            steps,
+            effortRating,
+            segments,
+          }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,499 @@
+/**
+ * Workout State Manager & Session Coordinator
+ * States: IDLE -> READY -> RECORDING <-> PAUSED -> FINISHED
+ */
+
+import {
+  ACCURACY_LEVELS,
+  DEFAULT_GPS_CONFIG,
+  GPS_ERROR_CODES,
+  GpsTrackProcessor,
+  GpsWatcher,
+  calculateAveragePaceSecPerKm,
+  getGpsConfigForMode,
+} from './gps-engine';
+import { AudioHapticManager, WORKOUT_EVENTS } from './audio-manager';
+import { StorageManager } from './storage-manager';
+import { StepCounterEngine } from './step-counter';
+import {
+  ACTIVITY_MODES,
+  DEFAULT_RUN_WALK_CONFIG,
+  INTERVAL_PHASES,
+  IntervalGuideEngine,
+  computePhaseSummaryFromSplits,
+} from './interval-guide';
+import { WakeLockController } from './wake-lock';
+import {
+  dispatchIntervalCues,
+  runAnnounceLiveStatus,
+  runFinishWorkout,
+  runPauseWorkout,
+  runResumeWorkout,
+  runStartWorkout,
+  type TransitionHost,
+} from './workout-helpers';
+import {
+  checkGpsWatchdog,
+  handleGpsError,
+  handleGpsPosition,
+  type GpsSessionHost,
+} from './workout-gps-handler';
+import {
+  buildWorkoutSnapshot,
+  runDiscardActivity,
+  runFlushActiveSnapshot,
+  runInitSession,
+  runRecoverSession,
+  runSaveActivity,
+  type SessionOpsHost,
+} from './workout-session-ops';
+import {
+  WORKOUT_STATES,
+  type AccuracyLevel,
+  type ActivityMode,
+  type AudioManagerLike,
+  type BannerNotice,
+  type EffortRating,
+  type FeedbackDispatchResult,
+  type GpsConfig,
+  type GpsErrorInfo,
+  type GpsPermissionStatus,
+  type GpsWatcherLike,
+  type IntervalCue,
+  type IntervalSplit,
+  type LapRecord,
+  type PendingRecovery,
+  type PhaseSummary,
+  type PreferencesPatch,
+  type RecoveryAction,
+  type RouteSegment,
+  type RunWalkConfig,
+  type SaveActivityResult,
+  type SavedActivityRecord,
+  type StepCounterLike,
+  type StorageManagerLike,
+  type TrackPoint,
+  type UiPreferences,
+  type UserPosition,
+  type WorkoutListener,
+  type WorkoutManagerOptions,
+  type WorkoutSnapshot,
+  type WorkoutState,
+} from './workout-types';
+
+export * from './workout-types';
+
+export class WorkoutManager {
+  config: GpsConfig;
+  autoSaveIntervalMs: number;
+  uiTickIntervalMs: number;
+  gpsWatcher: GpsWatcherLike;
+  trackProcessor: GpsTrackProcessor;
+  audioManager: AudioManagerLike;
+  storageManager: StorageManagerLike;
+  stepCounter: StepCounterLike;
+  intervalGuide: IntervalGuideEngine;
+  wakeLock: WakeLockController;
+  activityMode: ActivityMode = ACTIVITY_MODES.RUN;
+  runWalkConfig: RunWalkConfig = { ...DEFAULT_RUN_WALK_CONFIG };
+  listeners = new Set<WorkoutListener>();
+
+  uiTickTimerId: ReturnType<typeof setInterval> | null = null;
+  autoSaveTimerId: ReturnType<typeof setInterval> | null = null;
+  gpsWatchdogTimerId: ReturnType<typeof setInterval> | null = null;
+  bannerTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  state: WorkoutState = WORKOUT_STATES.IDLE;
+  gpsSupported: boolean;
+  gpsPermissionStatus: GpsPermissionStatus;
+  gpsError: GpsErrorInfo | null = null;
+  accuracyMeters: number | null = null;
+  accuracyLevel: AccuracyLevel = ACCURACY_LEVELS.UNAVAILABLE;
+  lastGpsUpdateMs: number | null = null;
+  lastGpsNudgeMs = 0;
+  lastGpsRestartMs = 0;
+  userPosition: UserPosition | null = null;
+  isOnline: boolean;
+  bannerNotice: BannerNotice | null = null;
+  pendingRecovery: PendingRecovery | null = null;
+  savedActivities: SavedActivityRecord[] = [];
+  historyVersion = 0;
+  isSaving = false;
+  isDiscarding = false;
+  isRecovering = false;
+  platformListenersBound = false;
+  userMutatedBeforeInit = false;
+  uiPreferences: UiPreferences = {
+    countdownEnabled: false,
+    daylightMode: false,
+    focusMetricsMode: false,
+    talkTestEnabled: true,
+    autoLockEnabled: true,
+  };
+
+  sessionId: string | null = null;
+  startedAtMs: number | null = null;
+  finishedAtMs: number | null = null;
+  lastActiveSegmentStartMs: number | null = null;
+  lastPausedAtMs: number | null = null;
+  accumulatedMovingTimeMs = 0;
+  accumulatedPausedTimeMs = 0;
+  movingDistanceMeters = 0;
+  segmentIndex = 0;
+  pointSeq = 0;
+  revision = 0;
+  laps: LapRecord[] = [];
+  intervalSplits: IntervalSplit[] = [];
+  phaseSummary: PhaseSummary | null = null;
+  lastLapBoundaryMovingMs = 0;
+  lastBreathCheckIndex = 0;
+  effortRating: EffortRating = null;
+  dirtySnapshot = false;
+  trackPoints: TrackPoint[] = [];
+  bufferedPoints: TrackPoint[] = [];
+  cachedSegments: RouteSegment[] = [];
+  routeVersion = 0;
+  positionVersion = 0;
+
+  constructor(options: WorkoutManagerOptions = {}) {
+    this.config = { ...DEFAULT_GPS_CONFIG, ...(options.config || {}) };
+    this.autoSaveIntervalMs = options.autoSaveIntervalMs || 5000;
+    this.uiTickIntervalMs = options.uiTickIntervalMs || 500;
+    this.gpsWatcher = options.gpsWatcher || new GpsWatcher(this.config);
+    this.trackProcessor = new GpsTrackProcessor(this.config);
+    this.audioManager =
+      options.audioManager || (new AudioHapticManager() as unknown as AudioManagerLike);
+    this.storageManager =
+      options.storageManager || (new StorageManager() as unknown as StorageManagerLike);
+    this.stepCounter =
+      options.stepCounter ||
+      new StepCounterEngine({
+        onStep: () => {
+          this.dirtySnapshot = true;
+          this.emit();
+        },
+        onStatusChange: () => this.emit(),
+      });
+    this.intervalGuide = new IntervalGuideEngine(DEFAULT_RUN_WALK_CONFIG);
+    this.wakeLock = new WakeLockController(() => this.emit());
+    this.gpsSupported = this.gpsWatcher.isSupported();
+    this.gpsPermissionStatus = this.gpsSupported ? 'prompt' : 'unsupported';
+    this.isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    this.resetSessionFields();
+  }
+
+  resetSessionFields(): void {
+    this.sessionId = null;
+    this.startedAtMs = null;
+    this.finishedAtMs = null;
+    this.lastActiveSegmentStartMs = null;
+    this.lastPausedAtMs = null;
+    this.accumulatedMovingTimeMs = 0;
+    this.accumulatedPausedTimeMs = 0;
+    this.movingDistanceMeters = 0;
+    this.segmentIndex = 0;
+    this.pointSeq = 0;
+    this.revision = 0;
+    this.laps = [];
+    this.intervalSplits = [];
+    this.phaseSummary = null;
+    this.lastLapBoundaryMovingMs = 0;
+    this.lastBreathCheckIndex = 0;
+    this.effortRating = null;
+    this.dirtySnapshot = false;
+    this.trackPoints = [];
+    this.bufferedPoints = [];
+    this.cachedSegments = [];
+    this.routeVersion += 1;
+    this.positionVersion += 1;
+    this.trackProcessor.reset();
+    this.intervalGuide.reset();
+    this.stepCounter.stopAndReset();
+  }
+
+  getCurrentPhaseType(): string {
+    if (this.activityMode === ACTIVITY_MODES.WALK) return INTERVAL_PHASES.WALK;
+    if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
+      const p = this.intervalGuide.phase;
+      if (p === INTERVAL_PHASES.WALK || p === INTERVAL_PHASES.COOLDOWN) return p;
+    }
+    return INTERVAL_PHASES.RUN;
+  }
+
+  subscribe(listener: WorkoutListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  emit(): void {
+    const snapshot = this.getSnapshot();
+    for (const listener of this.listeners) listener(snapshot);
+  }
+
+  showBanner(notice: BannerNotice | null | undefined, durationMs = 4500): void {
+    if (this.bannerTimerId !== null) {
+      clearTimeout(this.bannerTimerId);
+      this.bannerTimerId = null;
+    }
+    this.bannerNotice = notice ?? null;
+    if (notice && durationMs > 0) {
+      this.bannerTimerId = setTimeout(() => {
+        this.bannerNotice = null;
+        this.bannerTimerId = null;
+        this.emit();
+      }, durationMs);
+    }
+  }
+
+  computeMovingTimeMs(nowMs = Date.now()): number {
+    if (this.state === WORKOUT_STATES.RECORDING && this.lastActiveSegmentStartMs !== null) {
+      return this.accumulatedMovingTimeMs + Math.max(0, nowMs - this.lastActiveSegmentStartMs);
+    }
+    return this.accumulatedMovingTimeMs;
+  }
+
+  computeElapsedTimeMs(nowMs = Date.now()): number {
+    if (this.startedAtMs === null) return 0;
+    if (this.state === WORKOUT_STATES.FINISHED && this.finishedAtMs !== null) {
+      return Math.max(0, this.finishedAtMs - this.startedAtMs);
+    }
+    return Math.max(0, nowMs - this.startedAtMs);
+  }
+
+  acquireWakeLock(): Promise<void> {
+    return this.wakeLock.acquire();
+  }
+
+  init(): Promise<void> {
+    return runInitSession(this as unknown as SessionOpsHost);
+  }
+
+  requestGpsAccess(): void {
+    if (!this.gpsSupported) {
+      this.gpsError = {
+        code: GPS_ERROR_CODES.UNSUPPORTED,
+        message: 'This browser or device does not support GPS tracking.',
+      };
+      this.emit();
+      return;
+    }
+    this.gpsError = null;
+    this.gpsPermissionStatus = 'checking';
+    this.startGpsWatcher();
+    this.emit();
+  }
+
+  startGpsWatcher(): void {
+    const host = this as unknown as GpsSessionHost;
+    this.gpsWatcher.start(
+      (rawPos) => handleGpsPosition(host, rawPos),
+      (err) => handleGpsError(host, err)
+    );
+    if (this.gpsWatchdogTimerId !== null) clearInterval(this.gpsWatchdogTimerId);
+    this.gpsWatchdogTimerId = setInterval(() => checkGpsWatchdog(host, Date.now()), 3000);
+  }
+
+  stopGpsWatchdog(): void {
+    if (this.gpsWatchdogTimerId !== null) {
+      clearInterval(this.gpsWatchdogTimerId);
+      this.gpsWatchdogTimerId = null;
+    }
+  }
+
+  startTimers(): void {
+    this.stopTimers();
+    this.uiTickTimerId = setInterval(() => {
+      const nowMs = Date.now();
+      if (this.state === WORKOUT_STATES.RECORDING) {
+        if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
+          const { cues, phaseChanged } = this.intervalGuide.update(
+            this.computeMovingTimeMs(nowMs),
+            this.movingDistanceMeters
+          );
+          if (cues.length > 0 || phaseChanged) this.#handleIntervalCues(cues, phaseChanged);
+        } else if (this.uiPreferences.talkTestEnabled) {
+          const idx = Math.floor(this.computeMovingTimeMs(nowMs) / 600000);
+          if (idx > this.lastBreathCheckIndex) {
+            this.lastBreathCheckIndex = idx;
+            const fb = this.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
+            if (fb.visualNotice) this.showBanner(fb.visualNotice, 4500);
+            this.dirtySnapshot = true;
+          }
+        }
+      }
+      this.emit();
+    }, this.uiTickIntervalMs);
+
+    this.autoSaveTimerId = setInterval(() => {
+      if (
+        (this.state === WORKOUT_STATES.RECORDING || this.state === WORKOUT_STATES.PAUSED) &&
+        (this.dirtySnapshot || this.bufferedPoints.length > 0)
+      ) {
+        void this.flushActiveSnapshot('periodic');
+      }
+    }, this.autoSaveIntervalMs);
+  }
+
+  stopTimers(): void {
+    if (this.uiTickTimerId !== null) {
+      clearInterval(this.uiTickTimerId);
+      this.uiTickTimerId = null;
+    }
+    if (this.autoSaveTimerId !== null) {
+      clearInterval(this.autoSaveTimerId);
+      this.autoSaveTimerId = null;
+    }
+  }
+
+  #handleIntervalCues(cues: IntervalCue[], phaseChanged: boolean): void {
+    dispatchIntervalCues(cues, this.audioManager, this.uiPreferences.talkTestEnabled, (n, d) =>
+      this.showBanner(n, d)
+    );
+    if (phaseChanged) {
+      this.intervalSplits = [...this.intervalGuide.intervalSplits];
+      this.phaseSummary = computePhaseSummaryFromSplits(this.intervalGuide.intervalSplits);
+      this.dirtySnapshot = true;
+      void this.flushActiveSnapshot('phase_switch');
+    }
+  }
+
+  flushActiveSnapshot(_reason = 'manual'): Promise<void> {
+    return runFlushActiveSnapshot(this as unknown as SessionOpsHost);
+  }
+
+  startWorkout(): boolean {
+    return runStartWorkout(this as unknown as TransitionHost);
+  }
+
+  pauseWorkout(): boolean {
+    return runPauseWorkout(this as unknown as TransitionHost);
+  }
+
+  resumeWorkout(): boolean {
+    return runResumeWorkout(this as unknown as TransitionHost);
+  }
+
+  finishWorkout(): boolean {
+    return runFinishWorkout(this as unknown as TransitionHost);
+  }
+
+  saveActivity(): Promise<SaveActivityResult> {
+    return runSaveActivity(this as unknown as SessionOpsHost);
+  }
+
+  discardActivity(): Promise<void> {
+    return runDiscardActivity(this as unknown as SessionOpsHost);
+  }
+
+  recoverSession(action: RecoveryAction): Promise<void> {
+    return runRecoverSession(this as unknown as SessionOpsHost, action);
+  }
+
+  async deleteSavedActivity(activityId: string): Promise<boolean> {
+    const ok = await this.storageManager.deleteCompletedActivity(activityId);
+    if (ok) {
+      this.savedActivities = await this.storageManager.listCompletedActivities();
+      this.historyVersion += 1;
+      this.emit();
+    }
+    return ok;
+  }
+
+  testFeedback(): FeedbackDispatchResult {
+    const res = this.audioManager.testFeedback();
+    if (res.visualNotice) this.showBanner(res.visualNotice, 3200);
+    this.emit();
+    return res;
+  }
+
+  playCountdownTick(step: number): void {
+    this.audioManager.unlockAudio();
+    this.audioManager.playCountdownTick(step);
+  }
+
+  announceLiveStatus(): FeedbackDispatchResult {
+    return runAnnounceLiveStatus(this as unknown as TransitionHost);
+  }
+
+  async setActivityMode(mode: ActivityMode): Promise<boolean> {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
+    if (!new Set<string>(Object.values(ACTIVITY_MODES)).has(mode)) return false;
+    this.activityMode = mode;
+    this.config = getGpsConfigForMode(mode);
+    this.trackProcessor.setConfig(this.config);
+    if (mode === ACTIVITY_MODES.WALK) this.stepCounter.initPassiveProbe();
+    if (mode === ACTIVITY_MODES.RUN_WALK) this.intervalGuide.configure(this.runWalkConfig);
+    await this.updatePreferences({ activityMode: mode });
+    return true;
+  }
+
+  async updateRunWalkConfig(partial: Partial<RunWalkConfig>): Promise<boolean> {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
+    this.runWalkConfig = this.intervalGuide.configure(partial);
+    await this.updatePreferences({ runWalkConfig: this.runWalkConfig });
+    return true;
+  }
+
+  async requestMotionPermission(): Promise<boolean> {
+    const granted = await this.stepCounter.requestPermission();
+    this.emit();
+    return granted;
+  }
+
+  triggerCooldownNow(): boolean {
+    if (this.state !== WORKOUT_STATES.RECORDING || this.activityMode !== ACTIVITY_MODES.RUN_WALK) {
+      return false;
+    }
+    const nowMs = Date.now();
+    const res = this.intervalGuide.triggerCooldownNow(
+      this.computeMovingTimeMs(nowMs),
+      this.movingDistanceMeters
+    );
+    if (res.ok && res.cue) {
+      this.#handleIntervalCues([res.cue], true);
+      this.emit();
+      return true;
+    }
+    return false;
+  }
+
+  setEffortRating(rating: EffortRating): void {
+    if (this.state !== WORKOUT_STATES.FINISHED || this.isSaving || this.isDiscarding) return;
+    if (rating !== 'easy' && rating !== 'moderate' && rating !== 'hard' && rating !== null) return;
+    this.effortRating = this.effortRating === rating ? null : rating;
+    this.dirtySnapshot = true;
+    this.emit();
+    void this.flushActiveSnapshot('effort_rating');
+  }
+
+  async updatePreferences(partial: PreferencesPatch): Promise<void> {
+    this.userMutatedBeforeInit = true;
+    this.audioManager.unlockAudio();
+    this.audioManager.setPreferences(partial);
+    this.uiPreferences = {
+      countdownEnabled: partial.countdownEnabled ?? this.uiPreferences.countdownEnabled,
+      daylightMode: partial.daylightMode ?? this.uiPreferences.daylightMode,
+      focusMetricsMode: partial.focusMetricsMode ?? this.uiPreferences.focusMetricsMode,
+      talkTestEnabled: partial.talkTestEnabled ?? this.uiPreferences.talkTestEnabled,
+      autoLockEnabled: partial.autoLockEnabled ?? this.uiPreferences.autoLockEnabled,
+    };
+    this.emit();
+    await this.storageManager.savePreferences({
+      ...this.audioManager.getPreferences(),
+      ...this.uiPreferences,
+      activityMode: this.activityMode,
+      runWalkConfig: this.runWalkConfig,
+    });
+  }
+
+  async updateFeedbackPreferences(partial: PreferencesPatch): Promise<void> {
+    return this.updatePreferences(partial);
+  }
+
+  getSnapshot(): WorkoutSnapshot {
+    return buildWorkoutSnapshot(this as unknown as SessionOpsHost);
+  }
+}

@@ -1,0 +1,236 @@
+/**
+ * Audio & Haptic Manager (Web Audio API, SpeechSynthesis API, Vibration API)
+ * Handles 5 core workout events + Run-Walk / Cool Down / Talk Test interval events.
+ * Supports independent toggles and graceful visual fallbacks when APIs are unsupported.
+ */
+
+
+export const WORKOUT_EVENTS = Object.freeze({
+  WORKOUT_STARTED: 'WORKOUT_STARTED',
+  KILOMETER_COMPLETED: 'KILOMETER_COMPLETED',
+  WORKOUT_PAUSED: 'WORKOUT_PAUSED',
+  WORKOUT_RESUMED: 'WORKOUT_RESUMED',
+  WORKOUT_FINISHED: 'WORKOUT_FINISHED',
+  PHASE_RUN: 'PHASE_RUN',
+  PHASE_WALK: 'PHASE_WALK',
+  PHASE_COOLDOWN: 'PHASE_COOLDOWN',
+  COOLDOWN_HALFWAY: 'COOLDOWN_HALFWAY',
+  COOLDOWN_COMPLETE: 'COOLDOWN_COMPLETE',
+  GUIDE_COMPLETE: 'GUIDE_COMPLETE',
+  BREATH_CHECK: 'BREATH_CHECK',
+} as const);
+
+export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
+
+export interface FeedbackPreferences {
+  audioEnabled: boolean;
+  voiceEnabled: boolean;
+  hapticEnabled: boolean;
+}
+
+export interface FeedbackCapabilities {
+  audioSupported: boolean;
+  speechSupported: boolean;
+  vibrationSupported: boolean;
+  audioUnlocked: boolean;
+}
+
+export interface SpeechPayload {
+  activityMode?: string;
+  initialPhase?: string | null;
+  durationSec?: number;
+  round?: number;
+  remainingSec?: number;
+  lapNumber?: number;
+  splitPaceSecPerKm?: number | null;
+  splitPaceLabel?: string | null;
+  distanceMeters?: number;
+  averagePaceSecPerKm?: number | null;
+}
+
+export interface VisualNotice {
+  eventType: WorkoutEvent | 'TEST_FEEDBACK' | 'LIVE_STATUS' | 'RECOVERED' | 'SAVED' | 'INFO' | string;
+  tone: 'good' | 'warning' | 'danger';
+  title: string;
+  detail: string;
+}
+
+export interface DispatchResult {
+  audioPlayed: boolean;
+  voiceSpoken: boolean;
+  vibrated: boolean;
+  visualNotice: VisualNotice | null;
+}
+
+export interface LiveStatusInput {
+  distanceMeters?: number;
+  currentPaceSecPerKm?: number | null;
+  averagePaceSecPerKm?: number | null;
+  isPaused?: boolean;
+  activityMode?: string;
+  intervalPhase?: string | null;
+  phaseRemainingSec?: number | null;
+  steps?: number | null;
+}
+
+export interface LiveStatusResult {
+  audioPlayed: boolean;
+  voiceSpoken: boolean;
+  visualNotice: VisualNotice;
+}
+
+export interface VoiceLike {
+  name: string;
+  lang: string;
+  localService?: boolean;
+  default?: boolean;
+  voiceURI?: string;
+}
+
+export interface AudioNote {
+  readonly freq: number;
+  readonly durationSec: number;
+  readonly delaySec: number;
+  readonly gain: number;
+}
+
+export interface SpeechQueueItem {
+  text: string;
+  delayMs: number;
+}
+
+export type AudioContextCtor = typeof AudioContext;
+
+export interface InternalCapabilities {
+  audioSupported: boolean;
+  speechSupported: boolean;
+  vibrationSupported: boolean;
+  AudioCtx: AudioContextCtor | null;
+}
+
+export type WindowWithWebkitAudio = Window & {
+  AudioContext?: AudioContextCtor;
+  webkitAudioContext?: AudioContextCtor;
+};
+
+export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>> = Object.freeze({
+  [WORKOUT_EVENTS.WORKOUT_STARTED]: [
+    { freq: 587.33, durationSec: 0.09, delaySec: 0, gain: 0.22 },
+    { freq: 880.0, durationSec: 0.14, delaySec: 0.11, gain: 0.25 },
+  ],
+  [WORKOUT_EVENTS.KILOMETER_COMPLETED]: [
+    { freq: 783.99, durationSec: 0.1, delaySec: 0, gain: 0.24 },
+    { freq: 1046.5, durationSec: 0.16, delaySec: 0.13, gain: 0.28 },
+  ],
+  [WORKOUT_EVENTS.WORKOUT_PAUSED]: [
+    { freq: 659.25, durationSec: 0.11, delaySec: 0, gain: 0.2 },
+    { freq: 440.0, durationSec: 0.16, delaySec: 0.13, gain: 0.2 },
+  ],
+  [WORKOUT_EVENTS.WORKOUT_RESUMED]: [
+    { freq: 440.0, durationSec: 0.09, delaySec: 0, gain: 0.2 },
+    { freq: 659.25, durationSec: 0.14, delaySec: 0.11, gain: 0.24 },
+  ],
+  [WORKOUT_EVENTS.WORKOUT_FINISHED]: [
+    { freq: 523.25, durationSec: 0.1, delaySec: 0, gain: 0.22 },
+    { freq: 659.25, durationSec: 0.1, delaySec: 0.12, gain: 0.22 },
+    { freq: 783.99, durationSec: 0.12, delaySec: 0.24, gain: 0.25 },
+    { freq: 1046.5, durationSec: 0.24, delaySec: 0.38, gain: 0.28 },
+  ],
+  [WORKOUT_EVENTS.PHASE_RUN]: [
+    { freq: 587.33, durationSec: 0.08, delaySec: 0, gain: 0.22 },
+    { freq: 880.0, durationSec: 0.14, delaySec: 0.1, gain: 0.25 },
+  ],
+  [WORKOUT_EVENTS.PHASE_WALK]: [
+    { freq: 659.25, durationSec: 0.1, delaySec: 0, gain: 0.2 },
+    { freq: 523.25, durationSec: 0.16, delaySec: 0.12, gain: 0.22 },
+  ],
+  [WORKOUT_EVENTS.PHASE_COOLDOWN]: [
+    { freq: 523.25, durationSec: 0.11, delaySec: 0, gain: 0.18 },
+    { freq: 659.25, durationSec: 0.12, delaySec: 0.13, gain: 0.18 },
+    { freq: 783.99, durationSec: 0.2, delaySec: 0.27, gain: 0.2 },
+  ],
+  [WORKOUT_EVENTS.COOLDOWN_HALFWAY]: [
+    { freq: 659.25, durationSec: 0.14, delaySec: 0, gain: 0.18 },
+  ],
+  [WORKOUT_EVENTS.COOLDOWN_COMPLETE]: [
+    { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
+    { freq: 659.25, durationSec: 0.09, delaySec: 0.11, gain: 0.22 },
+    { freq: 783.99, durationSec: 0.2, delaySec: 0.22, gain: 0.25 },
+  ],
+  [WORKOUT_EVENTS.GUIDE_COMPLETE]: [
+    { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
+    { freq: 659.25, durationSec: 0.09, delaySec: 0.11, gain: 0.22 },
+    { freq: 783.99, durationSec: 0.2, delaySec: 0.22, gain: 0.25 },
+  ],
+  [WORKOUT_EVENTS.BREATH_CHECK]: [
+    { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.17 },
+    { freq: 659.25, durationSec: 0.13, delaySec: 0.12, gain: 0.17 },
+  ],
+});
+
+export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
+  [WORKOUT_EVENTS.WORKOUT_STARTED]: [80],
+  [WORKOUT_EVENTS.KILOMETER_COMPLETED]: [90, 70, 90],
+  [WORKOUT_EVENTS.WORKOUT_PAUSED]: [140],
+  [WORKOUT_EVENTS.WORKOUT_RESUMED]: [70],
+  [WORKOUT_EVENTS.WORKOUT_FINISHED]: [120, 80, 220],
+  [WORKOUT_EVENTS.PHASE_RUN]: [70, 50, 70],
+  [WORKOUT_EVENTS.PHASE_WALK]: [180],
+  [WORKOUT_EVENTS.PHASE_COOLDOWN]: [120, 80, 120],
+  [WORKOUT_EVENTS.COOLDOWN_HALFWAY]: [60],
+  [WORKOUT_EVENTS.COOLDOWN_COMPLETE]: [100, 70, 180],
+  [WORKOUT_EVENTS.GUIDE_COMPLETE]: [100, 70, 180],
+  [WORKOUT_EVENTS.BREATH_CHECK]: [50],
+});
+
+export const NOVELTY_VOICE_NAMES = new Set<string>([
+  'albert',
+  'bad news',
+  'bahh',
+  'bells',
+  'boing',
+  'bubbles',
+  'cellos',
+  'eddy',
+  'flo',
+  'fred',
+  'good news',
+  'grandma',
+  'grandpa',
+  'jester',
+  'junior',
+  'kathy',
+  'organ',
+  'princess',
+  'ralph',
+  'reed',
+  'rocko',
+  'sandy',
+  'shelley',
+  'superstar',
+  'trinoids',
+  'whisper',
+  'wobble',
+  'zarvox',
+]);
+
+export const PREFERRED_ENGLISH_VOICE_PATTERNS: readonly string[] = [
+  'siri',
+  'enhanced',
+  'premium',
+  'natural',
+  'samantha',
+  'ava',
+  'allison',
+  'alex',
+  'daniel',
+  'karen',
+  'moira',
+  'tessa',
+  'google us english',
+  'google uk english',
+  'aria',
+  'guy',
+  'jenny',
+];
+

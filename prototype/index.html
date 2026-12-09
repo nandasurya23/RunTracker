@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+  />
+  <meta id="meta-theme-color" name="theme-color" content="#0b0d10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>RunTracker — Mobile GPS Running Prototype</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell" data-state="IDLE">
+    <!-- 1. Top Status Bar (Clean, never wraps or overflows on 360px screens) -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <span id="state-pill" class="pill pill-idle">IDLE</span>
+        <span id="gps-badge" class="pill pill-gps-unavailable tabular-nums" title="GPS Accuracy Status">
+          <span class="gps-dot" aria-hidden="true"></span>
+          <span id="gps-badge-text">Searching...</span>
+        </span>
+      </div>
+      <div class="top-bar-right">
+        <button
+          id="btn-laps"
+          type="button"
+          class="chip-btn tabular-nums"
+          aria-label="View Auto Laps"
+          hidden
+        >
+          <i class="ri-flag-line" aria-hidden="true"></i>
+          <span>Lap <span id="lap-count-badge">0</span></span>
+        </button>
+        <button
+          id="btn-lock-screen"
+          type="button"
+          class="icon-btn icon-btn-sm"
+          aria-label="Lock touch controls"
+          title="Touch Lock"
+          hidden
+        >
+          <i class="ri-lock-line" aria-hidden="true"></i>
+        </button>
+        <button
+          id="btn-debug-toggle"
+          type="button"
+          class="icon-btn icon-btn-sm icon-btn-debug"
+          aria-label="Open development debug panel"
+          title="Dev Debug"
+          hidden
+        >
+          <i class="ri-bug-line" aria-hidden="true"></i>
+        </button>
+        <button
+          id="btn-history"
+          type="button"
+          class="icon-btn"
+          aria-label="Saved activity history"
+          title="History"
+        >
+          <i class="ri-history-line" aria-hidden="true"></i>
+        </button>
+        <button
+          id="btn-settings"
+          type="button"
+          class="icon-btn"
+          aria-label="Audio and Haptic settings"
+          title="Settings"
+        >
+          <i class="ri-settings-3-line" aria-hidden="true"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. Permanent Paused Banner -->
+    <div id="paused-banner" class="paused-banner" hidden>
+      <i class="ri-pause-circle-fill" aria-hidden="true"></i>
+      <span>PAUSED — RECORDING PAUSED</span>
+    </div>
+
+    <!-- 3. Floating Visual Feedback Banner (Zero Layout Shift) -->
+    <div id="feedback-banner" class="feedback-banner" aria-live="polite" hidden>
+      <div class="feedback-banner-text">
+        <strong id="feedback-banner-title"></strong>
+        <span id="feedback-banner-detail"></span>
+      </div>
+      <button id="btn-dismiss-banner" type="button" class="banner-close" aria-label="Dismiss notification">
+        <i class="ri-close-line" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <!-- Non-blocking Warning Strip (Wake Lock / Storage / Poor GPS) -->
+    <div id="system-warning-strip" class="warning-strip" hidden>
+      <i class="ri-alert-line" aria-hidden="true"></i>
+      <span id="system-warning-text"></span>
+    </div>
+
+    <!-- Pre-Run Mode Selector (Run / Walk / Run-Walk) -->
+    <section id="mode-selector-strip" class="mode-selector-strip" aria-label="Activity Mode">
+      <button id="btn-mode-run" type="button" class="mode-tab" aria-pressed="true">
+        <i class="ri-run-line" aria-hidden="true"></i>
+        <span>Run</span>
+      </button>
+      <button id="btn-mode-walk" type="button" class="mode-tab" aria-pressed="false">
+        <i class="ri-walk-line" aria-hidden="true"></i>
+        <span>Walk</span>
+      </button>
+      <button id="btn-mode-runwalk" type="button" class="mode-tab" aria-pressed="false">
+        <i class="ri-timer-2-line" aria-hidden="true"></i>
+        <span>Run-Walk</span>
+      </button>
+    </section>
+
+    <!-- Pre-Run Run-Walk Presets & Summary Bar -->
+    <section id="runwalk-setup-strip" class="runwalk-setup-strip" aria-label="Run-Walk Guide Setup" hidden>
+      <div class="runwalk-preset-row">
+        <button id="btn-preset-1-1" type="button" class="preset-pill" aria-pressed="true">1m/1m</button>
+        <button id="btn-preset-2-1" type="button" class="preset-pill" aria-pressed="false">2m/1m</button>
+        <button id="btn-preset-3-1" type="button" class="preset-pill" aria-pressed="false">3m/1m</button>
+        <button id="btn-preset-5-1" type="button" class="preset-pill" aria-pressed="false">5m/1m</button>
+        <button id="btn-open-runwalk-sheet" type="button" class="preset-pill preset-pill-custom">
+          <i class="ri-sliders-horizontal-line" aria-hidden="true"></i>
+          <span>Custom</span>
+        </button>
+      </div>
+      <div id="runwalk-setup-summary" class="runwalk-setup-summary tabular-nums">
+        Run 1m • Walk 1m • Cool Down 2m • Open Rounds
+      </div>
+    </section>
+
+    <!-- Live Run-Walk Interval Guide Card (Active during RECORDING / PAUSED in Run-Walk mode) -->
+    <section id="interval-guide-card" class="interval-guide-card" data-phase="run" aria-label="Run-Walk Guide" hidden>
+      <div class="interval-guide-top">
+        <div class="interval-guide-badges">
+          <span id="interval-phase-badge" class="phase-badge phase-badge-run">RUN</span>
+          <span id="interval-round-label" class="interval-round-label tabular-nums">Round 1</span>
+        </div>
+        <button id="btn-trigger-cooldown" type="button" class="cooldown-mini-btn">
+          <i class="ri-windy-line" aria-hidden="true"></i>
+          <span>Cool Down</span>
+        </button>
+      </div>
+      <div class="interval-guide-middle">
+        <span id="interval-countdown" class="interval-countdown tabular-nums">01:00</span>
+        <div class="interval-meta-right">
+          <span id="interval-next-label" class="interval-next-label tabular-nums">Next: WALK 1m</span>
+          <span id="interval-phase-cue" class="interval-phase-cue">Keep a comfortable stride</span>
+        </div>
+      </div>
+      <div class="interval-progress-bar">
+        <div id="interval-progress-fill" class="interval-progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- 4. Route Map View -->
+    <section id="map-section" class="map-section" aria-label="GPS Route Map">
+      <canvas id="route-canvas" class="route-canvas"></canvas>
+
+      <!-- Top-Left Map Status HUD Pills -->
+      <div class="map-hud-pills">
+        <span id="offline-pill" class="pill pill-warning pill-compact" hidden>
+          <i class="ri-wifi-off-line" aria-hidden="true"></i>
+          <span>Offline</span>
+        </span>
+        <span id="wakelock-pill" class="pill pill-wakelock pill-compact" hidden>
+          <i class="ri-sun-line" aria-hidden="true"></i>
+          <span>Screen Awake</span>
+        </span>
+      </div>
+
+      <!-- Top-Right Zoom Stack (Separated from Bottom-Right Controls) -->
+      <div class="map-zoom-controls">
+        <button
+          id="btn-zoom-in"
+          type="button"
+          class="map-ctrl-btn map-ctrl-sm"
+          aria-label="Zoom in map"
+          title="Zoom In"
+        >
+          <i class="ri-add-line" aria-hidden="true"></i>
+        </button>
+        <button
+          id="btn-zoom-out"
+          type="button"
+          class="map-ctrl-btn map-ctrl-sm"
+          aria-label="Zoom out map"
+          title="Zoom Out"
+        >
+          <i class="ri-subtract-line" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div id="gps-prompt-overlay" class="gps-overlay" hidden>
+        <div class="gps-overlay-card">
+          <div class="gps-overlay-icon" aria-hidden="true">
+            <i class="ri-map-pin-line"></i>
+          </div>
+          <h2 id="gps-overlay-title" class="gps-overlay-title">Location Permission Required</h2>
+          <p id="gps-overlay-desc" class="gps-overlay-desc">
+            This app needs GPS access to record your route, distance, and pace accurately.
+          </p>
+          <button id="btn-request-gps" type="button" class="btn btn-primary btn-compact">
+            <i class="ri-crosshair-2-line" aria-hidden="true"></i>
+            <span>Enable GPS</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="map-attribution" class="map-attribution">© OSM</div>
+      <div class="map-controls">
+        <button
+          id="btn-toggle-map-size"
+          type="button"
+          class="map-ctrl-btn"
+          aria-label="Toggle map size"
+          title="Expand / Collapse Map"
+        >
+          <i id="icon-map-size" class="ri-fullscreen-line" aria-hidden="true"></i>
+        </button>
+        <button
+          id="btn-recenter-map"
+          type="button"
+          class="map-ctrl-btn"
+          aria-label="Recenter map to current position"
+          title="Recenter Map"
+        >
+          <i class="ri-focus-3-line" aria-hidden="true"></i>
+        </button>
+      </div>
+    </section>
+
+    <!-- 5. Metrics Grid (Distance Dominant + 2x2 Secondary Metrics) -->
+    <main class="metrics-section" aria-label="Running Metrics">
+      <div class="hero-metric-card">
+        <div class="hero-card-header">
+          <div class="hero-card-title-group">
+            <span class="metric-label" id="distance-label">DISTANCE</span>
+            <span id="mode-pill" class="pill pill-mode pill-compact" hidden>RUN</span>
+          </div>
+          <div class="hero-card-actions">
+            <button
+              id="btn-announce-status"
+              type="button"
+              class="hero-micro-btn"
+              aria-label="Announce current distance and pace"
+              title="Tap to Announce Status"
+              hidden
+            >
+              <i class="ri-volume-up-line" aria-hidden="true"></i>
+            </button>
+            <button
+              id="btn-toggle-focus-mode"
+              type="button"
+              class="hero-micro-btn"
+              aria-label="Toggle Focus Metrics mode"
+              title="Hide / Show Map"
+            >
+              <i id="icon-focus-mode" class="ri-eye-off-line" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="hero-metric-row">
+          <span id="metric-distance" class="metric-hero tabular-nums">0.00</span>
+          <span class="metric-unit-hero">KM</span>
+        </div>
+        <div id="km-progress-wrap" class="km-progress-wrap" hidden>
+          <div class="km-progress-bar">
+            <div id="km-progress-fill" class="km-progress-fill"></div>
+          </div>
+          <span id="km-progress-text" class="km-progress-text tabular-nums">0.00 / 1.00 km</span>
+        </div>
+      </div>
+
+      <div class="secondary-grid">
+        <div class="metric-card">
+          <div class="metric-label-row">
+            <span class="metric-label"><i class="ri-speed-up-line" aria-hidden="true"></i> CURRENT PACE</span>
+          </div>
+          <div class="metric-value-row">
+            <span id="metric-current-pace" class="metric-primary tabular-nums">--:--</span>
+            <span class="metric-unit">/km</span>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label-row">
+            <span class="metric-label"><i class="ri-dashboard-3-line" aria-hidden="true"></i> AVG PACE</span>
+          </div>
+          <div class="metric-value-row">
+            <span id="metric-avg-pace" class="metric-secondary tabular-nums">--:--</span>
+            <span class="metric-unit">/km</span>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label-row">
+            <span class="metric-label"><i class="ri-timer-line" aria-hidden="true"></i> MOVING</span>
+            <span id="moving-state-hint" class="metric-subhint" hidden>Paused</span>
+          </div>
+          <div class="metric-value-row">
+            <span id="metric-moving-time" class="metric-primary tabular-nums">00:00</span>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label-row">
+            <span class="metric-label"><i class="ri-time-line" aria-hidden="true"></i> ELAPSED</span>
+            <span id="elapsed-state-hint" class="metric-subhint" hidden>Running</span>
+          </div>
+          <div class="metric-value-row">
+            <span id="metric-elapsed-time" class="metric-secondary tabular-nums">00:00</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Walk Mode Real-Sensor Steps Strip -->
+      <div id="walk-steps-card" class="walk-steps-card" hidden>
+        <div class="walk-steps-left">
+          <span class="metric-label"><i class="ri-footprint-line" aria-hidden="true"></i> STEPS</span>
+          <span id="walk-steps-status" class="walk-steps-status">Motion sensor</span>
+        </div>
+        <div class="walk-steps-right">
+          <span id="metric-steps" class="metric-secondary tabular-nums">--</span>
+          <button id="btn-enable-motion" type="button" class="chip-btn chip-btn-sm" hidden>
+            Enable Steps
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- 6. Quick Audio / Voice / Vibration Strip (Pre-run) -->
+    <section id="quick-feedback-strip" class="quick-feedback-strip" aria-label="Quick Notification Settings">
+      <button id="quick-toggle-audio" type="button" class="quick-chip" aria-pressed="true">
+        <i id="quick-audio-icon" class="ri-volume-up-line" aria-hidden="true"></i>
+        <span>Audio: <strong id="quick-audio-state">ON</strong></span>
+      </button>
+      <button id="quick-toggle-voice" type="button" class="quick-chip" aria-pressed="true">
+        <i id="quick-voice-icon" class="ri-mic-line" aria-hidden="true"></i>
+        <span>Voice: <strong id="quick-voice-state">ON</strong></span>
+      </button>
+      <button id="quick-toggle-haptic" type="button" class="quick-chip" aria-pressed="true">
+        <i class="ri-smartphone-line" aria-hidden="true"></i>
+        <span>Haptic: <strong id="quick-haptic-state">ON</strong></span>
+      </button>
+    </section>
+
+    <!-- 7. Bottom Thumb-Zone Action Controls -->
+    <footer class="action-controls">
+      <div id="hold-hint-toast" class="hold-hint-toast" hidden>
+        Hold finish button for 1.5 seconds to end workout.
+      </div>
+
+      <!-- State: IDLE / READY -->
+      <div id="controls-prerun" class="controls-row">
+        <button id="btn-start" type="button" class="btn btn-primary" disabled>
+          <i class="ri-play-fill" aria-hidden="true"></i>
+          <span id="btn-start-label">START</span>
+        </button>
+      </div>
+
+      <!-- State: RECORDING -->
+      <div id="controls-recording" class="controls-row controls-split" hidden>
+        <button id="btn-pause" type="button" class="btn btn-secondary btn-major">
+          <i class="ri-pause-fill" aria-hidden="true"></i>
+          <span>PAUSE</span>
+        </button>
+        <button id="btn-hold-finish" type="button" class="btn btn-danger-outline btn-minor hold-btn">
+          <span id="hold-progress-fill" class="hold-progress-fill" aria-hidden="true"></span>
+          <span class="hold-btn-label">
+            <i class="ri-stop-circle-line" aria-hidden="true"></i>
+            <span>HOLD</span>
+          </span>
+        </button>
+      </div>
+
+      <!-- State: PAUSED -->
+      <div id="controls-paused" class="controls-row controls-split" hidden>
+        <button id="btn-resume" type="button" class="btn btn-primary btn-major">
+          <i class="ri-play-fill" aria-hidden="true"></i>
+          <span>RESUME</span>
+        </button>
+        <button id="btn-paused-finish" type="button" class="btn btn-danger-outline btn-minor">
+          <i class="ri-stop-circle-line" aria-hidden="true"></i>
+          <span>FINISH</span>
+        </button>
+      </div>
+
+      <!-- State: TOUCH LOCKED during RECORDING -->
+      <div id="controls-locked" class="controls-row" hidden>
+        <button id="btn-hold-unlock" type="button" class="btn btn-secondary hold-btn">
+          <span id="unlock-progress-fill" class="hold-progress-fill unlock-progress-fill" aria-hidden="true"></span>
+          <span class="hold-btn-label">
+            <i class="ri-lock-unlock-line" aria-hidden="true"></i>
+            <span>HOLD TO UNLOCK (1s)</span>
+          </span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Countdown Overlay (3-2-1) -->
+    <div id="countdown-overlay" class="countdown-overlay" role="dialog" aria-modal="true" aria-label="Start Countdown" hidden>
+      <div class="countdown-card">
+        <span class="metric-label">GET READY</span>
+        <div id="countdown-number" class="countdown-digit tabular-nums">3</div>
+        <button id="btn-cancel-countdown" type="button" class="btn btn-secondary btn-compact">
+          Cancel
+        </button>
+      </div>
+    </div>
+
+    <!-- 8. Development-Only Debug Panel (Hidden from regular users) -->
+    <aside id="debug-panel" class="debug-panel" hidden aria-label="Development Debug Panel">
+      <div class="debug-header">
+        <strong><i class="ri-bug-line" aria-hidden="true"></i> DEV DEBUG</strong>
+        <button id="btn-debug-close" type="button" class="banner-close" aria-label="Close debug panel">
+          <i class="ri-close-line" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="debug-grid tabular-nums">
+        <span>State</span><span id="dbg-state">IDLE</span>
+        <span>GPS Points (Raw / Accepted)</span><span id="dbg-points">0 / 0</span>
+        <span>Filtered Points</span><span id="dbg-filtered">0</span>
+        <span>GPS Accuracy</span><span id="dbg-accuracy">-</span>
+        <span>Last GPS Update</span><span id="dbg-last-update">-</span>
+        <span>Total Distance</span><span id="dbg-distance">0.00 m</span>
+        <span>IndexedDB Status</span><span id="dbg-idb">idle</span>
+      </div>
+    </aside>
+
+    <!-- 9. Finished State Summary & History Detail Modal -->
+    <div id="summary-modal" class="full-modal" role="dialog" aria-modal="true" aria-labelledby="summary-title" hidden>
+      <div class="modal-header modal-header-split">
+        <div>
+          <div class="summary-title-row">
+            <h1 id="summary-title" class="sheet-title">Activity Summary</h1>
+            <span id="summary-mode-badge" class="pill pill-mode">RUN</span>
+          </div>
+          <p id="summary-timestamp" class="sheet-subtitle">-</p>
+        </div>
+        <button id="btn-export-gpx" type="button" class="chip-btn" aria-label="Export route as GPX file">
+          <i class="ri-download-2-line" aria-hidden="true"></i>
+          <span>GPX</span>
+        </button>
+      </div>
+
+      <div class="summary-scroll">
+        <div class="summary-map-box">
+          <canvas id="summary-canvas" class="route-canvas"></canvas>
+          <div class="summary-map-legend">
+            <span><span class="legend-dot legend-start"></span>Start</span>
+            <span><span class="legend-dot legend-finish"></span>Finish</span>
+            <span id="summary-phase-legend" class="summary-phase-legend" hidden>
+              <span class="legend-dot legend-run"></span>Run
+              <span class="legend-dot legend-walk"></span>Walk
+              <span class="legend-dot legend-cool"></span>Cool
+            </span>
+          </div>
+          <div id="summary-map-attribution" class="map-attribution">© OSM</div>
+        </div>
+
+        <div class="summary-hero-card">
+          <span class="metric-label">TOTAL DISTANCE</span>
+          <div class="hero-metric-row">
+            <span id="summary-distance" class="metric-hero tabular-nums">0.00</span>
+            <span class="metric-unit-hero">KM</span>
+          </div>
+        </div>
+
+        <div class="summary-stats-grid">
+          <div class="metric-card">
+            <span class="metric-label">AVG PACE</span>
+            <div class="metric-value-row">
+              <span id="summary-avg-pace" class="metric-secondary tabular-nums">--:--</span>
+              <span class="metric-unit">/km</span>
+            </div>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">MOVING</span>
+            <div class="metric-value-row">
+              <span id="summary-moving-time" class="metric-secondary tabular-nums">00:00</span>
+            </div>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">ELAPSED</span>
+            <div class="metric-value-row">
+              <span id="summary-elapsed-time" class="metric-secondary tabular-nums">00:00</span>
+            </div>
+          </div>
+        </div>
+
+          <div id="summary-steps-card" class="walk-steps-card" hidden>
+          <div class="walk-steps-left">
+            <span class="metric-label"><i class="ri-footprint-line" aria-hidden="true"></i> TOTAL STEPS</span>
+            <span id="summary-steps-note" class="walk-steps-status">Device motion sensor</span>
+          </div>
+          <span id="summary-steps-value" class="metric-secondary tabular-nums">--</span>
+        </div>
+
+        <div id="summary-effort-section" class="effort-section" hidden>
+          <h2 class="section-heading">HOW DID IT FEEL? (TALK TEST — OPTIONAL)</h2>
+          <div class="effort-grid">
+            <button id="btn-effort-easy" type="button" class="effort-chip" aria-pressed="false">
+              <strong>Easy</strong>
+              <span>Full sentences</span>
+            </button>
+            <button id="btn-effort-moderate" type="button" class="effort-chip" aria-pressed="false">
+              <strong>Moderate</strong>
+              <span>Short phrases</span>
+            </button>
+            <button id="btn-effort-hard" type="button" class="effort-chip" aria-pressed="false">
+              <strong>Hard</strong>
+              <span>Few words</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="summary-effort-readonly" class="walk-steps-card" hidden>
+          <span class="metric-label">EFFORT (TALK TEST)</span>
+          <span id="summary-effort-badge" class="pill pill-mode">Easy</span>
+        </div>
+
+        <div id="summary-phase-breakdown" class="phase-breakdown-grid" hidden>
+          <div class="metric-card phase-stat-card phase-stat-run">
+            <span class="phase-badge phase-badge-run">RUN</span>
+            <strong id="summary-run-stats" class="phase-stat-main tabular-nums">00:00 • 0.00 km</strong>
+            <span id="summary-run-pace" class="setting-desc tabular-nums">--:-- /km</span>
+          </div>
+          <div class="metric-card phase-stat-card phase-stat-walk">
+            <span class="phase-badge phase-badge-walk">WALK</span>
+            <strong id="summary-walk-stats" class="phase-stat-main tabular-nums">00:00 • 0.00 km</strong>
+            <span id="summary-walk-pace" class="setting-desc tabular-nums">--:-- /km</span>
+          </div>
+          <div class="metric-card phase-stat-card phase-stat-cooldown">
+            <span class="phase-badge phase-badge-cooldown">COOL DOWN</span>
+            <strong id="summary-cooldown-stats" class="phase-stat-main tabular-nums">00:00 • 0.00 km</strong>
+            <span id="summary-cooldown-pace" class="setting-desc tabular-nums">--:-- /km</span>
+          </div>
+        </div>
+
+        <div class="splits-section">
+          <div class="splits-header-bar">
+            <h2 id="summary-splits-heading" class="section-heading">SPLIT SUMMARY (AUTO LAP 1 KM)</h2>
+            <div id="summary-splits-tabs" class="segmented-tabs" hidden>
+              <button id="tab-summary-intervals" type="button" class="tab-chip" aria-pressed="true">Intervals</button>
+              <button id="tab-summary-laps" type="button" class="tab-chip" aria-pressed="false">1 KM Laps</button>
+            </div>
+          </div>
+          <div id="summary-splits-header" class="splits-table-header">
+            <span>LAP</span>
+            <span>PACE</span>
+            <span>SPLIT</span>
+            <span>TOTAL</span>
+          </div>
+          <div id="summary-splits-container" class="splits-list tabular-nums"></div>
+        </div>
+      </div>
+
+      <div class="sticky-modal-footer">
+        <div id="summary-error-banner" class="warning-strip" hidden></div>
+        <div id="summary-footer-finish" class="modal-stack-actions">
+          <button id="btn-save-activity" type="button" class="btn btn-primary">
+            <i class="ri-check-line" aria-hidden="true"></i>
+            <span id="btn-save-label">SAVE ACTIVITY</span>
+          </button>
+          <button id="btn-discard-activity" type="button" class="btn btn-ghost-danger">
+            <i class="ri-delete-bin-line" aria-hidden="true"></i>
+            <span>Discard Activity</span>
+          </button>
+        </div>
+        <div id="summary-footer-history" class="modal-stack-actions" hidden>
+          <button id="btn-close-summary-detail" type="button" class="btn btn-secondary">
+            Close
+          </button>
+          <button id="btn-delete-history-detail" type="button" class="btn btn-ghost-danger">
+            <i class="ri-delete-bin-line" aria-hidden="true"></i>
+            <span>Delete Activity</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 10. Recovery Dialog -->
+    <div id="recovery-dialog" class="center-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="recovery-title" hidden>
+      <div class="center-modal-card">
+        <h2 id="recovery-title" class="sheet-title">Unsaved Workout Found</h2>
+        <p id="recovery-desc" class="sheet-body">
+          Your previous run stopped before saving. Data up to the last auto-save has been preserved.
+        </p>
+        <div id="recovery-stats" class="recovery-stats tabular-nums"></div>
+        <div class="modal-stack-actions">
+          <button id="btn-recover-resume" type="button" class="btn btn-primary">
+            <i class="ri-play-fill" aria-hidden="true"></i>
+            <span>Resume Workout (Paused)</span>
+          </button>
+          <button id="btn-recover-save" type="button" class="btn btn-secondary">
+            Save Up To Last Point
+          </button>
+          <button id="btn-recover-discard" type="button" class="btn btn-ghost-danger">
+            Discard Workout
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 11. Generic Confirmation Dialog (Finish from Paused / Discard) -->
+    <div id="confirm-dialog" class="center-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+      <div class="center-modal-card">
+        <h2 id="confirm-title" class="sheet-title">Confirm</h2>
+        <p id="confirm-desc" class="sheet-body"></p>
+        <div class="controls-row controls-split">
+          <button id="btn-confirm-cancel" type="button" class="btn btn-secondary">
+            Cancel
+          </button>
+          <button id="btn-confirm-accept" type="button" class="btn btn-danger">
+            Continue
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 12. Feedback Settings Sheet -->
+    <div id="settings-sheet" class="bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+      <div class="bottom-sheet-card">
+        <div class="sheet-header">
+          <h2 id="settings-title" class="sheet-title">Notification Settings</h2>
+          <button id="btn-close-settings" type="button" class="icon-btn" aria-label="Close settings">
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="settings-list">
+          <label class="setting-row" for="toggle-audio">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-volume-up-line"></i></span>
+              <div>
+                <div class="setting-title">Audio Notification</div>
+                <div id="audio-cap-note" class="setting-desc">Sound cues for start, every 1 KM, pause, resume, and finish.</div>
+              </div>
+            </div>
+            <input id="toggle-audio" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-voice">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-mic-line"></i></span>
+              <div>
+                <div class="setting-title">Voice Announcement</div>
+                <div id="voice-cap-note" class="setting-desc">Voice alerts including 1 KM split pace &amp; guide cues.</div>
+              </div>
+            </div>
+            <input id="toggle-voice" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-talk-test">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-heart-pulse-line"></i></span>
+              <div>
+                <div class="setting-title">Talk Test Check-In</div>
+                <div class="setting-desc">Periodic breath check-in to gauge effort without a heart rate monitor.</div>
+              </div>
+            </div>
+            <input id="toggle-talk-test" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-haptic">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-smartphone-line"></i></span>
+              <div>
+                <div class="setting-title">Vibration / Haptic</div>
+                <div id="haptic-cap-note" class="setting-desc">Device vibration feedback on workout events.</div>
+              </div>
+            </div>
+            <input id="toggle-haptic" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-countdown">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-timer-flash-line"></i></span>
+              <div>
+                <div class="setting-title">3-Second Countdown</div>
+                <div class="setting-desc">3-2-1 audio countdown before starting GPS recording.</div>
+              </div>
+            </div>
+            <input id="toggle-countdown" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-daylight">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-sun-line"></i></span>
+              <div>
+                <div class="setting-title">Daylight Mode</div>
+                <div class="setting-desc">High-contrast light theme for bright outdoor sunlight.</div>
+              </div>
+            </div>
+            <input id="toggle-daylight" type="checkbox" class="switch-input" />
+          </label>
+
+          <label class="setting-row" for="toggle-focus-metrics">
+            <div class="setting-row-left">
+              <span class="setting-icon" aria-hidden="true"><i class="ri-layout-grid-line"></i></span>
+              <div>
+                <div class="setting-title">Focus Metrics (Hide Map)</div>
+                <div class="setting-desc">Hide live map and enlarge distance, pace, and duration numbers.</div>
+              </div>
+            </div>
+            <input id="toggle-focus-metrics" type="checkbox" class="switch-input" />
+          </label>
+        </div>
+        <button id="btn-test-feedback" type="button" class="btn btn-secondary btn-compact">
+          <i class="ri-volume-up-line" aria-hidden="true"></i>
+          <span>Test Audio &amp; Voice</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 13. Auto Lap & Interval Splits Drawer -->
+    <div id="laps-drawer" class="bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="laps-title" hidden>
+      <div class="bottom-sheet-card">
+        <div class="sheet-header">
+          <h2 id="laps-title" class="sheet-title">Splits &amp; Laps</h2>
+          <button id="btn-close-laps" type="button" class="icon-btn" aria-label="Close laps drawer">
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div id="drawer-splits-tabs" class="segmented-tabs" hidden>
+          <button id="tab-drawer-intervals" type="button" class="tab-chip" aria-pressed="true">Intervals</button>
+          <button id="tab-drawer-laps" type="button" class="tab-chip" aria-pressed="false">1 KM Laps</button>
+        </div>
+        <div id="drawer-splits-header" class="splits-table-header">
+          <span>LAP</span>
+          <span>PACE</span>
+          <span>SPLIT</span>
+          <span>TOTAL</span>
+        </div>
+        <div id="laps-drawer-list" class="splits-list tabular-nums"></div>
+      </div>
+    </div>
+
+    <!-- 14. Run-Walk Custom Configuration Sheet -->
+    <div id="runwalk-sheet" class="bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="runwalk-sheet-title" hidden>
+      <div class="bottom-sheet-card bottom-sheet-tall">
+        <div class="sheet-header">
+          <h2 id="runwalk-sheet-title" class="sheet-title">Run-Walk Guide Setup</h2>
+          <button id="btn-close-runwalk" type="button" class="icon-btn" aria-label="Close Run-Walk settings">
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="settings-list">
+          <div class="rw-field-card">
+            <div class="setting-title">Run Interval</div>
+            <div class="rw-time-inputs">
+              <label class="rw-input-pair">
+                <span>Min</span>
+                <input id="rw-run-min" type="number" min="0" max="60" inputmode="numeric" class="rw-num-input tabular-nums" value="1" />
+              </label>
+              <label class="rw-input-pair">
+                <span>Sec</span>
+                <input id="rw-run-sec" type="number" min="0" max="59" inputmode="numeric" class="rw-num-input tabular-nums" value="0" />
+              </label>
+            </div>
+          </div>
+
+          <div class="rw-field-card">
+            <div class="setting-title">Walk Interval</div>
+            <div class="rw-time-inputs">
+              <label class="rw-input-pair">
+                <span>Min</span>
+                <input id="rw-walk-min" type="number" min="0" max="60" inputmode="numeric" class="rw-num-input tabular-nums" value="1" />
+              </label>
+              <label class="rw-input-pair">
+                <span>Sec</span>
+                <input id="rw-walk-sec" type="number" min="0" max="59" inputmode="numeric" class="rw-num-input tabular-nums" value="0" />
+              </label>
+            </div>
+          </div>
+
+          <div class="rw-field-card">
+            <div>
+              <div class="setting-title">Cool Down</div>
+              <div class="setting-desc">Easy walk at the end so your breathing settles (0 = Off).</div>
+            </div>
+            <div class="rw-time-inputs">
+              <label class="rw-input-pair">
+                <span>Min</span>
+                <input id="rw-cool-min" type="number" min="0" max="30" inputmode="numeric" class="rw-num-input tabular-nums" value="2" />
+              </label>
+              <label class="rw-input-pair">
+                <span>Sec</span>
+                <input id="rw-cool-sec" type="number" min="0" max="59" inputmode="numeric" class="rw-num-input tabular-nums" value="0" />
+              </label>
+            </div>
+          </div>
+
+          <div class="rw-field-card">
+            <label class="setting-title" for="rw-rounds-select">Rounds</label>
+            <select id="rw-rounds-select" class="rw-select-input">
+              <option value="0">Open (Repeat until Cool Down / Finish)</option>
+              <option value="3">3 Rounds</option>
+              <option value="5">5 Rounds</option>
+              <option value="8">8 Rounds</option>
+              <option value="10">10 Rounds</option>
+            </select>
+          </div>
+
+          <div class="rw-field-card">
+            <label class="setting-title" for="rw-start-with">Start With</label>
+            <select id="rw-start-with" class="rw-select-input">
+              <option value="run">Run first</option>
+              <option value="walk">Walk warm-up first</option>
+            </select>
+          </div>
+        </div>
+        <button id="btn-apply-runwalk" type="button" class="btn btn-primary btn-compact">
+          Apply Guide Setup
+        </button>
+      </div>
+    </div>
+
+    <!-- 14. Saved History Sheet -->
+    <div id="history-sheet" class="bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="history-title" hidden>
+      <div class="bottom-sheet-card bottom-sheet-tall">
+        <div class="sheet-header">
+          <h2 id="history-title" class="sheet-title">Saved Activities (Local)</h2>
+          <button id="btn-close-history" type="button" class="icon-btn" aria-label="Close history">
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div id="history-list" class="history-list tabular-nums"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

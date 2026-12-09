@@ -1,0 +1,441 @@
+/* === Metrics Grid === */
+.metrics-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hero-metric-card {
+  padding: 10px 14px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-surface);
+  text-align: center;
+}
+
+.hero-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.hero-card-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-micro-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.hero-micro-btn:active {
+  color: var(--color-text-primary);
+}
+
+.km-progress-wrap {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.km-progress-bar {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.km-progress-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--color-accent-primary);
+  transition: width 200ms ease-out;
+}
+
+.km-progress-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* === Focus Metrics Mode (Hide Map, Enlarge Numbers) === */
+.app-shell.focus-metrics .map-section {
+  display: none;
+}
+
+.app-shell.focus-metrics .metrics-section {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 12px;
+}
+
+.app-shell.focus-metrics .hero-metric-card {
+  padding: 18px 16px;
+}
+
+.app-shell.focus-metrics .metric-hero {
+  font-size: clamp(3.875rem, 19vw, 5.125rem);
+}
+
+.app-shell.focus-metrics .metric-card {
+  padding: 14px 12px;
+}
+
+.app-shell.focus-metrics .metric-primary {
+  font-size: clamp(1.875rem, 7.5vw, 2.25rem);
+}
+
+.app-shell.focus-metrics .metric-secondary {
+  font-size: clamp(1.5rem, 6vw, 1.75rem);
+}
+
+/* === Touch Lock Mode === */
+.app-shell.screen-locked .top-bar-right,
+.app-shell.screen-locked .map-zoom-controls,
+.app-shell.screen-locked .map-controls,
+.app-shell.screen-locked .hero-card-actions {
+  pointer-events: none;
+  opacity: 0.35;
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.metric-label i {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.hero-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.metric-hero {
+  font-size: var(--text-metric-hero);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--color-text-primary);
+}
+
+.metric-unit-hero {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-accent-primary);
+}
+
+.secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-surface);
+  min-width: 0;
+}
+
+.metric-value-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.metric-primary {
+  font-size: var(--text-metric-primary);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+
+.metric-secondary {
+  font-size: var(--text-metric-secondary);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--color-text-primary);
+}
+
+.metric-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.metric-subhint {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-semantic-warning);
+  white-space: nowrap;
+}
+
+.app-shell[data-state="PAUSED"] #metric-distance,
+.app-shell[data-state="PAUSED"] #metric-moving-time {
+  color: var(--color-text-secondary);
+}
+
+/* === Quick Feedback Strip === */
+.quick-feedback-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quick-chip i {
+  font-size: 14px;
+}
+
+.quick-chip[aria-pressed="true"] {
+  border-color: rgba(0, 220, 130, 0.45);
+  color: var(--color-text-primary);
+}
+
+.quick-chip[aria-pressed="true"] i {
+  color: var(--color-accent-primary);
+}
+
+.quick-chip.unsupported {
+  color: var(--color-text-muted);
+  border-color: var(--color-border-subtle);
+}
+
+/* === Action Controls === */
+.action-controls {
+  position: relative;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.hold-hint-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  z-index: 25;
+}
+
+.controls-row {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+
+.controls-split .btn-major {
+  flex: 1.55;
+}
+
+.controls-split .btn-minor {
+  flex: 1;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: var(--touch-primary-btn);
+  width: 100%;
+  padding: 0 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid transparent;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 80ms ease-out, background-color 120ms ease-out;
+  white-space: nowrap;
+}
+
+.btn i {
+  font-size: 18px;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn-compact {
+  min-height: 46px;
+  border-radius: var(--radius-md);
+}
+
+.btn-primary {
+  background-color: var(--color-accent-primary);
+  color: var(--color-text-on-accent);
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: var(--color-accent-pressed);
+}
+
+.btn-primary:disabled {
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+  border-color: var(--color-border-subtle);
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.btn-danger {
+  background-color: var(--color-semantic-danger);
+  color: #ffffff;
+}
+
+.btn-danger-outline {
+  background-color: var(--color-semantic-danger-tint);
+  color: var(--color-semantic-danger);
+  border-color: var(--color-semantic-danger);
+}
+
+.btn-ghost-danger {
+  min-height: 44px;
+  background-color: transparent;
+  color: var(--color-semantic-danger);
+  border-color: transparent;
+}
+
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.hold-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background-color: rgba(239, 68, 68, 0.38);
+  pointer-events: none;
+}
+
+.unlock-progress-fill {
+  background-color: var(--color-accent-tint);
+}
+
+/* === 3-2-1 Countdown Overlay === */
+.countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: var(--color-bg-canvas);
+}
+
+.countdown-card {
+  width: 100%;
+  max-width: 300px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.countdown-digit {
+  font-size: 112px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-accent-primary);
+}
+
+.hold-btn-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+

@@ -1,0 +1,443 @@
+import { ACTIVITY_MODES } from './interval-guide';
+import {
+  DB_NAME,
+  DB_VERSION,
+  STORAGE_STATUS,
+  STORES,
+  createDefaultPreferences,
+  isValidTrackPoint,
+  normalizeStoredPreferences,
+  promisifyRequest,
+  promisifyTransaction,
+  replayDistanceAndSegments,
+  type ActiveSessionRecord,
+  type CompletedActivity,
+  type RecoveredSession,
+  type SaveCompletedResult,
+  type SaveSnapshotResult,
+  type StorageError,
+  type StorageStatus,
+  type StorageStatusValue,
+  type StoredTrackPoint,
+  type UserPreferencesRecord,
+} from './storage-types';
+
+export * from './storage-types';
+export { buildGpxXml } from './gpx-exporter';
+
+export class StorageManager {
+  private db: IDBDatabase | null = null;
+  private available = false;
+  private status: StorageStatusValue = STORAGE_STATUS.IDLE;
+  private lastSavedAtMs: number | null = null;
+  private lastError: StorageError | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private persistenceRequested = false;
+
+  #enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  #classifyError(err: unknown): StorageError {
+    const errorObj = err as { name?: string; message?: string } | null | undefined;
+    const name = errorObj?.name || '';
+    if (name === 'QuotaExceededError') {
+      return {
+        code: 'STORAGE_QUOTA_EXCEEDED',
+        message: 'Browser local storage is full. Delete older runs after finishing.',
+      };
+    }
+    return {
+      code: 'STORAGE_ERROR',
+      message: errorObj?.message || 'Failed to write to local IndexedDB storage.',
+    };
+  }
+
+  getStatus(): StorageStatus {
+    return {
+      available: this.available,
+      status: this.status,
+      lastSavedAtMs: this.lastSavedAtMs,
+      lastError: this.lastError,
+    };
+  }
+
+  async init(): Promise<StorageStatus> {
+    if (typeof indexedDB === 'undefined') {
+      this.available = false;
+      this.status = STORAGE_STATUS.UNAVAILABLE;
+      this.lastError = {
+        code: 'STORAGE_UNSUPPORTED',
+        message: 'IndexedDB is unavailable in this browser. Data is kept in memory only.',
+      };
+      return this.getStatus();
+    }
+
+    try {
+      this.db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+        req.onupgradeneeded = (event: IDBVersionChangeEvent) => {
+          const target = event.target as IDBOpenDBRequest | null;
+          if (!target) return;
+          const db = target.result;
+
+          if (!db.objectStoreNames.contains(STORES.ACTIVE_SESSION)) {
+            db.createObjectStore(STORES.ACTIVE_SESSION, { keyPath: 'id' });
+          }
+
+          if (!db.objectStoreNames.contains(STORES.ACTIVE_TRACK_POINTS)) {
+            const ptsStore = db.createObjectStore(STORES.ACTIVE_TRACK_POINTS, {
+              keyPath: 'id',
+              autoIncrement: true,
+            });
+            ptsStore.createIndex('by_session', 'sessionId', { unique: false });
+            ptsStore.createIndex('by_session_seq', ['sessionId', 'seq'], { unique: true });
+          }
+
+          if (!db.objectStoreNames.contains(STORES.COMPLETED_ACTIVITIES)) {
+            const actStore = db.createObjectStore(STORES.COMPLETED_ACTIVITIES, {
+              keyPath: 'id',
+            });
+            actStore.createIndex('by_startedAt', 'startedAtMs', { unique: false });
+          }
+
+          if (!db.objectStoreNames.contains(STORES.PREFERENCES)) {
+            db.createObjectStore(STORES.PREFERENCES, { keyPath: 'key' });
+          }
+        };
+
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+        req.onblocked = () =>
+          reject(
+            new Error(
+              'Local database is blocked by another open tab. Close duplicate tabs if any.'
+            )
+          );
+      });
+
+      this.db.onversionchange = () => {
+        this.db?.close();
+        this.db = null;
+      };
+
+      this.available = true;
+      this.status = STORAGE_STATUS.IDLE;
+      this.lastError = null;
+    } catch (err: unknown) {
+      const errorObj = err as { message?: string } | null | undefined;
+      this.available = false;
+      this.status = STORAGE_STATUS.UNAVAILABLE;
+      this.lastError = {
+        code: 'STORAGE_UNAVAILABLE',
+        message:
+          errorObj?.message ||
+          'Local storage cannot be accessed (possibly private browsing). Workout is kept in memory only.',
+      };
+    }
+
+    return this.getStatus();
+  }
+
+  async requestPersistentStorage(): Promise<void> {
+    if (this.persistenceRequested) return;
+    this.persistenceRequested = true;
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.storage &&
+        typeof navigator.storage.persist === 'function'
+      ) {
+        await navigator.storage.persist();
+      }
+    } catch {
+      // Best-effort only
+    }
+  }
+
+  /**
+   * Appends newly buffered track points and updates active_session metadata in one transaction.
+   */
+  async saveActiveSnapshot(
+    sessionRecord: ActiveSessionRecord,
+    bufferedPoints: StoredTrackPoint[] = []
+  ): Promise<SaveSnapshotResult> {
+    if (!this.available || !this.db) {
+      return { ok: false, status: this.getStatus() };
+    }
+
+    return this.#enqueue<SaveSnapshotResult>(async () => {
+      if (!this.db) {
+        return { ok: false, status: this.getStatus() };
+      }
+      this.status = STORAGE_STATUS.SAVING;
+      try {
+        const tx = this.db.transaction(
+          [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+          'readwrite'
+        );
+        const sessionStore = tx.objectStore(STORES.ACTIVE_SESSION);
+        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+        sessionStore.put({
+          ...sessionRecord,
+          id: 'current',
+          updatedAtMs: Date.now(),
+        });
+
+        for (const pt of bufferedPoints) {
+          const req = pointsStore.add(pt);
+          req.onerror = (ev: Event) => {
+            // Ignore duplicate (sessionId, seq) keys so retried flushes remain idempotent
+            if (req.error && req.error.name === 'ConstraintError') {
+              ev.preventDefault();
+              ev.stopPropagation();
+            }
+          };
+        }
+
+        await promisifyTransaction(tx);
+        this.status = STORAGE_STATUS.SAVED;
+        this.lastSavedAtMs = Date.now();
+        this.lastError = null;
+        return { ok: true, status: this.getStatus() };
+      } catch (err: unknown) {
+        this.status = STORAGE_STATUS.ERROR;
+        this.lastError = this.#classifyError(err);
+        return { ok: false, status: this.getStatus() };
+      }
+    });
+  }
+
+  /**
+   * Loads unfinished session & validates integrity. Never deletes unfinished session automatically.
+   */
+  async loadPendingSession(): Promise<RecoveredSession | null> {
+    if (!this.available || !this.db) return null;
+
+    return this.#enqueue<RecoveredSession | null>(async () => {
+      if (!this.db) return null;
+      try {
+        const tx = this.db.transaction(
+          [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+          'readonly'
+        );
+        const sessionStore = tx.objectStore(STORES.ACTIVE_SESSION);
+        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+        const session = await promisifyRequest<ActiveSessionRecord | undefined>(
+          sessionStore.get('current')
+        );
+        if (!session || typeof session.sessionId !== 'string') {
+          return null;
+        }
+
+        const index = pointsStore.index('by_session');
+        const rawPoints = await promisifyRequest<unknown[]>(index.getAll(session.sessionId));
+        const validPoints = Array.isArray(rawPoints)
+          ? rawPoints.filter(isValidTrackPoint)
+          : [];
+
+        const { sortedPoints, replayedDistanceMeters, maxSegmentIndex } =
+          replayDistanceAndSegments(validPoints);
+
+        const safeMovingDistance =
+          sortedPoints.length > 0 &&
+          Math.abs((session.movingDistanceMeters || 0) - replayedDistanceMeters) > 1
+            ? replayedDistanceMeters
+            : Number.isFinite(session.movingDistanceMeters)
+              ? session.movingDistanceMeters
+              : 0;
+
+        return {
+          session: {
+            ...session,
+            movingDistanceMeters: safeMovingDistance,
+            segmentIndex: Math.max(session.segmentIndex || 0, maxSegmentIndex),
+            pointCount: sortedPoints.length,
+            laps: Array.isArray(session.laps) ? session.laps : [],
+          },
+          points: sortedPoints,
+          integrityRepaired: sortedPoints.length !== (session.pointCount || 0),
+        };
+      } catch (err: unknown) {
+        this.lastError = this.#classifyError(err);
+        return { corrupted: true, error: this.lastError };
+      }
+    });
+  }
+
+  /**
+   * Atomically saves finished activity to completed_activities and removes active session data.
+   */
+  async saveCompletedActivity(
+    activityRecord: CompletedActivity
+  ): Promise<SaveCompletedResult> {
+    if (!this.available || !this.db) {
+      return { ok: false, status: this.getStatus() };
+    }
+
+    return this.#enqueue<SaveCompletedResult>(async () => {
+      if (!this.db) {
+        return { ok: false, status: this.getStatus() };
+      }
+      this.status = STORAGE_STATUS.SAVING;
+      try {
+        const tx = this.db.transaction(
+          [STORES.COMPLETED_ACTIVITIES, STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+          'readwrite'
+        );
+        const completedStore = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+        const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
+        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+        completedStore.put(activityRecord);
+        activeStore.delete('current');
+
+        const index = pointsStore.index('by_session');
+        const keys = await promisifyRequest<IDBValidKey[]>(index.getAllKeys(activityRecord.id));
+        for (const key of keys) {
+          pointsStore.delete(key);
+        }
+
+        await promisifyTransaction(tx);
+        this.status = STORAGE_STATUS.SAVED;
+        this.lastSavedAtMs = Date.now();
+        this.lastError = null;
+        this.requestPersistentStorage();
+        return { ok: true, status: this.getStatus() };
+      } catch (err: unknown) {
+        this.status = STORAGE_STATUS.ERROR;
+        this.lastError = this.#classifyError(err);
+        return { ok: false, status: this.getStatus() };
+      }
+    });
+  }
+
+  async discardActiveSession(sessionId: string | null = null): Promise<boolean> {
+    if (!this.available || !this.db) return false;
+
+    return this.#enqueue<boolean>(async () => {
+      if (!this.db) return false;
+      try {
+        const tx = this.db.transaction(
+          [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+          'readwrite'
+        );
+        const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
+        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+        let targetSessionId = sessionId;
+        if (!targetSessionId) {
+          const existing = await promisifyRequest<ActiveSessionRecord | undefined>(
+            activeStore.get('current')
+          );
+          targetSessionId = existing?.sessionId || null;
+        }
+
+        activeStore.delete('current');
+
+        if (targetSessionId) {
+          const index = pointsStore.index('by_session');
+          const keys = await promisifyRequest<IDBValidKey[]>(index.getAllKeys(targetSessionId));
+          for (const key of keys) {
+            pointsStore.delete(key);
+          }
+        } else {
+          pointsStore.clear();
+        }
+
+        await promisifyTransaction(tx);
+        this.status = STORAGE_STATUS.IDLE;
+        this.lastError = null;
+        return true;
+      } catch (err: unknown) {
+        this.lastError = this.#classifyError(err);
+        return false;
+      }
+    });
+  }
+
+  async listCompletedActivities(): Promise<CompletedActivity[]> {
+    if (!this.available || !this.db) return [];
+
+    return this.#enqueue<CompletedActivity[]>(async () => {
+      if (!this.db) return [];
+      try {
+        const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readonly');
+        const store = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+        const list = await promisifyRequest<CompletedActivity[]>(store.getAll());
+        if (!Array.isArray(list)) return [];
+        const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
+        return list
+          .map((act) => ({
+            ...act,
+            activityMode:
+              act?.activityMode && validModes.has(act.activityMode)
+                ? act.activityMode
+                : ACTIVITY_MODES.RUN,
+          }))
+          .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  async deleteCompletedActivity(activityId: string): Promise<boolean> {
+    if (!this.available || !this.db) return false;
+
+    return this.#enqueue<boolean>(async () => {
+      if (!this.db) return false;
+      try {
+        const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readwrite');
+        tx.objectStore(STORES.COMPLETED_ACTIVITIES).delete(activityId);
+        await promisifyTransaction(tx);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  async loadPreferences(): Promise<UserPreferencesRecord> {
+    const defaults = createDefaultPreferences();
+    if (!this.available || !this.db) return defaults;
+
+    return this.#enqueue<UserPreferencesRecord>(async () => {
+      if (!this.db) return defaults;
+      try {
+        const tx = this.db.transaction(STORES.PREFERENCES, 'readonly');
+        const saved = await promisifyRequest<Partial<UserPreferencesRecord> | undefined>(
+          tx.objectStore(STORES.PREFERENCES).get('feedback_prefs')
+        );
+        return normalizeStoredPreferences(saved);
+      } catch {
+        return defaults;
+      }
+    });
+  }
+
+  async savePreferences(prefs: Partial<UserPreferencesRecord>): Promise<boolean> {
+    if (!this.available || !this.db) return false;
+
+    return this.#enqueue<boolean>(async () => {
+      if (!this.db) return false;
+      try {
+        const tx = this.db.transaction(STORES.PREFERENCES, 'readwrite');
+        tx.objectStore(STORES.PREFERENCES).put({
+          ...normalizeStoredPreferences(prefs),
+          updatedAtMs: Date.now(),
+        });
+        await promisifyTransaction(tx);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+}
+

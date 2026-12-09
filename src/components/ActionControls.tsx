@@ -1,0 +1,366 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ACTIVITY_MODES } from '@/engines/interval-guide';
+import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
+import {
+  WORKOUT_STATES,
+  type WorkoutManager,
+  type WorkoutSnapshot,
+} from '@/engines/workout-manager';
+
+const HOLD_FINISH_MS = 1500;
+const HOLD_UNLOCK_MS = 1000;
+
+interface HoldButtonProps {
+  durationMs: number;
+  className: string;
+  fillClassName?: string;
+  onComplete: () => void;
+  onShortTap?: () => void;
+  children: React.ReactNode;
+}
+
+function HoldButton({
+  durationMs,
+  className,
+  fillClassName = 'hold-progress-fill',
+  onComplete,
+  onShortTap,
+  children,
+}: HoldButtonProps) {
+  const fillRef = useRef<HTMLSpanElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const startRef = useRef<number>(0);
+  const activePointerRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
+
+  const setFillWidth = useCallback((pct: number) => {
+    if (fillRef.current) {
+      fillRef.current.style.width = `${pct.toFixed(1)}%`;
+    }
+  }, []);
+
+  const stopHold = useCallback(
+    (pointerId: number, triggerShortTap: boolean) => {
+      if (activePointerRef.current === null || pointerId !== activePointerRef.current) {
+        return;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      activePointerRef.current = null;
+      setFillWidth(0);
+      if (triggerShortTap && !completedRef.current) {
+        onShortTap?.();
+      }
+      completedRef.current = false;
+    },
+    [onShortTap, setFillWidth]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (activePointerRef.current !== null) return;
+    e.preventDefault();
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    activePointerRef.current = e.pointerId;
+    completedRef.current = false;
+    startRef.current = performance.now();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    const tick = (now: number) => {
+      if (activePointerRef.current === null) return;
+      const elapsed = now - startRef.current;
+      const pct = Math.min(100, (elapsed / durationMs) * 100);
+      setFillWidth(pct);
+      if (elapsed >= durationMs) {
+        completedRef.current = true;
+        activePointerRef.current = null;
+        rafRef.current = null;
+        setFillWidth(0);
+        onComplete();
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  return (
+    <button
+      type="button"
+      className={className}
+      onPointerDown={handlePointerDown}
+      onPointerUp={(e) => stopHold(e.pointerId, true)}
+      onPointerCancel={(e) => stopHold(e.pointerId, false)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span ref={fillRef} className={fillClassName} style={{ width: '0%' }} aria-hidden="true" />
+      <span className="hold-btn-label">{children}</span>
+    </button>
+  );
+}
+
+interface ActionControlsProps {
+  snap: WorkoutSnapshot;
+  manager: WorkoutManager;
+  isScreenLocked: boolean;
+  onUnlockScreen: () => void;
+  onRequestPausedFinish: () => void;
+}
+
+export function ActionControls({
+  snap,
+  manager,
+  isScreenLocked,
+  onUnlockScreen,
+  onRequestPausedFinish,
+}: ActionControlsProps) {
+  const [holdHintVisible, setHoldHintVisible] = useState(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [countdownVal, setCountdownVal] = useState<number | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const cancelCountdown = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdownVal(null);
+  }, []);
+
+  useEffect(() => {
+    if (countdownVal !== null && snap.state !== WORKOUT_STATES.READY) {
+      cancelCountdown();
+    }
+  }, [snap.state, countdownVal, cancelCountdown]);
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
+      if (countdownTimerRef.current !== null) clearInterval(countdownTimerRef.current);
+    };
+  }, []);
+
+  const showHoldHint = useCallback(() => {
+    setHoldHintVisible(true);
+    if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => {
+      setHoldHintVisible(false);
+    }, 2400);
+  }, []);
+
+  const handleStartClick = () => {
+    if (
+      snap.activityMode === ACTIVITY_MODES.WALK &&
+      snap.stepSensor?.status === STEP_SENSOR_STATUS.PROMPT
+    ) {
+      void manager.requestMotionPermission();
+    }
+    if (!snap.uiPreferences?.countdownEnabled) {
+      manager.startWorkout();
+      return;
+    }
+
+    cancelCountdown();
+    let remaining = 3;
+    setCountdownVal(remaining);
+    manager.playCountdownTick(remaining);
+
+    countdownTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setCountdownVal(remaining);
+        manager.playCountdownTick(remaining);
+      } else {
+        cancelCountdown();
+        manager.startWorkout();
+      }
+    }, 1000);
+  };
+
+  const showQuickStrip =
+    snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
+  const { audioEnabled, voiceEnabled, hapticEnabled } = snap.feedbackPreferences;
+  const caps = snap.feedbackCapabilities;
+
+  const isPreRun = showQuickStrip;
+  const isRecording = snap.state === WORKOUT_STATES.RECORDING;
+  const isPaused = snap.state === WORKOUT_STATES.PAUSED;
+  const canStart = snap.state === WORKOUT_STATES.READY && countdownVal === null;
+  const startLabel =
+    snap.state === WORKOUT_STATES.IDLE
+      ? snap.gpsPermissionStatus === 'acquiring'
+        ? 'ACQUIRING GPS...'
+        : 'WAITING FOR GPS'
+      : 'START';
+
+  return (
+    <>
+      <section
+        className="quick-feedback-strip"
+        aria-label="Quick Notification Settings"
+        hidden={!showQuickStrip}
+      >
+        <button
+          type="button"
+          className={`quick-chip${!caps.audioSupported ? ' unsupported' : ''}`}
+          aria-pressed={audioEnabled && caps.audioSupported}
+          onClick={() =>
+            void manager.updateFeedbackPreferences({ audioEnabled: !audioEnabled })
+          }
+        >
+          <i
+            className={
+              audioEnabled && caps.audioSupported ? 'ri-volume-up-line' : 'ri-volume-mute-line'
+            }
+            aria-hidden="true"
+          />
+          <span>
+            Audio: <strong>{!caps.audioSupported ? 'N/A' : audioEnabled ? 'ON' : 'OFF'}</strong>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`quick-chip${!caps.speechSupported ? ' unsupported' : ''}`}
+          aria-pressed={voiceEnabled && caps.speechSupported}
+          onClick={() =>
+            void manager.updateFeedbackPreferences({ voiceEnabled: !voiceEnabled })
+          }
+        >
+          <i
+            className={voiceEnabled && caps.speechSupported ? 'ri-mic-line' : 'ri-mic-off-line'}
+            aria-hidden="true"
+          />
+          <span>
+            Voice: <strong>{!caps.speechSupported ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}</strong>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`quick-chip${!caps.vibrationSupported ? ' unsupported' : ''}`}
+          aria-pressed={hapticEnabled && caps.vibrationSupported}
+          onClick={() =>
+            void manager.updateFeedbackPreferences({ hapticEnabled: !hapticEnabled })
+          }
+        >
+          <i className="ri-smartphone-line" aria-hidden="true" />
+          <span>
+            Haptic:{' '}
+            <strong>{!caps.vibrationSupported ? 'N/A' : hapticEnabled ? 'ON' : 'OFF'}</strong>
+          </span>
+        </button>
+      </section>
+
+      <footer className="action-controls">
+        <div className="hold-hint-toast" hidden={!holdHintVisible}>
+          Hold finish button for 1.5 seconds to end workout.
+        </div>
+
+        <div className="controls-row" hidden={!isPreRun}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canStart}
+            onClick={handleStartClick}
+          >
+            <i className="ri-play-fill" aria-hidden="true" />
+            <span>{startLabel}</span>
+          </button>
+        </div>
+
+        <div
+          className="controls-row controls-split"
+          hidden={!(isRecording && !isScreenLocked)}
+        >
+          <button
+            type="button"
+            className="btn btn-secondary btn-major"
+            onClick={() => manager.pauseWorkout()}
+          >
+            <i className="ri-pause-fill" aria-hidden="true" />
+            <span>PAUSE</span>
+          </button>
+          <HoldButton
+            durationMs={HOLD_FINISH_MS}
+            className="btn btn-danger-outline btn-minor hold-btn"
+            onComplete={() => manager.finishWorkout()}
+            onShortTap={showHoldHint}
+          >
+            <i className="ri-stop-circle-line" aria-hidden="true" />
+            <span>HOLD</span>
+          </HoldButton>
+        </div>
+
+        <div className="controls-row controls-split" hidden={!isPaused}>
+          <button
+            type="button"
+            className="btn btn-primary btn-major"
+            onClick={() => manager.resumeWorkout()}
+          >
+            <i className="ri-play-fill" aria-hidden="true" />
+            <span>RESUME</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger-outline btn-minor"
+            onClick={onRequestPausedFinish}
+          >
+            <i className="ri-stop-circle-line" aria-hidden="true" />
+            <span>FINISH</span>
+          </button>
+        </div>
+
+        <div className="controls-row" hidden={!(isRecording && isScreenLocked)}>
+          <HoldButton
+            durationMs={HOLD_UNLOCK_MS}
+            className="btn btn-secondary hold-btn"
+            fillClassName="hold-progress-fill unlock-progress-fill"
+            onComplete={onUnlockScreen}
+          >
+            <i className="ri-lock-unlock-line" aria-hidden="true" />
+            <span>HOLD TO UNLOCK (1s)</span>
+          </HoldButton>
+        </div>
+      </footer>
+
+      <div
+        className="countdown-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Start Countdown"
+        hidden={countdownVal === null}
+      >
+        <div className="countdown-card">
+          <span className="metric-label">GET READY</span>
+          <div className="countdown-digit tabular-nums">{countdownVal ?? 3}</div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            onClick={cancelCountdown}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}

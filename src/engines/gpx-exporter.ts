@@ -1,0 +1,61 @@
+import { ACTIVITY_MODES } from './interval-presets';
+import type { CompletedActivity } from './storage-types';
+
+function escapeXml(str: unknown): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Generates standard GPX 1.1 XML for client-side export with pause-separated track segments.
+ */
+export function buildGpxXml(activity?: Partial<CompletedActivity> | null): string {
+  const startedIso =
+    typeof activity?.startedAtMs === 'number' && Number.isFinite(activity.startedAtMs)
+      ? new Date(activity.startedAtMs).toISOString()
+      : new Date().toISOString();
+  const distKm = ((activity?.distanceMeters || 0) / 1000).toFixed(2);
+  const modeLabel =
+    activity?.activityMode === ACTIVITY_MODES.WALK
+      ? 'Walk'
+      : activity?.activityMode === ACTIVITY_MODES.RUN_WALK
+        ? 'Run-Walk'
+        : 'Run';
+  const trackName = escapeXml(
+    `RunTracker ${modeLabel} ${distKm} km (${startedIso.slice(0, 10)})`
+  );
+
+  const segmentsXml = (Array.isArray(activity?.segments) ? activity.segments : [])
+    .filter((seg) => Array.isArray(seg?.points) && seg.points.length > 0)
+    .map((seg) => {
+      const ptsXml = seg.points
+        .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng))
+        .map((pt) => {
+          const timeIso =
+            typeof pt.timestampMs === 'number' && Number.isFinite(pt.timestampMs)
+              ? new Date(pt.timestampMs).toISOString()
+              : startedIso;
+          return `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}">\n        <time>${timeIso}</time>\n      </trkpt>`;
+        })
+        .join('\n');
+      return `    <trkseg>\n${ptsXml}\n    </trkseg>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="RunTracker MVP" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${trackName}</name>
+    <time>${startedIso}</time>
+  </metadata>
+  <trk>
+    <name>${trackName}</name>
+${segmentsXml}
+  </trk>
+</gpx>
+`;
+}

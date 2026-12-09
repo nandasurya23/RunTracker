@@ -1,0 +1,466 @@
+import {
+  GPS_ERROR_CODES,
+  calculateAveragePaceSecPerKm,
+  getGpsConfigForMode,
+  type GpsTrackProcessor,
+} from './gps-engine';
+import {
+  ACTIVITY_MODES,
+  DEFAULT_RUN_WALK_CONFIG,
+  computePhaseSummaryFromSplits,
+  normalizeRunWalkConfig,
+  type IntervalGuideEngine,
+} from './interval-guide';
+import { STEP_SENSOR_STATUS } from './step-counter';
+import type { WakeLockController } from './wake-lock';
+import {
+  createActiveSessionRecord,
+  createCompletedActivityRecord,
+  hydrateRecoveryData,
+} from './workout-persistence';
+import {
+  bindWorkoutPlatformListeners,
+  type GpsSessionHost,
+} from './workout-gps-handler';
+import {
+  WORKOUT_STATES,
+  type AccuracyLevel,
+  type ActivityMode,
+  type AudioManagerLike,
+  type BannerNotice,
+  type EffortRating,
+  type GpsConfig,
+  type GpsErrorInfo,
+  type GpsPermissionStatus,
+  type GpsWatcherLike,
+  type IntervalSplit,
+  type LapRecord,
+  type PendingRecovery,
+  type PhaseSummary,
+  type PreferencesPatch,
+  type RecoveryAction,
+  type RouteSegment,
+  type RunWalkConfig,
+  type SaveActivityResult,
+  type SavedActivityRecord,
+  type StepCounterLike,
+  type StorageManagerLike,
+  type TrackPoint,
+  type UiPreferences,
+  type UserPosition,
+  type WorkoutSnapshot,
+  type WorkoutState,
+} from './workout-types';
+
+export interface SessionOpsHost {
+  state: WorkoutState;
+  config: GpsConfig;
+  activityMode: ActivityMode;
+  runWalkConfig: RunWalkConfig;
+  gpsSupported: boolean;
+  gpsPermissionStatus: GpsPermissionStatus;
+  gpsError: GpsErrorInfo | null;
+  accuracyMeters: number | null;
+  accuracyLevel: AccuracyLevel;
+  lastGpsUpdateMs: number | null;
+  userPosition: UserPosition | null;
+  isOnline: boolean;
+  wakeLock: WakeLockController;
+  bannerNotice: BannerNotice | null;
+  pendingRecovery: PendingRecovery | null;
+  savedActivities: SavedActivityRecord[];
+  historyVersion: number;
+  isSaving: boolean;
+  isDiscarding: boolean;
+  isRecovering: boolean;
+  platformListenersBound: boolean;
+  userMutatedBeforeInit: boolean;
+  uiPreferences: UiPreferences;
+  sessionId: string | null;
+  startedAtMs: number | null;
+  finishedAtMs: number | null;
+  lastActiveSegmentStartMs: number | null;
+  lastPausedAtMs: number | null;
+  accumulatedMovingTimeMs: number;
+  accumulatedPausedTimeMs: number;
+  movingDistanceMeters: number;
+  segmentIndex: number;
+  pointSeq: number;
+  revision: number;
+  laps: LapRecord[];
+  intervalSplits: IntervalSplit[];
+  phaseSummary: PhaseSummary | null;
+  lastLapBoundaryMovingMs: number;
+  lastBreathCheckIndex: number;
+  effortRating: EffortRating;
+  dirtySnapshot: boolean;
+  trackPoints: TrackPoint[];
+  bufferedPoints: TrackPoint[];
+  cachedSegments: RouteSegment[];
+  routeVersion: number;
+  positionVersion: number;
+  gpsWatcher: GpsWatcherLike;
+  trackProcessor: GpsTrackProcessor;
+  audioManager: AudioManagerLike;
+  storageManager: StorageManagerLike;
+  stepCounter: StepCounterLike;
+  intervalGuide: IntervalGuideEngine;
+  computeMovingTimeMs(nowMs?: number): number;
+  computeElapsedTimeMs(nowMs?: number): number;
+  resetSessionFields(): void;
+  stopTimers(): void;
+  startTimers(): void;
+  startGpsWatcher(): void;
+  showBanner(notice: BannerNotice | null | undefined, durationMs?: number): void;
+  emit(): void;
+}
+
+export async function runInitSession(host: SessionOpsHost): Promise<void> {
+  await host.storageManager.init();
+  const prefs = await host.storageManager.loadPreferences();
+  if (!host.userMutatedBeforeInit) {
+    host.audioManager.setPreferences(prefs as Partial<PreferencesPatch>);
+    host.uiPreferences = {
+      countdownEnabled: Boolean(prefs.countdownEnabled),
+      daylightMode: Boolean(prefs.daylightMode),
+      focusMetricsMode: Boolean(prefs.focusMetricsMode),
+      talkTestEnabled: typeof prefs.talkTestEnabled === 'boolean' ? prefs.talkTestEnabled : true,
+      autoLockEnabled: typeof prefs.autoLockEnabled === 'boolean' ? prefs.autoLockEnabled : true,
+    };
+    const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
+    host.activityMode =
+      typeof prefs.activityMode === 'string' && validModes.has(prefs.activityMode)
+        ? (prefs.activityMode as ActivityMode)
+        : ACTIVITY_MODES.RUN;
+    host.runWalkConfig = normalizeRunWalkConfig(
+      prefs.runWalkConfig as Partial<RunWalkConfig> | undefined,
+      DEFAULT_RUN_WALK_CONFIG
+    );
+    host.intervalGuide.configure(host.runWalkConfig);
+    host.config = getGpsConfigForMode(host.activityMode);
+    host.trackProcessor.setConfig(host.config);
+    if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.initPassiveProbe();
+  }
+
+  host.savedActivities = await host.storageManager.listCompletedActivities();
+  host.historyVersion += 1;
+  if (host.state === WORKOUT_STATES.IDLE || host.state === WORKOUT_STATES.READY) {
+    host.pendingRecovery = await host.storageManager.loadPendingSession();
+  }
+
+  if (host.gpsSupported) {
+    const perm = await host.gpsWatcher.checkPermissionState();
+    if (host.gpsPermissionStatus === 'prompt' || host.gpsPermissionStatus === 'checking') {
+      if (perm === 'granted') {
+        host.gpsPermissionStatus = 'granted';
+        host.startGpsWatcher();
+      } else if (perm === 'denied') {
+        host.gpsPermissionStatus = 'denied';
+      }
+    }
+  } else {
+    host.gpsPermissionStatus = 'unsupported';
+    host.gpsError = {
+      code: GPS_ERROR_CODES.UNSUPPORTED,
+      message: 'This browser does not support GPS recording.',
+    };
+  }
+
+  if (!host.platformListenersBound) {
+    host.platformListenersBound = true;
+    bindWorkoutPlatformListeners(host as unknown as GpsSessionHost);
+  }
+  host.emit();
+}
+
+export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {
+  if (
+    !host.sessionId ||
+    (host.state !== WORKOUT_STATES.RECORDING &&
+      host.state !== WORKOUT_STATES.PAUSED &&
+      host.state !== WORKOUT_STATES.FINISHED)
+  ) {
+    return;
+  }
+  const batch = host.bufferedPoints.splice(0, host.bufferedPoints.length);
+  host.dirtySnapshot = false;
+  host.revision += 1;
+  const record = createActiveSessionRecord({
+    activityMode: host.activityMode,
+    sessionId: host.sessionId,
+    state: host.state,
+    startedAtMs: host.startedAtMs,
+    finishedAtMs: host.finishedAtMs,
+    lastActiveSegmentStartMs: host.lastActiveSegmentStartMs,
+    lastPausedAtMs: host.lastPausedAtMs,
+    accumulatedMovingTimeMs: host.accumulatedMovingTimeMs,
+    accumulatedPausedTimeMs: host.accumulatedPausedTimeMs,
+    movingDistanceMeters: host.movingDistanceMeters,
+    stepCounter: host.stepCounter,
+    segmentIndex: host.segmentIndex,
+    pointCount: host.trackPoints.length,
+    laps: host.laps,
+    lastLapBoundaryMovingMs: host.lastLapBoundaryMovingMs,
+    lastBreathCheckIndex: host.lastBreathCheckIndex,
+    effortRating: host.effortRating,
+    runWalkConfig: host.runWalkConfig,
+    intervalState: host.intervalGuide.serialize() as unknown as Record<string, unknown>,
+    revision: host.revision,
+  });
+  const res = await host.storageManager.saveActiveSnapshot(record, batch);
+  if (!res.ok && batch.length > 0) {
+    host.bufferedPoints.unshift(...batch);
+    host.dirtySnapshot = true;
+  }
+  host.emit();
+}
+
+export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivityResult> {
+  if (
+    host.isSaving ||
+    host.isDiscarding ||
+    host.state !== WORKOUT_STATES.FINISHED ||
+    !host.sessionId
+  ) {
+    return { ok: false };
+  }
+  host.isSaving = true;
+  try {
+    const endTs = host.finishedAtMs || Date.now();
+    const record = createCompletedActivityRecord({
+      sessionId: host.sessionId,
+      activityMode: host.activityMode,
+      startedAtMs: host.startedAtMs,
+      finishedAtMs: host.finishedAtMs,
+      movingTimeMs: host.computeMovingTimeMs(endTs),
+      elapsedTimeMs: host.computeElapsedTimeMs(endTs),
+      movingDistanceMeters: host.movingDistanceMeters,
+      config: host.config,
+      stepCounter: host.stepCounter,
+      laps: host.laps,
+      effortRating: host.effortRating,
+      runWalkConfig: host.runWalkConfig,
+      intervalSplits: host.intervalSplits,
+      phaseSummary: host.phaseSummary,
+      trackPoints: host.trackPoints,
+    });
+    const res = await host.storageManager.saveCompletedActivity(record);
+    if (res.ok) {
+      host.savedActivities = await host.storageManager.listCompletedActivities();
+      host.historyVersion += 1;
+      host.resetSessionFields();
+      host.state =
+        host.gpsPermissionStatus === 'granted' && host.gpsSupported
+          ? WORKOUT_STATES.READY
+          : WORKOUT_STATES.IDLE;
+      host.showBanner(
+        {
+          eventType: 'SAVED',
+          tone: 'good',
+          title: 'Activity Saved',
+          detail: 'Workout saved to local storage.',
+        },
+        3500
+      );
+      host.emit();
+      return { ok: true, activity: record };
+    }
+    host.emit();
+    return { ok: false, error: res.status?.lastError };
+  } finally {
+    host.isSaving = false;
+  }
+}
+
+export async function runDiscardActivity(host: SessionOpsHost): Promise<void> {
+  if (host.isDiscarding || host.isSaving) return;
+  host.isDiscarding = true;
+  try {
+    const targetId = host.sessionId;
+    host.stopTimers();
+    await host.wakeLock.release();
+    await host.storageManager.discardActiveSession(targetId);
+    host.resetSessionFields();
+    host.state =
+      host.gpsPermissionStatus === 'granted' && host.gpsSupported
+        ? WORKOUT_STATES.READY
+        : WORKOUT_STATES.IDLE;
+    host.emit();
+  } finally {
+    host.isDiscarding = false;
+  }
+}
+
+export async function runRecoverSession(
+  host: SessionOpsHost,
+  action: RecoveryAction
+): Promise<void> {
+  if (host.isRecovering) return;
+  const recovery = host.pendingRecovery;
+  if (!recovery) return;
+  host.isRecovering = true;
+  host.pendingRecovery = null;
+  try {
+    if (recovery.corrupted || action === 'discard' || !recovery.session) {
+      await host.storageManager.discardActiveSession(recovery.session?.sessionId || null);
+      host.resetSessionFields();
+      host.state =
+        host.gpsPermissionStatus === 'granted' && host.gpsSupported
+          ? WORKOUT_STATES.READY
+          : WORKOUT_STATES.IDLE;
+      host.emit();
+      return;
+    }
+
+    const nowMs = Date.now();
+    host.resetSessionFields();
+    const h = hydrateRecoveryData(recovery, nowMs);
+    if (h.activityMode && h.modeGpsConfig) {
+      host.activityMode = h.activityMode;
+      host.config = h.modeGpsConfig;
+      host.trackProcessor.setConfig(h.modeGpsConfig);
+    }
+    if (h.runWalkConfig) {
+      host.runWalkConfig = h.runWalkConfig;
+      host.intervalGuide.configure(h.runWalkConfig);
+    }
+    if (host.activityMode === ACTIVITY_MODES.WALK) {
+      host.stepCounter.initPassiveProbe();
+      host.stepCounter.steps = h.recoveredSteps;
+      if (h.stepSensorConfirmed) {
+        host.stepCounter.sensorConfirmed = true;
+        host.stepCounter.status = STEP_SENSOR_STATUS.ACTIVE;
+      }
+    }
+    if (host.activityMode === ACTIVITY_MODES.RUN_WALK && h.intervalState) {
+      host.intervalGuide.restore(h.intervalState);
+      host.intervalSplits = [...host.intervalGuide.intervalSplits];
+      host.phaseSummary = computePhaseSummaryFromSplits(host.intervalGuide.intervalSplits);
+    }
+
+    host.sessionId = h.sessionId;
+    host.startedAtMs = h.startedAtMs;
+    host.accumulatedMovingTimeMs = h.accumulatedMovingTimeMs;
+    host.accumulatedPausedTimeMs = h.accumulatedPausedTimeMs;
+    host.lastActiveSegmentStartMs = null;
+    host.lastPausedAtMs = nowMs;
+    host.movingDistanceMeters = h.movingDistanceMeters;
+    host.segmentIndex = h.segmentIndex;
+    host.laps = h.laps;
+    host.lastLapBoundaryMovingMs = h.lastLapBoundaryMovingMs;
+    host.lastBreathCheckIndex = h.lastBreathCheckIndex;
+    host.effortRating = h.effortRating;
+    host.revision = h.revision;
+    host.trackPoints = h.trackPoints;
+    host.cachedSegments = h.cachedSegments;
+    host.routeVersion += 1;
+    host.positionVersion += 1;
+    host.pointSeq = h.pointSeq;
+    host.trackProcessor.restoreFromPoints(h.trackPoints);
+
+    if (action === 'save_last' || recovery.session.status === WORKOUT_STATES.FINISHED) {
+      host.finishedAtMs = h.finishedAtMs;
+      host.state = WORKOUT_STATES.FINISHED;
+      host.emit();
+      return;
+    }
+
+    host.state = WORKOUT_STATES.PAUSED;
+    if (host.gpsSupported) host.startGpsWatcher();
+    host.startTimers();
+    host.showBanner(
+      {
+        eventType: 'RECOVERED',
+        tone: 'warning',
+        title: 'Session Recovered (Paused)',
+        detail: 'Tap RESUME to continue running on a new segment.',
+      },
+      5000
+    );
+    host.emit();
+  } finally {
+    host.isRecovering = false;
+  }
+}
+
+export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
+  const nowMs = Date.now();
+  const movingTimeMs = host.computeMovingTimeMs(nowMs);
+  const elapsedTimeMs = host.computeElapsedTimeMs(nowMs);
+  const isRecording = host.state === WORKOUT_STATES.RECORDING;
+  const processorDebug = host.trackProcessor.getDebugStats();
+  const storageStatus = host.storageManager.getStatus();
+  const stepSnap = host.stepCounter.getSnapshot();
+  const intervalSnap =
+    host.activityMode === ACTIVITY_MODES.RUN_WALK
+      ? host.intervalGuide.getSnapshot(movingTimeMs, host.movingDistanceMeters)
+      : null;
+
+  return {
+    state: host.state,
+    activityMode: host.activityMode,
+    runWalkConfig: host.runWalkConfig,
+    gpsSupported: host.gpsSupported,
+    gpsPermissionStatus: host.gpsPermissionStatus,
+    gpsError: host.gpsError,
+    gpsStale:
+      host.gpsSupported &&
+      host.gpsPermissionStatus !== 'denied' &&
+      host.lastGpsUpdateMs !== null &&
+      nowMs - host.lastGpsUpdateMs > 15000,
+    accuracyMeters: host.accuracyMeters,
+    accuracyLevel: host.accuracyLevel,
+    lastGpsUpdateMs: host.lastGpsUpdateMs,
+    userPosition: host.userPosition,
+    isOnline: host.isOnline,
+    wakeLockSupported: host.wakeLock.supported,
+    wakeLockActive: host.wakeLock.active,
+    wakeLockNotice: host.wakeLock.notice,
+    bannerNotice: host.bannerNotice,
+    pendingRecovery: host.pendingRecovery,
+    sessionId: host.sessionId,
+    startedAtMs: host.startedAtMs,
+    finishedAtMs: host.finishedAtMs,
+    movingDistanceMeters: host.movingDistanceMeters,
+    movingTimeMs,
+    elapsedTimeMs,
+    currentPaceSecPerKm: host.trackProcessor.getCurrentPaceSecPerKm(nowMs, isRecording),
+    averagePaceSecPerKm: calculateAveragePaceSecPerKm(
+      movingTimeMs,
+      host.movingDistanceMeters,
+      host.config
+    ),
+    laps: host.laps,
+    intervalGuide: intervalSnap,
+    intervalSplits:
+      host.state === WORKOUT_STATES.FINISHED
+        ? host.intervalSplits
+        : intervalSnap?.intervalSplits || [],
+    phaseSummary:
+      host.state === WORKOUT_STATES.FINISHED
+        ? host.phaseSummary
+        : intervalSnap?.phaseSummary || null,
+    effortRating: host.effortRating,
+    steps: stepSnap.steps,
+    stepSensor: stepSnap,
+    segments: host.cachedSegments,
+    routeVersion: host.routeVersion,
+    positionVersion: host.positionVersion,
+    historyVersion: host.historyVersion,
+    pointCount: host.trackPoints.length,
+    feedbackPreferences: host.audioManager.getPreferences(),
+    uiPreferences: host.uiPreferences,
+    feedbackCapabilities: host.audioManager.getCapabilities(),
+    storageStatus,
+    savedActivities: host.savedActivities,
+    debugStats: {
+      ...processorDebug,
+      gpsAccuracyMeters: host.accuracyMeters,
+      lastGpsUpdateMs: host.lastGpsUpdateMs,
+      recordingState: host.state,
+      totalDistanceMeters: host.movingDistanceMeters,
+      storageStatus: storageStatus.status,
+      lastSavedAtMs: storageStatus.lastSavedAtMs,
+    },
+  };
+}
