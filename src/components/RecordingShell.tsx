@@ -12,6 +12,7 @@ import {
 import { useWorkout } from '@/hooks/useWorkout';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
+import { GoalControlStrip } from '@/components/GoalControlStrip';
 import { RouteMapView } from '@/components/RouteMapView';
 import { MetricsGrid } from '@/components/MetricsGrid';
 import { ActionControls } from '@/components/ActionControls';
@@ -264,7 +265,11 @@ export function RecordingShell() {
 
       <div className="paused-banner" hidden={snap.state !== WORKOUT_STATES.PAUSED}>
         <i className="ri-pause-circle-fill" aria-hidden="true" />
-        <span>PAUSED — RECORDING PAUSED</span>
+        <span>
+          {snap.isAutoPaused
+            ? 'AUTO-PAUSED — START MOVING TO RESUME'
+            : 'PAUSED — RECORDING PAUSED'}
+        </span>
       </div>
 
       <div
@@ -296,6 +301,8 @@ export function RecordingShell() {
         manager={manager}
         onOpenRunWalkSheet={() => setRunWalkSheetOpen(true)}
       />
+
+      <GoalControlStrip snap={snap} manager={manager} />
 
       <RouteMapView
         snap={snap}

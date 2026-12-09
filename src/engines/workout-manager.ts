@@ -9,7 +9,6 @@ import {
   GPS_ERROR_CODES,
   GpsTrackProcessor,
   GpsWatcher,
-  calculateAveragePaceSecPerKm,
   getGpsConfigForMode,
 } from './gps-engine';
 import { AudioHapticManager, WORKOUT_EVENTS } from './audio-manager';
@@ -24,6 +23,14 @@ import {
 } from './interval-guide';
 import { WakeLockController } from './wake-lock';
 import {
+  AutoPauseDetector,
+  DEFAULT_WORKOUT_GOAL,
+  normalizeWorkoutGoal,
+  type GoalMilestoneFlags,
+  type WorkoutGoalConfig,
+} from './workout-goals';
+import {
+  checkAndDispatchGoalMilestones,
   dispatchIntervalCues,
   runAnnounceLiveStatus,
   runFinishWorkout,
@@ -47,38 +54,14 @@ import {
   runSaveActivity,
   type SessionOpsHost,
 } from './workout-session-ops';
-import {
-  WORKOUT_STATES,
-  type AccuracyLevel,
-  type ActivityMode,
-  type AudioManagerLike,
-  type BannerNotice,
-  type EffortRating,
-  type FeedbackDispatchResult,
-  type GpsConfig,
-  type GpsErrorInfo,
-  type GpsPermissionStatus,
-  type GpsWatcherLike,
-  type IntervalCue,
-  type IntervalSplit,
-  type LapRecord,
-  type PendingRecovery,
-  type PhaseSummary,
-  type PreferencesPatch,
-  type RecoveryAction,
-  type RouteSegment,
-  type RunWalkConfig,
-  type SaveActivityResult,
-  type SavedActivityRecord,
-  type StepCounterLike,
-  type StorageManagerLike,
-  type TrackPoint,
-  type UiPreferences,
-  type UserPosition,
-  type WorkoutListener,
-  type WorkoutManagerOptions,
-  type WorkoutSnapshot,
-  type WorkoutState,
+import { WORKOUT_STATES } from './workout-types';
+import type {
+  AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
+  FeedbackDispatchResult, GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike,
+  IntervalCue, IntervalSplit, LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch,
+  RecoveryAction, RouteSegment, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
+  WorkoutListener, WorkoutManagerOptions, WorkoutSnapshot, WorkoutState,
 } from './workout-types';
 
 export * from './workout-types';
@@ -96,6 +79,9 @@ export class WorkoutManager {
   wakeLock: WakeLockController;
   activityMode: ActivityMode = ACTIVITY_MODES.RUN;
   runWalkConfig: RunWalkConfig = { ...DEFAULT_RUN_WALK_CONFIG };
+  workoutGoal: WorkoutGoalConfig = { ...DEFAULT_WORKOUT_GOAL };
+  goalMilestones: GoalMilestoneFlags = { halfwayAnnounced: false, goalReachedAnnounced: false };
+  autoPause = new AutoPauseDetector();
   listeners = new Set<WorkoutListener>();
 
   uiTickTimerId: ReturnType<typeof setInterval> | null = null;
@@ -129,6 +115,7 @@ export class WorkoutManager {
     focusMetricsMode: false,
     talkTestEnabled: true,
     autoLockEnabled: true,
+    autoPauseEnabled: false,
   };
 
   sessionId: string | null = null;
@@ -209,6 +196,8 @@ export class WorkoutManager {
     this.trackProcessor.reset();
     this.intervalGuide.reset();
     this.stepCounter.stopAndReset();
+    this.goalMilestones = { halfwayAnnounced: false, goalReachedAnnounced: false };
+    this.autoPause.reset();
   }
 
   getCurrentPhaseType(): string {
@@ -308,14 +297,16 @@ export class WorkoutManager {
     this.uiTickTimerId = setInterval(() => {
       const nowMs = Date.now();
       if (this.state === WORKOUT_STATES.RECORDING) {
+        const movingMs = this.computeMovingTimeMs(nowMs);
+        checkAndDispatchGoalMilestones(this as unknown as GpsSessionHost, movingMs);
         if (this.activityMode === ACTIVITY_MODES.RUN_WALK) {
           const { cues, phaseChanged } = this.intervalGuide.update(
-            this.computeMovingTimeMs(nowMs),
+            movingMs,
             this.movingDistanceMeters
           );
           if (cues.length > 0 || phaseChanged) this.#handleIntervalCues(cues, phaseChanged);
         } else if (this.uiPreferences.talkTestEnabled) {
-          const idx = Math.floor(this.computeMovingTimeMs(nowMs) / 600000);
+          const idx = Math.floor(movingMs / 600000);
           if (idx > this.lastBreathCheckIndex) {
             this.lastBreathCheckIndex = idx;
             const fb = this.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
@@ -368,12 +359,12 @@ export class WorkoutManager {
     return runStartWorkout(this as unknown as TransitionHost);
   }
 
-  pauseWorkout(): boolean {
-    return runPauseWorkout(this as unknown as TransitionHost);
+  pauseWorkout(isAuto = false): boolean {
+    return runPauseWorkout(this as unknown as TransitionHost, isAuto);
   }
 
-  resumeWorkout(): boolean {
-    return runResumeWorkout(this as unknown as TransitionHost);
+  resumeWorkout(isAuto = false): boolean {
+    return runResumeWorkout(this as unknown as TransitionHost, isAuto);
   }
 
   finishWorkout(): boolean {
@@ -437,6 +428,13 @@ export class WorkoutManager {
     return true;
   }
 
+  async updateWorkoutGoal(partial: Partial<WorkoutGoalConfig>): Promise<boolean> {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
+    this.workoutGoal = normalizeWorkoutGoal({ ...this.workoutGoal, ...partial });
+    await this.updatePreferences({ workoutGoal: this.workoutGoal });
+    return true;
+  }
+
   async requestMotionPermission(): Promise<boolean> {
     const granted = await this.stepCounter.requestPermission();
     this.emit();
@@ -479,6 +477,7 @@ export class WorkoutManager {
       focusMetricsMode: partial.focusMetricsMode ?? this.uiPreferences.focusMetricsMode,
       talkTestEnabled: partial.talkTestEnabled ?? this.uiPreferences.talkTestEnabled,
       autoLockEnabled: partial.autoLockEnabled ?? this.uiPreferences.autoLockEnabled,
+      autoPauseEnabled: partial.autoPauseEnabled ?? this.uiPreferences.autoPauseEnabled,
     };
     this.emit();
     await this.storageManager.savePreferences({
@@ -486,6 +485,7 @@ export class WorkoutManager {
       ...this.uiPreferences,
       activityMode: this.activityMode,
       runWalkConfig: this.runWalkConfig,
+      workoutGoal: this.workoutGoal,
     });
   }
 

@@ -171,6 +171,29 @@ export function FeedbackSettingsSheet({
             />
           </label>
 
+          <label className="setting-row" htmlFor="toggle-auto-pause">
+            <div className="setting-row-left">
+              <span className="setting-icon" aria-hidden="true">
+                <i className="ri-pause-circle-line" />
+              </span>
+              <div>
+                <div className="setting-title">Auto-Pause</div>
+                <div className="setting-desc">
+                  Automatically pause when stopped (7s+) and resume when moving.
+                </div>
+              </div>
+            </div>
+            <input
+              id="toggle-auto-pause"
+              type="checkbox"
+              className="switch-input"
+              checked={Boolean(uiPrefs.autoPauseEnabled)}
+              onChange={(e) =>
+                void manager.updatePreferences({ autoPauseEnabled: e.target.checked })
+              }
+            />
+          </label>
+
           <label className="setting-row" htmlFor="toggle-countdown">
             <div className="setting-row-left">
               <span className="setting-icon" aria-hidden="true">

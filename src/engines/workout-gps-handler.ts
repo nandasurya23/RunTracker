@@ -1,6 +1,11 @@
 import { ACCURACY_LEVELS, GPS_ERROR_CODES, type GpsTrackProcessor } from './gps-engine';
 import { WORKOUT_EVENTS } from './audio-patterns';
-import { appendPointToSegments } from './workout-helpers';
+import {
+  AutoPauseDetector,
+  type GoalMilestoneFlags,
+  type WorkoutGoalConfig,
+} from './workout-goals';
+import { appendPointToSegments, checkAndDispatchGoalMilestones } from './workout-helpers';
 import {
   WORKOUT_STATES,
   canTransition,
@@ -16,6 +21,7 @@ import {
   type RawGpsPosition,
   type RouteSegment,
   type TrackPoint,
+  type UiPreferences,
   type UserPosition,
   type WorkoutState,
 } from './workout-types';
@@ -48,13 +54,18 @@ export interface GpsSessionHost {
   gpsWatcher: GpsWatcherLike;
   trackProcessor: GpsTrackProcessor;
   audioManager: AudioManagerLike;
+  uiPreferences: UiPreferences;
+  workoutGoal: WorkoutGoalConfig;
+  goalMilestones: GoalMilestoneFlags;
+  autoPause: AutoPauseDetector;
   computeMovingTimeMs(nowMs?: number): number;
   getCurrentPhaseType(): string;
   showBanner(notice: BannerNotice | null | undefined, durationMs?: number): void;
   flushActiveSnapshot(reason?: string): Promise<void>;
   acquireWakeLock(): Promise<void>;
   stopGpsWatchdog(): void;
-  pauseWorkout(): boolean;
+  pauseWorkout(isAuto?: boolean): boolean;
+  resumeWorkout(isAuto?: boolean): boolean;
   emit(): void;
 }
 
@@ -205,6 +216,7 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
     host.routeVersion += 1;
     host.movingDistanceMeters = result.point.cumulativeDistanceMeters;
     host.dirtySnapshot = true;
+    checkAndDispatchGoalMilestones(host, movingTimeMs);
 
     if (result.newLaps && result.newLaps.length > 0) {
       host.lastLapBoundaryMovingMs =
@@ -219,6 +231,28 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
         if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
       }
       void host.flushActiveSnapshot('auto_lap');
+    }
+  }
+
+  if (result.reason !== 'invalid' && result.reason !== 'duplicate') {
+    const autoAction = host.autoPause.evaluatePosition({
+      enabled: Boolean(host.uiPreferences?.autoPauseEnabled),
+      isRecording: host.state === WORKOUT_STATES.RECORDING,
+      isPaused: host.state === WORKOUT_STATES.PAUSED,
+      movingTimeMs,
+      nowMs,
+      lat: rawPos.lat,
+      lng: rawPos.lng,
+      accuracy: rawPos.accuracy,
+      speedMps: rawPos.speedMps,
+    });
+    if (autoAction === 'auto_pause') {
+      host.pauseWorkout(true);
+      return;
+    }
+    if (autoAction === 'auto_resume') {
+      host.resumeWorkout(true);
+      return;
     }
   }
   host.emit();

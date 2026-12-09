@@ -1,6 +1,7 @@
 import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { ACTIVITY_MODES, INTERVAL_PHASES } from './interval-presets';
+import { evaluateGoalMilestones } from './workout-goals';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
 import type { SessionOpsHost } from './workout-session-ops';
 import {
@@ -140,9 +141,29 @@ export function runStartWorkout(host: TransitionHost): boolean {
   return true;
 }
 
-export function runPauseWorkout(host: TransitionHost): boolean {
+export function checkAndDispatchGoalMilestones(
+  host: GpsSessionHost,
+  movingTimeMs: number
+): void {
+  const { halfwayTriggered, reachedTriggered } = evaluateGoalMilestones(
+    host.workoutGoal,
+    host.movingDistanceMeters,
+    movingTimeMs,
+    host.goalMilestones
+  );
+  if (reachedTriggered) {
+    const fb = host.audioManager.dispatch(WORKOUT_EVENTS.GOAL_REACHED);
+    if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
+  } else if (halfwayTriggered) {
+    const fb = host.audioManager.dispatch(WORKOUT_EVENTS.GOAL_HALFWAY);
+    if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+  }
+}
+
+export function runPauseWorkout(host: TransitionHost, isAuto = false): boolean {
   if (!canTransition(host.state, WORKOUT_STATES.PAUSED)) return false;
   const nowMs = Date.now();
+  if (!isAuto) host.autoPause.onManualPause();
   if (host.lastActiveSegmentStartMs !== null) {
     host.accumulatedMovingTimeMs += Math.max(0, nowMs - host.lastActiveSegmentStartMs);
     host.lastActiveSegmentStartMs = null;
@@ -151,17 +172,20 @@ export function runPauseWorkout(host: TransitionHost): boolean {
   host.state = WORKOUT_STATES.PAUSED;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
-  const fb = host.audioManager.dispatch(WORKOUT_EVENTS.WORKOUT_PAUSED);
-  if (fb.visualNotice) host.showBanner(fb.visualNotice, 3000);
-  void host.flushActiveSnapshot('pause');
+  const fb = host.audioManager.dispatch(
+    isAuto ? WORKOUT_EVENTS.AUTO_PAUSED : WORKOUT_EVENTS.WORKOUT_PAUSED
+  );
+  if (fb.visualNotice) host.showBanner(fb.visualNotice, 3500);
+  void host.flushActiveSnapshot(isAuto ? 'auto_pause' : 'pause');
   host.emit();
   return true;
 }
 
-export function runResumeWorkout(host: TransitionHost): boolean {
+export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean {
   if (!canTransition(host.state, WORKOUT_STATES.RECORDING)) return false;
   host.audioManager.unlockAudio();
   const nowMs = Date.now();
+  if (!isAuto) host.autoPause.onManualResume();
   if (host.lastPausedAtMs !== null) {
     host.accumulatedPausedTimeMs += Math.max(0, nowMs - host.lastPausedAtMs);
     host.lastPausedAtMs = null;
@@ -175,15 +199,18 @@ export function runResumeWorkout(host: TransitionHost): boolean {
   seedSegmentAnchor(host, host.computeMovingTimeMs(nowMs), nowMs);
   if (host.gpsSupported) host.startGpsWatcher();
   void host.wakeLock.acquire();
-  const fb = host.audioManager.dispatch(WORKOUT_EVENTS.WORKOUT_RESUMED);
+  const fb = host.audioManager.dispatch(
+    isAuto ? WORKOUT_EVENTS.AUTO_RESUMED : WORKOUT_EVENTS.WORKOUT_RESUMED
+  );
   if (fb.visualNotice) host.showBanner(fb.visualNotice, 3000);
-  void host.flushActiveSnapshot('resume');
+  void host.flushActiveSnapshot(isAuto ? 'auto_resume' : 'resume');
   host.emit();
   return true;
 }
 
 export function runFinishWorkout(host: TransitionHost): boolean {
   if (!canTransition(host.state, WORKOUT_STATES.FINISHED)) return false;
+  host.autoPause.reset();
   const nowMs = Date.now();
   if (host.state === WORKOUT_STATES.RECORDING && host.lastActiveSegmentStartMs !== null) {
     host.accumulatedMovingTimeMs += Math.max(0, nowMs - host.lastActiveSegmentStartMs);

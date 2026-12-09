@@ -14,6 +14,11 @@ import {
   DEFAULT_RUN_WALK_CONFIG,
   normalizeRunWalkConfig,
 } from './interval-guide';
+import {
+  DEFAULT_WORKOUT_GOAL,
+  normalizeWorkoutGoal,
+  type WorkoutGoalConfig,
+} from './workout-goals';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -156,8 +161,10 @@ export interface UserPreferencesRecord {
   focusMetricsMode: boolean;
   talkTestEnabled: boolean;
   autoLockEnabled: boolean;
+  autoPauseEnabled: boolean;
   activityMode: string;
   runWalkConfig: StoredRunWalkConfig;
+  workoutGoal: WorkoutGoalConfig;
   updatedAtMs: number;
 }
 
@@ -241,8 +248,10 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     focusMetricsMode: false,
     talkTestEnabled: true,
     autoLockEnabled: true,
+    autoPauseEnabled: false,
     activityMode: ACTIVITY_MODES.RUN,
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
+    workoutGoal: { ...DEFAULT_WORKOUT_GOAL },
     updatedAtMs: Date.now(),
   };
 }
@@ -263,11 +272,13 @@ export function normalizeStoredPreferences(
     focusMetricsMode: typeof saved.focusMetricsMode === 'boolean' ? saved.focusMetricsMode : false,
     talkTestEnabled: typeof saved.talkTestEnabled === 'boolean' ? saved.talkTestEnabled : true,
     autoLockEnabled: typeof saved.autoLockEnabled === 'boolean' ? saved.autoLockEnabled : true,
+    autoPauseEnabled: typeof saved.autoPauseEnabled === 'boolean' ? saved.autoPauseEnabled : false,
     activityMode:
       saved.activityMode && validModes.has(saved.activityMode)
         ? saved.activityMode
         : ACTIVITY_MODES.RUN,
     runWalkConfig: normalizeRunWalkConfig(saved.runWalkConfig, DEFAULT_RUN_WALK_CONFIG),
+    workoutGoal: normalizeWorkoutGoal(saved.workoutGoal),
     updatedAtMs: saved.updatedAtMs || Date.now(),
   };
 }

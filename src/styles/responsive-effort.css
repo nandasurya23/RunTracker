@@ -247,4 +247,156 @@
   color: #94a3b8;
 }
 
+/* === Run Goal Setup & Progress Bar === */
+.goal-setup-strip {
+  padding: 6px 14px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.goal-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.goal-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.goal-pill {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.goal-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+}
+
+.goal-type-toggle {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.goal-custom-input {
+  flex: 1;
+  min-width: 64px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.goal-progress-bar-card {
+  margin: 6px 14px 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.goal-progress-bar-card.goal-reached {
+  border-color: var(--color-accent);
+}
+
+.goal-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.goal-progress-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.goal-progress-title i {
+  color: var(--color-accent);
+}
+
+.goal-progress-rem {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.goal-progress-bar-card.goal-reached .goal-progress-rem {
+  color: var(--color-accent);
+}
+
+.goal-progress-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.goal-halfway-tick {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.35);
+  z-index: 2;
+}
+
+.goal-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-accent);
+  transition: width 0.3s ease;
+}
+
+.app-shell.screen-locked .goal-progress-bar-card {
+  background: #000000;
+  border-color: #161b22;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.app-shell.screen-locked .goal-progress-title,
+.app-shell.screen-locked .goal-progress-rem {
+  color: #94a3b8;
+}
+
+
 

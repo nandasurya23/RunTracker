@@ -14,14 +14,20 @@ interface TopStatusBarProps {
   onOpenSettings: () => void;
 }
 
-function getStatePillMeta(state: WorkoutSnapshot['state']): { cls: string; text: string } {
+function getStatePillMeta(
+  state: WorkoutSnapshot['state'],
+  isAutoPaused: boolean
+): { cls: string; text: string } {
   switch (state) {
     case WORKOUT_STATES.READY:
       return { cls: 'pill pill-ready', text: state };
     case WORKOUT_STATES.RECORDING:
       return { cls: 'pill pill-recording', text: '● REC' };
     case WORKOUT_STATES.PAUSED:
-      return { cls: 'pill pill-paused', text: '⏸ PAUSED' };
+      return {
+        cls: 'pill pill-paused',
+        text: isAutoPaused ? '⏸ AUTO-PAUSED' : '⏸ PAUSED',
+      };
     case WORKOUT_STATES.FINISHED:
       return { cls: 'pill pill-finished', text: state };
     default:
@@ -72,7 +78,7 @@ function TopStatusBarBase({
 }: TopStatusBarProps) {
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
-  const stateMeta = getStatePillMeta(snap.state);
+  const stateMeta = getStatePillMeta(snap.state, snap.isAutoPaused);
   const gpsMeta = getGpsBadgeMeta(snap);
   const lapCount =
     snap.activityMode === ACTIVITY_MODES.RUN_WALK
@@ -141,6 +147,7 @@ export const TopStatusBar = memo(TopStatusBarBase, (prev, next) => {
   return (
     prev.isScreenLocked === next.isScreenLocked &&
     a.state === b.state &&
+    a.isAutoPaused === b.isAutoPaused &&
     a.activityMode === b.activityMode &&
     a.gpsSupported === b.gpsSupported &&
     a.gpsPermissionStatus === b.gpsPermissionStatus &&
