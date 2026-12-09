@@ -329,7 +329,14 @@ export function ActionControls({
           </button>
         </div>
 
-        <div className="controls-row" hidden={!(isRecording && isScreenLocked)}>
+        <div
+          className="controls-row controls-locked-stack"
+          hidden={!(isRecording && isScreenLocked)}
+        >
+          <div className="lock-awake-hint">
+            <i className="ri-lock-2-line" aria-hidden="true" />
+            <span>Touch locked · Screen kept awake for GPS</span>
+          </div>
           <HoldButton
             durationMs={HOLD_UNLOCK_MS}
             className="btn btn-secondary hold-btn"

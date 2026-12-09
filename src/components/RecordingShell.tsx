@@ -105,9 +105,9 @@ export function RecordingShell() {
     document.documentElement.dataset.theme = isDaylight ? 'light' : 'dark';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', isDaylight ? '#f3f5f8' : '#0b0d10');
+      meta.setAttribute('content', isScreenLocked ? '#000000' : isDaylight ? '#f3f5f8' : '#0b0d10');
     }
-  }, [isDaylight]);
+  }, [isDaylight, isScreenLocked]);
 
   useEffect(() => {
     if (snap && snap.state !== WORKOUT_STATES.RECORDING && isScreenLocked) {

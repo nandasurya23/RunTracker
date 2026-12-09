@@ -167,3 +167,84 @@
   margin: 0;
 }
 
+/* === OLED Pocket / Dim Mode (Active Touch Lock) === */
+.app-shell.screen-locked {
+  background: #000000;
+  color: #b8c2cc;
+}
+
+.app-shell.screen-locked .top-bar {
+  background: #000000;
+  border-bottom-color: #12161c;
+}
+
+.app-shell.screen-locked .top-bar-left .pill {
+  background: #0a0d12;
+  border-color: #1a2029;
+  color: #94a3b8;
+}
+
+.app-shell.screen-locked .map-section {
+  display: none;
+}
+
+.app-shell.screen-locked .metrics-section {
+  justify-content: center;
+  gap: 12px;
+}
+
+.app-shell.screen-locked .hero-metric-card,
+.app-shell.screen-locked .metric-card,
+.app-shell.screen-locked .interval-guide-bar {
+  background: #000000;
+  border-color: #161b22;
+  box-shadow: none;
+}
+
+.app-shell.screen-locked .metric-hero,
+.app-shell.screen-locked .metric-primary,
+.app-shell.screen-locked .metric-secondary {
+  color: #cbd5e1;
+  opacity: 0.78;
+}
+
+.app-shell.screen-locked .metric-label,
+.app-shell.screen-locked .metric-unit-hero,
+.app-shell.screen-locked .metric-unit,
+.app-shell.screen-locked .metric-sub {
+  color: #64748b;
+}
+
+.app-shell.screen-locked .interval-guide-bar {
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.app-shell.screen-locked .bottom-bar {
+  background: #000000;
+  border-top-color: #12161c;
+}
+
+.controls-locked-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lock-awake-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  letter-spacing: 0.01em;
+}
+
+.app-shell.screen-locked .btn-secondary.hold-btn {
+  background: #0a0d12;
+  border-color: #1e2631;
+  color: #94a3b8;
+}
+
+
