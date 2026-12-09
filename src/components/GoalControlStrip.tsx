@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { NumericStepperInput } from '@/components/NumericStepperInput';
 import {
   WORKOUT_STATES,
   type WorkoutGoalConfig,
@@ -43,7 +44,7 @@ function isPresetActive(
 export function GoalControlStrip({ snap, manager }: GoalControlStripProps) {
   const [customOpen, setCustomOpen] = useState(false);
   const [customType, setCustomType] = useState<'distance' | 'time'>('distance');
-  const [customVal, setCustomVal] = useState('5');
+  const [customVal, setCustomVal] = useState<number>(5);
 
   const isPreRun =
     snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
@@ -59,27 +60,26 @@ export function GoalControlStrip({ snap, manager }: GoalControlStripProps) {
     if (!customOpen) {
       if (goal.type === 'time') {
         setCustomType('time');
-        setCustomVal(String(Math.round(goal.targetDurationSec / 60)));
+        setCustomVal(Math.max(1, Math.round(goal.targetDurationSec / 60)));
       } else {
         setCustomType('distance');
-        setCustomVal(String(Number((goal.targetDistanceMeters / 1000).toFixed(1))));
+        setCustomVal(Math.max(0.5, Number((goal.targetDistanceMeters / 1000).toFixed(1))));
       }
     }
     setCustomOpen((prev) => !prev);
   };
 
   const applyCustomGoal = () => {
-    const parsed = Number(customVal);
-    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    if (!Number.isFinite(customVal) || customVal <= 0) return;
     if (customType === 'distance') {
       void manager.updateWorkoutGoal({
         type: 'distance',
-        targetDistanceMeters: Math.round(parsed * 1000),
+        targetDistanceMeters: Math.round(customVal * 1000),
       });
     } else {
       void manager.updateWorkoutGoal({
         type: 'time',
-        targetDurationSec: Math.round(parsed * 60),
+        targetDurationSec: Math.round(customVal * 60),
       });
     }
     setCustomOpen(false);
@@ -130,7 +130,7 @@ export function GoalControlStrip({ snap, manager }: GoalControlStripProps) {
                 aria-pressed={customType === 'distance'}
                 onClick={() => {
                   setCustomType('distance');
-                  setCustomVal('5');
+                  setCustomVal(5);
                 }}
               >
                 KM
@@ -141,22 +141,21 @@ export function GoalControlStrip({ snap, manager }: GoalControlStripProps) {
                 aria-pressed={customType === 'time'}
                 onClick={() => {
                   setCustomType('time');
-                  setCustomVal('30');
+                  setCustomVal(30);
                 }}
               >
                 Min
               </button>
             </div>
-            <input
-              type="number"
-              inputMode="decimal"
+            <NumericStepperInput
+              value={customVal}
               min={customType === 'distance' ? 0.5 : 1}
               max={customType === 'distance' ? 100 : 720}
               step={customType === 'distance' ? 0.5 : 5}
-              className="goal-custom-input tabular-nums"
-              value={customVal}
-              aria-label={customType === 'distance' ? 'Target kilometers' : 'Target minutes'}
-              onChange={(e) => setCustomVal(e.target.value)}
+              allowDecimal={customType === 'distance'}
+              ariaLabel={customType === 'distance' ? 'Target kilometers' : 'Target minutes'}
+              compact
+              onChange={setCustomVal}
             />
             <button
               type="button"

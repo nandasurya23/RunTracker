@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { NumericStepperInput } from '@/components/NumericStepperInput';
 import type { RunWalkConfig, WorkoutManager } from '@/engines/workout-manager';
 
 interface RunWalkSheetProps {
@@ -79,64 +80,60 @@ export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetPro
           <div className="rw-field-card">
             <div className="setting-title">Run Interval</div>
             <div className="rw-time-inputs">
-              <label className="rw-input-pair">
+              <div className="rw-input-pair">
                 <span>Min</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={runMin}
                   min={0}
                   max={60}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={runMin}
-                  onChange={(e) => setRunMin(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  step={1}
+                  ariaLabel="Run minutes"
+                  compact
+                  onChange={setRunMin}
                 />
-              </label>
-              <label className="rw-input-pair">
+              </div>
+              <div className="rw-input-pair">
                 <span>Sec</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={runSec}
                   min={0}
                   max={59}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={runSec}
-                  onChange={(e) =>
-                    setRunSec(Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))
-                  }
+                  step={5}
+                  ariaLabel="Run seconds"
+                  compact
+                  onChange={setRunSec}
                 />
-              </label>
+              </div>
             </div>
           </div>
 
           <div className="rw-field-card">
             <div className="setting-title">Walk Interval</div>
             <div className="rw-time-inputs">
-              <label className="rw-input-pair">
+              <div className="rw-input-pair">
                 <span>Min</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={walkMin}
                   min={0}
                   max={60}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={walkMin}
-                  onChange={(e) => setWalkMin(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  step={1}
+                  ariaLabel="Walk minutes"
+                  compact
+                  onChange={setWalkMin}
                 />
-              </label>
-              <label className="rw-input-pair">
+              </div>
+              <div className="rw-input-pair">
                 <span>Sec</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={walkSec}
                   min={0}
                   max={59}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={walkSec}
-                  onChange={(e) =>
-                    setWalkSec(Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))
-                  }
+                  step={5}
+                  ariaLabel="Walk seconds"
+                  compact
+                  onChange={setWalkSec}
                 />
-              </label>
+              </div>
             </div>
           </div>
 
@@ -148,32 +145,30 @@ export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetPro
               </div>
             </div>
             <div className="rw-time-inputs">
-              <label className="rw-input-pair">
+              <div className="rw-input-pair">
                 <span>Min</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={coolMin}
                   min={0}
                   max={30}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={coolMin}
-                  onChange={(e) => setCoolMin(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  step={1}
+                  ariaLabel="Cool down minutes"
+                  compact
+                  onChange={setCoolMin}
                 />
-              </label>
-              <label className="rw-input-pair">
+              </div>
+              <div className="rw-input-pair">
                 <span>Sec</span>
-                <input
-                  type="number"
+                <NumericStepperInput
+                  value={coolSec}
                   min={0}
                   max={59}
-                  inputMode="numeric"
-                  className="rw-num-input tabular-nums"
-                  value={coolSec}
-                  onChange={(e) =>
-                    setCoolSec(Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))
-                  }
+                  step={5}
+                  ariaLabel="Cool down seconds"
+                  compact
+                  onChange={setCoolSec}
                 />
-              </label>
+              </div>
             </div>
           </div>
 

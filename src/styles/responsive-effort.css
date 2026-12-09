@@ -398,5 +398,70 @@
   color: #94a3b8;
 }
 
+/* === Custom Numeric Stepper Input (- / +) === */
+.num-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--color-bg-canvas);
+  border: 1px solid var(--color-border);
+  flex: 1;
+  min-width: 0;
+}
+
+.num-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.num-stepper-btn:active:not(:disabled) {
+  background: var(--color-accent);
+  color: #06140d;
+}
+
+.num-stepper-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.num-stepper-field {
+  flex: 1;
+  min-width: 36px;
+  width: 100%;
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+  padding: 0 2px;
+}
+
+.num-stepper-compact .num-stepper-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.num-stepper-compact .num-stepper-field {
+  min-height: 34px;
+}
+
+
 
 
