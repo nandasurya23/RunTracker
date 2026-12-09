@@ -11,6 +11,7 @@ interface TopStatusBarProps {
   isScreenLocked: boolean;
   onOpenLaps: () => void;
   onLockScreen: () => void;
+  onOpenGuide: () => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
 }
@@ -74,6 +75,7 @@ function TopStatusBarBase({
   isScreenLocked,
   onOpenLaps,
   onLockScreen,
+  onOpenGuide,
   onOpenHistory,
   onOpenSettings,
 }: TopStatusBarProps) {
@@ -118,6 +120,16 @@ function TopStatusBarBase({
           onClick={onLockScreen}
         >
           <i className="ri-lock-line" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Quick start guide and features"
+          title="Guide & Features"
+          hidden={hasSession}
+          onClick={onOpenGuide}
+        >
+          <i className="ri-question-line" aria-hidden="true" />
         </button>
         <button
           type="button"

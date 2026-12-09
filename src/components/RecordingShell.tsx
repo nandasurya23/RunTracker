@@ -24,6 +24,13 @@ import {
 } from '@/components/DialogsAndOverlays';
 
 const AUTO_LOCK_IDLE_MS = 15000;
+const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
+const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
+
+const WelcomeGuideModal = dynamic(
+  () => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal),
+  { ssr: false }
+);
 
 const LapListDrawer = dynamic(
   () => import('@/components/LapListDrawer').then((m) => m.LapListDrawer),
@@ -95,12 +102,20 @@ export function RecordingShell() {
   const [detailActivityId, setDetailActivityId] = useState<string | null>(null);
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmModalConfig | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
   const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
 
   useEffect(() => {
-    if (typeof navigator === 'undefined') return;
+    if (typeof window === 'undefined') return;
+    try {
+      if (window.localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) !== '1') {
+        setGuideOpen(true);
+      }
+    } catch {
+      // Ignore storage errors in restricted WebViews
+    }
     const ua = navigator.userAgent || '';
     if (/Barcelona|Threads|Instagram|FBAN|FBAV|Line\/|TikTok/i.test(ua)) {
       setInAppBrowserHint(true);
@@ -128,11 +143,24 @@ export function RecordingShell() {
 
   const openLaps = useCallback(() => setLapsOpen(true), []);
   const lockScreen = useCallback(() => setIsScreenLocked(true), []);
+  const openGuide = useCallback(() => setGuideOpen(true), []);
+  const closeGuide = useCallback(() => {
+    setGuideOpen(false);
+    try {
+      window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
   const openHistory = useCallback(() => setHistoryOpen(true), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   const handleImportGpxFile = useCallback((file: File) => {
     setGpxError(null);
+    if (file.size > MAX_GPX_FILE_BYTES) {
+      setGpxError('GPX file is too large (max 5 MB).');
+      return;
+    }
     file
       .text()
       .then((xml) => {
@@ -160,7 +188,8 @@ export function RecordingShell() {
   }, [snap?.bannerNotice, dismissedBannerKey]);
 
   const anyModalOpen = Boolean(
-    settingsOpen ||
+    guideOpen ||
+      settingsOpen ||
       lapsOpen ||
       historyOpen ||
       runWalkSheetOpen ||
@@ -175,6 +204,7 @@ export function RecordingShell() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (confirmConfig) setConfirmConfig(null);
+      else if (guideOpen) closeGuide();
       else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (lapsOpen) setLapsOpen(false);
@@ -186,6 +216,8 @@ export function RecordingShell() {
   }, [
     anyModalOpen,
     confirmConfig,
+    guideOpen,
+    closeGuide,
     runWalkSheetOpen,
     settingsOpen,
     lapsOpen,
@@ -270,6 +302,7 @@ export function RecordingShell() {
         isScreenLocked={isScreenLocked}
         onOpenLaps={openLaps}
         onLockScreen={lockScreen}
+        onOpenGuide={openGuide}
         onOpenHistory={openHistory}
         onOpenSettings={openSettings}
       />
@@ -405,6 +438,8 @@ export function RecordingShell() {
           manager={manager}
         />
       )}
+
+      {guideOpen && <WelcomeGuideModal open={guideOpen} onClose={closeGuide} />}
 
       {lapsOpen && (
         <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />
