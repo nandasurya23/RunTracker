@@ -1,5 +1,10 @@
 import { ACTIVITY_MODES } from './interval-presets';
-import { WORKOUT_EVENTS, type SpeechPayload, type WorkoutEvent } from './audio-patterns';
+import {
+  WORKOUT_EVENTS,
+  type LiveStatusInput,
+  type SpeechPayload,
+  type WorkoutEvent,
+} from './audio-patterns';
 
 export type VoicePackLang = 'id' | 'en';
 
@@ -109,6 +114,32 @@ export function buildDistanceMetersClipIds(metersRaw: number): string[] {
     return [...buildNumberClipIds(whole), 'u_point', `num_${frac}`, 'u_km_pl'];
   }
   return [...buildNumberClipIds(Math.min(59, Math.round(meters / 10) * 10)), 'u_m'];
+}
+
+/**
+ * Builds pre-recorded MP3 clip sequence for Live Status / 500m check-in announcements
+ * so bilingual voice output matches Auto-Lap 1 KM quality across iOS & Android.
+ */
+export function buildLiveStatusClipIds(input: LiveStatusInput = {}): string[] {
+  const out: string[] = [];
+  if (input.isPaused) {
+    out.push('ev_paused');
+  }
+  const distM = typeof input.distanceMeters === 'number' && Number.isFinite(input.distanceMeters)
+    ? Math.max(0, input.distanceMeters)
+    : 0;
+  if (distM >= 100) {
+    out.push('ev_total_dist', ...buildDistanceMetersClipIds(distM));
+  }
+  const curPaceClips = buildPaceClipIds(input.currentPaceSecPerKm);
+  if (curPaceClips.length > 0) {
+    out.push('ev_pace', ...curPaceClips);
+  }
+  const avgPaceClips = buildPaceClipIds(input.averagePaceSecPerKm);
+  if (avgPaceClips.length > 0) {
+    out.push('ev_avg_pace', ...avgPaceClips);
+  }
+  return out;
 }
 
 /**
