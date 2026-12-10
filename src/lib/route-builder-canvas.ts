@@ -192,18 +192,26 @@ export class RouteBuilderCanvas {
       const minTY = Math.floor((cw.y - h / 2) / TILE_SIZE);
       const maxTY = Math.floor((cw.y + h / 2) / TILE_SIZE);
       ctx.save();
-      if (!state.isDaylight) {
+      const supportsFilter = typeof ctx.filter === 'string';
+      if (!state.isDaylight && supportsFilter) {
         ctx.filter = 'invert(92%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(70%)';
       }
+      let drewTile = false;
       for (let tx = minTX; tx <= maxTX; tx += 1) {
         for (let ty = minTY; ty <= maxTY; ty += 1) {
           const tile = this.#getTile(this.zoom, tx, ty, true);
           if (tile?.status === 'loaded' && tile.img) {
             ctx.drawImage(tile.img, tx * TILE_SIZE + offsetX, ty * TILE_SIZE + offsetY, TILE_SIZE, TILE_SIZE);
+            drewTile = true;
           }
         }
       }
       ctx.restore();
+      // Fallback dark scrim for older iOS Safari WebKit where Canvas 2D ctx.filter is unsupported
+      if (drewTile && !state.isDaylight && !supportsFilter) {
+        ctx.fillStyle = 'rgba(11, 13, 16, 0.45)';
+        ctx.fillRect(0, 0, w, h);
+      }
     }
 
     const pts = state.points;

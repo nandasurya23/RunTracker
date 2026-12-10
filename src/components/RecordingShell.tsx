@@ -56,6 +56,12 @@ function computeWarningMessage(snap: WorkoutSnapshot, tr: (en: string, id: strin
   ) {
     return snap.gpsError.message;
   }
+  if (snap.preciseLocationSuspectedOff) {
+    return tr(
+      'Precise Location appears OFF (±500m+). Enable Precise Location for this browser in phone Settings.',
+      'Lokasi Akurat terdeteksi MATI (±500m+). Aktifkan Lokasi Akurat (Precise Location) di Pengaturan HP.'
+    );
+  }
   if (
     snap.gpsStale &&
     (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.READY)
@@ -233,6 +239,7 @@ export function RecordingShell() {
       if (e.key !== 'Escape') return;
       if (confirmConfig) setConfirmConfig(null);
       else if (guideOpen) closeGuide();
+      else if (routeBuilderOpen) { setRouteBuilderOpen(false); setSharedRouteInitial(null); }
       else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
       else if (structuredSheetOpen) setStructuredSheetOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
@@ -247,6 +254,7 @@ export function RecordingShell() {
     confirmConfig,
     guideOpen,
     closeGuide,
+    routeBuilderOpen,
     runWalkSheetOpen,
     structuredSheetOpen,
     settingsOpen,
@@ -396,6 +404,7 @@ export function RecordingShell() {
         snap={snap}
         manager={manager}
         guideRoute={guideRoute}
+        isScreenLocked={isScreenLocked}
         onImportGpxFile={handleImportGpxFile}
         onClearGuideRoute={handleClearGuideRoute}
       />

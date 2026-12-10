@@ -223,7 +223,7 @@ function ModeAndIntervalControlsBase({
         aria-label="Interval Setup"
         hidden={!showIntervalSetup}
       >
-        <div className="runwalk-preset-row">
+        <div className="runwalk-preset-row runwalk-preset-row-scroll">
           {Object.values(INTERVAL_WORKOUT_PRESETS).map((preset) => (
             <button
               key={preset.id}
@@ -246,10 +246,11 @@ function ModeAndIntervalControlsBase({
           </button>
         </div>
         <div className="runwalk-setup-summary tabular-nums">
-          Warm {formatDurationCompact(ivCfg.warmupDurationSec)} • Work{' '}
-          {formatDurationCompact(ivCfg.workDurationSec)} / Rec{' '}
-          {formatDurationCompact(ivCfg.recoveryDurationSec)} × {ivCfg.targetRounds} • Cool{' '}
-          {formatDurationCompact(ivCfg.cooldownDurationSec)}
+          Warm {formatDurationCompact(ivCfg.warmupDurationSec)} •{' '}
+          {ivCfg.unit === 'distance'
+            ? `Work ${ivCfg.workDistanceMeters ?? 400}m / Rec ${ivCfg.recoveryDistanceMeters ?? 200}m`
+            : `Work ${formatDurationCompact(ivCfg.workDurationSec)} / Rec ${formatDurationCompact(ivCfg.recoveryDurationSec)}`}{' '}
+          × {ivCfg.targetRounds} • Cool {formatDurationCompact(ivCfg.cooldownDurationSec)}
         </div>
       </section>
 
@@ -371,13 +372,17 @@ function ModeAndIntervalControlsBase({
           </div>
           <div className="interval-guide-middle">
             <span className="interval-countdown tabular-nums">
-              {formatDuration(Math.ceil((structured.remainingMs || 0) / 1000) * 1000)}
+              {structured.isDistanceBased
+                ? `${Math.round(structured.remainingDistanceMeters ?? 0)} m`
+                : formatDuration(Math.ceil((structured.remainingMs || 0) / 1000) * 1000)}
             </span>
             <div className="interval-meta-right">
               <span className="interval-next-label tabular-nums">
                 {structured.nextPhase === INTERVAL_PHASES.COMPLETE
                   ? 'Final stretch'
-                  : `Next: ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
+                  : structured.nextPhaseDistanceMeters && structured.nextPhaseDistanceMeters > 0
+                    ? `Next: ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
+                    : `Next: ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
               </span>
               <span className="interval-phase-cue">
                 {structured.phase === INTERVAL_PHASES.WORK

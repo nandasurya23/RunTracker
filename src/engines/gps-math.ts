@@ -30,16 +30,21 @@ export type GpsErrorCode = (typeof GPS_ERROR_CODES)[keyof typeof GPS_ERROR_CODES
 
 export interface GpsConfig {
   maxAcceptedAccuracyMeters: number;
+  softAccuracyMaxMeters: number;
   goodAccuracyMaxMeters: number;
   fairAccuracyMaxMeters: number;
   minDeltaTimeMs: number;
   maxHumanSpeedMps: number;
+  maxAccelerationMps2: number;
   minDisplacementMeters: number;
+  movingMinDisplacementMeters: number;
   stationaryAccuracyMultiplier: number;
   maxAdaptiveDriftMeters: number;
   stationarySpeedThresholdMps: number;
   kalmanProcessNoiseMps: number;
   kalmanMinAccuracyMeters: number;
+  mahalanobisOutlierThreshold: number;
+  maxSignalGapMs: number;
   backtrackMaxDistanceMeters: number;
   backtrackMaxDeltaTimeMs: number;
   backtrackCosThreshold: number;
@@ -59,6 +64,7 @@ export interface RawPosition {
   accuracy: number;
   timestampMs: number;
   speedMps?: number | null;
+  headingDeg?: number | null;
   altitudeMeters?: number | null;
   altitudeAccuracyMeters?: number | null;
 }
@@ -68,6 +74,14 @@ export interface GpsError {
   message: string;
 }
 
+export interface KalmanAxisInternal {
+  p: number;
+  v: number;
+  p00: number;
+  p01: number;
+  p11: number;
+}
+
 export interface KalmanState {
   lat: number;
   lng: number;
@@ -75,12 +89,18 @@ export interface KalmanState {
   vLng: number;
   variance: number;
   lastTsMs: number;
+  mahalanobis?: number;
+  gain?: number;
+  _enuX?: KalmanAxisInternal;
+  _enuY?: KalmanAxisInternal;
 }
 
 export interface TrackPoint {
   segmentIndex: number;
   lat: number;
   lng: number;
+  rawLat?: number;
+  rawLng?: number;
   accuracy: number;
   timestampMs: number;
   cumulativeDistanceMeters: number;
@@ -117,6 +137,7 @@ export interface GpsSeedAnchorContext {
 export interface GpsProcessResult {
   accepted: boolean;
   isAnchor?: boolean;
+  segmentBreak?: boolean;
   reason?: string;
   accuracyLevel?: AccuracyLevel;
   accuracy?: number;
@@ -127,6 +148,9 @@ export interface GpsProcessResult {
   deltaMeters?: number;
   newLaps?: LapSplit[];
   updatedBoundaryMovingMs?: number;
+  signalState?: string;
+  motionState?: string;
+  mahalanobis?: number;
 }
 
 export interface GpsFilterReasons {
@@ -142,38 +166,35 @@ export interface GpsDebugStats {
   acceptedGpsPoints: number;
   filteredGpsPoints: number;
   filterReasons: GpsFilterReasons;
-}
-
-interface RawPointRef {
-  lat: number;
-  lng: number;
-  accuracy: number;
-  timestampMs: number;
-}
-
-interface PaceWindowPoint {
-  timestampMs: number;
-  cumulativeDistanceMeters: number;
+  signalState?: string;
+  motionState?: string;
+  preciseLocationSuspectedOff?: boolean;
+  telemetryCount?: number;
 }
 
 export const DEFAULT_GPS_CONFIG: Readonly<GpsConfig> = Object.freeze({
   maxAcceptedAccuracyMeters: 35,
+  softAccuracyMaxMeters: 48,
   goodAccuracyMaxMeters: 12,
   fairAccuracyMaxMeters: 25,
   minDeltaTimeMs: 800,
-  maxHumanSpeedMps: 11.5,
+  maxHumanSpeedMps: 9.5,
+  maxAccelerationMps2: 5.0,
   minDisplacementMeters: 2.0,
+  movingMinDisplacementMeters: 1.6,
   stationaryAccuracyMultiplier: 0.18,
-  maxAdaptiveDriftMeters: 4.0,
+  maxAdaptiveDriftMeters: 8.0,
   stationarySpeedThresholdMps: 0.45,
-  kalmanProcessNoiseMps: 3.5,
-  kalmanMinAccuracyMeters: 3.0,
+  kalmanProcessNoiseMps: 1.4,
+  kalmanMinAccuracyMeters: 3.5,
+  mahalanobisOutlierThreshold: 4.5,
+  maxSignalGapMs: 15000,
   backtrackMaxDistanceMeters: 10.0,
   backtrackMaxDeltaTimeMs: 2500,
   backtrackCosThreshold: -0.7,
   currentPaceWindowSeconds: 10,
-  minPaceWindowDistanceMeters: 4,
-  currentPaceEmaAlpha: 0.48,
+  minPaceWindowDistanceMeters: 5,
+  currentPaceEmaAlpha: 0.30,
   currentPaceStaleTimeoutMs: 8000,
   minDistanceForAvgPaceMeters: 15,
   autoLapDistanceMeters: 1000,
@@ -188,11 +209,15 @@ export function getGpsConfigForMode(mode: string = 'run'): GpsConfig {
   if (mode === 'walk') {
     return {
       ...DEFAULT_GPS_CONFIG,
-      minDisplacementMeters: 2.0,
+      minDisplacementMeters: 1.8,
+      movingMinDisplacementMeters: 1.3,
+      stationaryAccuracyMultiplier: 0.18,
+      maxAdaptiveDriftMeters: 6.0,
       minPaceWindowDistanceMeters: 4,
       stationarySpeedThresholdMps: 0.35,
-      maxHumanSpeedMps: 7.0,
-      kalmanProcessNoiseMps: 2.8,
+      maxHumanSpeedMps: 4.5,
+      maxAccelerationMps2: 3.5,
+      kalmanProcessNoiseMps: 1.1,
     };
   }
   return { ...DEFAULT_GPS_CONFIG };
@@ -235,7 +260,9 @@ export function isValidRawPosition(rawPos: unknown): rawPos is RawPosition {
   const { lat, lng, accuracy, timestampMs } = rawPos as Partial<RawPosition>;
   if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) return false;
   if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) return false;
-  if (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0) return false;
+  // Reject Null Island (0, 0) uninitialized GPS coordinates
+  if (Math.abs(lat) < 1e-7 && Math.abs(lng) < 1e-7) return false;
+  if (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy <= 0) return false;
   if (typeof timestampMs !== 'number' || !Number.isFinite(timestampMs) || timestampMs <= 0) {
     return false;
   }
@@ -339,7 +366,8 @@ export function computeInterpolatedLaps({
 
   const newLaps: LapSplit[] = [];
   let boundaryMovingMs = lastLapBoundaryMovingMs;
-  let nextLapNumber = existingLaps.length + 1;
+  const existingAutoLaps = existingLaps.filter((lap) => !lap.isManual);
+  let nextLapNumber = existingAutoLaps.length + 1;
   let targetDist = nextLapNumber * lapUnit;
 
   while (newDistMeters >= targetDist) {
@@ -371,7 +399,7 @@ export function computeInterpolatedLaps({
 
 export function isConsistentOutlierSequence(
   pts: ReadonlyArray<{ lat: number; lng: number; timestampMs: number }>,
-  maxPairSpeedMps = 25
+  maxPairSpeedMps = 10.0
 ): boolean {
   if (pts.length < 3) return false;
   for (let i = 1; i < pts.length; i += 1) {

@@ -16,6 +16,7 @@ interface RouteMapViewProps {
   snap: WorkoutSnapshot;
   manager: WorkoutManager;
   guideRoute: ImportedGpxRoute | null;
+  isScreenLocked?: boolean;
   onImportGpxFile: (file: File) => void;
   onClearGuideRoute: () => void;
 }
@@ -24,6 +25,7 @@ function RouteMapViewBase({
   snap,
   manager,
   guideRoute,
+  isScreenLocked = false,
   onImportGpxFile,
   onClearGuideRoute,
 }: RouteMapViewProps) {
@@ -58,7 +60,7 @@ function RouteMapViewBase({
 
   useEffect(() => {
     const renderer = rendererRef.current;
-    if (!renderer) return;
+    if (!renderer || isScreenLocked) return;
     const isPreRun = snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
     const rafId = requestAnimationFrame(() => {
       renderer.render({
@@ -77,6 +79,7 @@ function RouteMapViewBase({
     snap.isOnline,
     snap.state,
     isDaylight,
+    isScreenLocked,
     expanded,
     snap.segments,
     snap.userPosition,
@@ -262,6 +265,7 @@ export const RouteMapView = memo(RouteMapViewBase, (prev, next) => {
   return (
     prev.manager === next.manager &&
     prev.guideRoute === next.guideRoute &&
+    Boolean(prev.isScreenLocked) === Boolean(next.isScreenLocked) &&
     a.routeVersion === b.routeVersion &&
     a.positionVersion === b.positionVersion &&
     a.isOnline === b.isOnline &&

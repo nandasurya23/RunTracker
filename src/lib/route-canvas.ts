@@ -35,6 +35,10 @@ export class RouteCanvasRenderer {
   private attributionEl: HTMLElement | null;
   private ctx: CanvasRenderingContext2D | null;
   private tileCache = new Map<string, TileCacheEntry>();
+  private segmentPathCache = new Map<
+    number,
+    { zoom: number; pointCount: number; runs: Array<{ phase: string; worldPts: ScreenPoint[] }> }
+  >();
   private followUser = true;
   private zoom = 16;
   private center: { lat: number; lng: number } | null = null;
@@ -56,6 +60,7 @@ export class RouteCanvasRenderer {
     }
     this.lastRenderArgs = null;
     this.tileCache.clear();
+    this.segmentPathCache.clear();
   }
 
   redraw(): void {
@@ -342,6 +347,10 @@ export class RouteCanvasRenderer {
     let lastPt: RoutePoint | null = null;
     let totalPts = 0;
 
+    if (segments.length === 0 && this.segmentPathCache.size > 0) {
+      this.segmentPathCache.clear();
+    }
+
     for (const seg of segments) {
       const pts = seg.points || [];
       if (pts.length === 0) continue;
@@ -350,35 +359,47 @@ export class RouteCanvasRenderer {
       totalPts += pts.length;
 
       if (pts.length >= 2) {
-        const toScreen = (pt: RoutePoint): ScreenPoint => {
-          const wPt = projectToWorldPx(pt.lat, pt.lng, activeZoom);
-          return { x: wPt.x + offsetX, y: wPt.y + offsetY };
-        };
+        const cached = this.segmentPathCache.get(seg.segmentIndex);
+        let worldRuns: Array<{ phase: string; worldPts: ScreenPoint[] }>;
 
-        const runs: Array<{ phase: string; simplified: ScreenPoint[] }> = [];
-        let activePhase: string =
-          pts[1].phaseType || pts[0].phaseType || INTERVAL_PHASES.RUN;
-        let runPts: ScreenPoint[] = [toScreen(pts[0])];
+        if (cached && cached.zoom === activeZoom && cached.pointCount === pts.length) {
+          worldRuns = cached.runs;
+        } else {
+          worldRuns = [];
+          let activePhase: string =
+            pts[1].phaseType || pts[0].phaseType || INTERVAL_PHASES.RUN;
+          let runPts: ScreenPoint[] = [projectToWorldPx(pts[0].lat, pts[0].lng, activeZoom)];
 
-        for (let i = 1; i < pts.length; i += 1) {
-          const ptPhase: string = pts[i].phaseType || INTERVAL_PHASES.RUN;
-          const sp = toScreen(pts[i]);
-          runPts.push(sp);
-          if (ptPhase !== activePhase) {
-            runs.push({
-              phase: activePhase,
-              simplified: simplifyScreenPointsRDP(runPts, 1.8),
-            });
-            activePhase = ptPhase;
-            runPts = [sp];
+          for (let i = 1; i < pts.length; i += 1) {
+            const ptPhase: string = pts[i].phaseType || INTERVAL_PHASES.RUN;
+            const wp = projectToWorldPx(pts[i].lat, pts[i].lng, activeZoom);
+            runPts.push(wp);
+            if (ptPhase !== activePhase) {
+              worldRuns.push({
+                phase: activePhase,
+                worldPts: simplifyScreenPointsRDP(runPts, 1.8),
+              });
+              activePhase = ptPhase;
+              runPts = [wp];
+            }
           }
-        }
-        if (runPts.length >= 2) {
-          runs.push({
-            phase: activePhase,
-            simplified: simplifyScreenPointsRDP(runPts, 1.8),
+          if (runPts.length >= 2) {
+            worldRuns.push({
+              phase: activePhase,
+              worldPts: simplifyScreenPointsRDP(runPts, 1.8),
+            });
+          }
+          this.segmentPathCache.set(seg.segmentIndex, {
+            zoom: activeZoom,
+            pointCount: pts.length,
+            runs: worldRuns,
           });
         }
+
+        const runs = worldRuns.map((r) => ({
+          phase: r.phase,
+          simplified: r.worldPts.map((wp) => ({ x: wp.x + offsetX, y: wp.y + offsetY })),
+        }));
 
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';

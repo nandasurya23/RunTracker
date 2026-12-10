@@ -17,6 +17,18 @@
   background-color: var(--color-phase-run-tint);
 }
 
+.pill-mode[data-mode="interval"] {
+  color: var(--color-semantic-warning);
+  border-color: var(--color-semantic-warning);
+  background-color: var(--color-semantic-warning-tint);
+}
+
+.pill-mode[data-mode="tempo"] {
+  color: var(--color-phase-cooldown);
+  border-color: var(--color-phase-cooldown);
+  background-color: var(--color-phase-cooldown-tint);
+}
+
 .mode-selector-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

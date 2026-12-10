@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v5';
+const CACHE_NAME = 'paceline-v7';
 
 const APP_SHELL_URLS = [
   '/',
@@ -11,12 +11,22 @@ const APP_SHELL_URLS = [
 
 const REMIXICON_CDN_ORIGIN = 'https://cdn.jsdelivr.net';
 const REMIXICON_CDN_PREFIX = '/npm/remixicon@4.5.0/';
+const REMIXICON_CSS_URL = `${REMIXICON_CDN_ORIGIN}${REMIXICON_CDN_PREFIX}fonts/remixicon.css`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_URLS))
+      .then(async (cache) => {
+        await cache.addAll(APP_SHELL_URLS);
+        // Best-effort precache Remixicon CSS so icons remain available even on immediate cold offline launch
+        try {
+          const res = await fetch(REMIXICON_CSS_URL, { mode: 'cors' });
+          if (res && res.ok) await cache.put(REMIXICON_CSS_URL, res);
+        } catch {
+          // Non-fatal when installing offline
+        }
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -69,24 +79,42 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for immutable hashed Next.js static bundles
-  if (url.pathname.startsWith('/_next/static/')) {
+  // Cache-first for immutable hashed Next.js static bundles and offline neural audio voice packs
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/audio/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
+        return fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => Response.error());
       })
     );
     return;
   }
 
-  // Stale-While-Revalidate for navigations & app shell: instant PWA cold launch + background update
+  // Network-First with cache fallback for HTML navigations to prevent ChunkLoadError after deployments,
+  // and Stale-While-Revalidate for other same-origin assets.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((c) => c || caches.match('/')))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

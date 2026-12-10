@@ -1,0 +1,412 @@
+import { ACTIVITY_MODES } from './interval-presets';
+import { WORKOUT_EVENTS, type SpeechPayload, type WorkoutEvent } from './audio-patterns';
+
+export type VoicePackLang = 'id' | 'en';
+
+const SENTENCE_PAUSE_CLIPS = new Set<string>([
+  'ev_start',
+  'ev_walk_start',
+  'ev_paused',
+  'ev_resumed',
+  'ev_auto_paused',
+  'ev_auto_resumed',
+  'ev_finished',
+  'ev_km_done',
+  'u_per_km',
+  'ev_run',
+  'ev_walk',
+  'ev_warmup',
+  'ev_work',
+  'ev_recovery',
+  'ev_tempo',
+  'ev_cooldown',
+  'ev_complete',
+  'ev_too_fast',
+  'ev_too_slow',
+  'ev_on_pace',
+  'ev_halfway',
+  'ev_final_kick',
+  'ev_goal_done',
+  'ev_hydration',
+  'ev_breath',
+  'ev_faster',
+  'ev_slower',
+  'ev_ahead',
+  'ev_behind',
+]);
+
+const EXACT_HUNDRED_CLIPS = new Set<number>([100, 200, 400, 500, 800]);
+
+/**
+ * Converts a non-negative integer into natural concatenative clip IDs (0..59 + exact hundreds).
+ * Both Indonesian ("dua puluh" + "empat") and English ("twenty" + "four") share identical structure.
+ */
+export function buildNumberClipIds(raw: number): string[] {
+  if (!Number.isFinite(raw)) return ['num_0'];
+  const n = Math.max(0, Math.round(raw));
+  if (EXACT_HUNDRED_CLIPS.has(n)) return [`num_${n}`];
+  if (n <= 20) return [`num_${n}`];
+  if (n < 60) {
+    const tens = Math.floor(n / 10) * 10;
+    const ones = n % 10;
+    return ones === 0 ? [`num_${tens}`] : [`num_${tens}`, `num_${ones}`];
+  }
+  // Cap smoothly at 59 for safety on single-component numbers
+  return ['num_50', 'num_9'];
+}
+
+export function buildDurationClipIds(totalSecRaw: number): string[] {
+  const totalSec = Math.max(0, Math.round(totalSecRaw));
+  if (totalSec === 0) return [];
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const out: string[] = [];
+  if (mins > 0) {
+    out.push(...buildNumberClipIds(Math.min(59, mins)));
+    out.push(mins === 1 ? 'u_min' : 'u_min_pl');
+  }
+  if (secs > 0) {
+    out.push(...buildNumberClipIds(secs));
+    out.push(secs === 1 ? 'u_sec' : 'u_sec_pl');
+  }
+  return out;
+}
+
+export function buildPaceClipIds(secPerKm: number | null | undefined): string[] {
+  if (typeof secPerKm !== 'number' || !Number.isFinite(secPerKm) || secPerKm <= 0) {
+    return [];
+  }
+  const total = Math.round(secPerKm);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  const out: string[] = [];
+  out.push(...buildNumberClipIds(Math.min(59, mins)));
+  out.push(mins === 1 ? 'u_min' : 'u_min_pl');
+  if (secs > 0) {
+    out.push(...buildNumberClipIds(secs));
+    out.push(secs === 1 ? 'u_sec' : 'u_sec_pl');
+  }
+  out.push('u_per_km');
+  return out;
+}
+
+export function buildDistanceMetersClipIds(metersRaw: number): string[] {
+  const meters = Math.max(0, Math.round(metersRaw));
+  if (meters >= 1000 && meters % 1000 === 0) {
+    const km = meters / 1000;
+    return [...buildNumberClipIds(km), km === 1 ? 'u_km' : 'u_km_pl'];
+  }
+  if (EXACT_HUNDRED_CLIPS.has(meters)) {
+    return [`num_${meters}`, 'u_m'];
+  }
+  if (meters >= 1000) {
+    const tenths = Math.round(meters / 100);
+    const whole = Math.floor(tenths / 10);
+    const frac = tenths % 10;
+    if (frac === 0) {
+      return [...buildNumberClipIds(whole), whole === 1 ? 'u_km' : 'u_km_pl'];
+    }
+    return [...buildNumberClipIds(whole), 'u_point', `num_${frac}`, 'u_km_pl'];
+  }
+  return [...buildNumberClipIds(Math.min(59, Math.round(meters / 10) * 10)), 'u_m'];
+}
+
+/**
+ * Builds the exact ordered sequence of pre-recorded clip IDs for any PACELINE workout event.
+ * Works identically for both `id` (id-ID-GadisNeural) and `en` (en-US-AvaNeural).
+ */
+export function buildEventClipIds(
+  eventType: WorkoutEvent | string,
+  payload: SpeechPayload = {}
+): string[] {
+  switch (eventType) {
+    case WORKOUT_EVENTS.WORKOUT_STARTED: {
+      if (payload.activityMode === ACTIVITY_MODES.WALK) return ['ev_walk_start'];
+      const out = ['ev_start'];
+      if (payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase) {
+        out.push(payload.initialPhase === 'walk' ? 'ev_walk' : 'ev_run');
+        out.push(...buildDurationClipIds(payload.durationSec || 60));
+      } else if (
+        (payload.activityMode === ACTIVITY_MODES.INTERVAL ||
+          payload.activityMode === ACTIVITY_MODES.TEMPO) &&
+        payload.initialPhase
+      ) {
+        if (payload.initialPhase === 'warmup') out.push('ev_warmup');
+        else if (payload.initialPhase === 'tempo') out.push('ev_tempo');
+        else if (payload.initialPhase === 'work') out.push('ev_work');
+        if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
+          out.push(...buildDistanceMetersClipIds(payload.distanceTargetMeters));
+        } else if (payload.durationSec && payload.durationSec > 0) {
+          out.push(...buildDurationClipIds(payload.durationSec));
+        }
+      }
+      return out;
+    }
+    case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
+      const km = Math.max(1, Math.round(payload.lapNumber ?? 1));
+      const out: string[] = ['u_km', ...buildNumberClipIds(km), 'ev_km_done'];
+      const paceClips = buildPaceClipIds(payload.splitPaceSecPerKm);
+      if (paceClips.length > 0) {
+        out.push('ev_pace', ...paceClips);
+      }
+      if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
+        if (payload.splitDeltaSec <= -4) out.push('ev_faster');
+        else if (payload.splitDeltaSec >= 4) out.push('ev_slower');
+      }
+      if (
+        typeof payload.etaFinishSec === 'number' &&
+        Number.isFinite(payload.etaFinishSec) &&
+        payload.etaFinishSec >= 60 &&
+        payload.etaFinishSec < 3600
+      ) {
+        out.push('ev_eta', ...buildDurationClipIds(Math.round(payload.etaFinishSec / 10) * 10));
+      }
+      return out;
+    }
+    case WORKOUT_EVENTS.WORKOUT_PAUSED:
+      return ['ev_paused'];
+    case WORKOUT_EVENTS.WORKOUT_RESUMED:
+      return ['ev_resumed'];
+    case WORKOUT_EVENTS.AUTO_PAUSED:
+      return ['ev_auto_paused'];
+    case WORKOUT_EVENTS.AUTO_RESUMED:
+      return ['ev_auto_resumed'];
+    case WORKOUT_EVENTS.WORKOUT_FINISHED: {
+      const out = ['ev_finished'];
+      const distKm = Math.max(0, (payload.distanceMeters || 0) / 1000);
+      if (distKm >= 0.1) {
+        const tenths = Math.round(distKm * 10);
+        const whole = Math.floor(tenths / 10);
+        const frac = tenths % 10;
+        out.push('ev_total_dist', ...buildNumberClipIds(whole));
+        if (frac > 0) out.push('u_point', `num_${frac}`);
+        out.push(whole === 1 && frac === 0 ? 'u_km' : 'u_km_pl');
+      }
+      const avgClips = buildPaceClipIds(payload.averagePaceSecPerKm);
+      if (avgClips.length > 0) {
+        out.push('ev_avg_pace', ...avgClips);
+      }
+      return out;
+    }
+    case WORKOUT_EVENTS.PHASE_RUN:
+      return [
+        'ev_round',
+        ...buildNumberClipIds(payload.round ?? 1),
+        'ev_run',
+        ...buildDurationClipIds(payload.durationSec || 60),
+      ];
+    case WORKOUT_EVENTS.PHASE_WALK:
+      return ['ev_walk', ...buildDurationClipIds(payload.durationSec || 60)];
+    case WORKOUT_EVENTS.PHASE_WARMUP:
+      return ['ev_warmup', ...buildDurationClipIds(payload.durationSec || 180)];
+    case WORKOUT_EVENTS.PHASE_WORK: {
+      const out = ['ev_round', ...buildNumberClipIds(payload.round ?? 1), 'ev_work'];
+      if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
+        out.push(...buildDistanceMetersClipIds(payload.distanceTargetMeters));
+      } else {
+        out.push(...buildDurationClipIds(payload.durationSec || 60));
+      }
+      return out;
+    }
+    case WORKOUT_EVENTS.PHASE_RECOVERY: {
+      const out = ['ev_recovery'];
+      if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
+        out.push(...buildDistanceMetersClipIds(payload.distanceTargetMeters));
+      } else {
+        out.push(...buildDurationClipIds(payload.durationSec || 60));
+      }
+      return out;
+    }
+    case WORKOUT_EVENTS.PHASE_TEMPO:
+      return ['ev_tempo', ...buildDurationClipIds(payload.durationSec || 900)];
+    case WORKOUT_EVENTS.PHASE_COOLDOWN:
+      return ['ev_cooldown', ...buildDurationClipIds(payload.durationSec || 120)];
+    case WORKOUT_EVENTS.COOLDOWN_HALFWAY:
+      return [...buildDurationClipIds(payload.remainingSec || 60)];
+    case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
+    case WORKOUT_EVENTS.GUIDE_COMPLETE:
+      return ['ev_complete'];
+    case WORKOUT_EVENTS.TEMPO_PACE_ON:
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_ON:
+      return ['ev_on_pace'];
+    case WORKOUT_EVENTS.TEMPO_PACE_FAST:
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_FAST:
+      return ['ev_too_fast'];
+    case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
+      return ['ev_too_slow'];
+    case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
+      return ['ev_halfway'];
+    case WORKOUT_EVENTS.FINAL_KICK:
+      return ['ev_final_kick'];
+    case WORKOUT_EVENTS.GOAL_COMPLETED:
+      return ['ev_goal_done'];
+    case WORKOUT_EVENTS.HYDRATION_REMINDER:
+      return ['ev_hydration'];
+    case WORKOUT_EVENTS.BREATH_CHECK:
+      return ['ev_breath'];
+    case WORKOUT_EVENTS.MANUAL_LAP:
+      return [
+        'ev_lap',
+        ...buildNumberClipIds(payload.lapNumber ?? 1),
+        ...buildDurationClipIds(payload.durationSec || 0),
+      ];
+    case WORKOUT_EVENTS.PACER_UPDATE: {
+      const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
+      if (payload.pacerStatus === 'ahead' && absM >= 5 && absM <= 59) {
+        return [...buildNumberClipIds(absM), 'ev_ahead'];
+      }
+      if (payload.pacerStatus === 'behind' && absM >= 5 && absM <= 59) {
+        return [...buildNumberClipIds(absM), 'ev_behind'];
+      }
+      return ['ev_on_pace'];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * Finds exact sample-accurate non-silent bounds in a decoded AudioBuffer so
+ * concatenated words flow naturally without awkward dead-air gaps.
+ */
+export function findAudioTrimBounds(
+  channelData: Float32Array,
+  sampleRate: number,
+  threshold = 0.014
+): { startSec: number; durationSec: number } {
+  const len = channelData.length;
+  if (len === 0 || sampleRate <= 0) return { startSec: 0, durationSec: 0 };
+
+  let first = 0;
+  while (first < len && Math.abs(channelData[first]) < threshold) {
+    first += 1;
+  }
+  let last = len - 1;
+  while (last > first && Math.abs(channelData[last]) < threshold) {
+    last -= 1;
+  }
+
+  // Keep tiny 12ms safety pad on edges so consonants are never clipped
+  const padSamples = Math.round(sampleRate * 0.012);
+  const startSample = Math.max(0, first - padSamples);
+  const endSample = Math.min(len - 1, last + padSamples);
+  const startSec = startSample / sampleRate;
+  const durationSec = Math.max(0.05, (endSample - startSample) / sampleRate);
+  return { startSec, durationSec };
+}
+
+interface CachedClip {
+  buffer: AudioBuffer;
+  startSec: number;
+  durationSec: number;
+}
+
+/**
+ * Plays pre-recorded neural voice clips via Web Audio API (`AudioBufferSourceNode`).
+ * Completely immune to iOS Safari SpeechSynthesis lockups & missing Indonesian OS voices.
+ */
+export class VoicePackPlayer {
+  private cache = new Map<string, CachedClip>();
+  private inFlight = new Map<string, Promise<CachedClip | null>>();
+  private activeSources: AudioBufferSourceNode[] = [];
+  private playGeneration = 0;
+
+  async #loadClip(
+    audioCtx: AudioContext,
+    lang: VoicePackLang,
+    clipId: string
+  ): Promise<CachedClip | null> {
+    const key = `${lang}/${clipId}`;
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+
+    const existing = this.inFlight.get(key);
+    if (existing) return existing;
+
+    const loader = (async (): Promise<CachedClip | null> => {
+      if (typeof fetch !== 'function') return null;
+      try {
+        const res = await fetch(`/audio/${lang}/${clipId}.mp3`);
+        if (!res.ok) return null;
+        const arrayBuf = await res.arrayBuffer();
+        const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        const trim = findAudioTrimBounds(decoded.getChannelData(0), decoded.sampleRate);
+        const entry: CachedClip = { buffer: decoded, ...trim };
+        this.cache.set(key, entry);
+        return entry;
+      } catch {
+        return null;
+      } finally {
+        this.inFlight.delete(key);
+      }
+    })();
+
+    this.inFlight.set(key, loader);
+    return loader;
+  }
+
+  stop(): void {
+    this.playGeneration += 1;
+    for (const src of this.activeSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    }
+    this.activeSources = [];
+  }
+
+  async preloadEssentials(audioCtx: AudioContext, lang: VoicePackLang): Promise<void> {
+    const essentials = ['ev_start', 'ev_paused', 'ev_resumed', 'ev_km_done', 'u_km', 'ev_pace'];
+    await Promise.all(essentials.map((id) => this.#loadClip(audioCtx, lang, id)));
+  }
+
+  async playSequence(
+    audioCtx: AudioContext,
+    lang: VoicePackLang,
+    clipIds: readonly string[],
+    startDelayMs = 0,
+    interrupt = true
+  ): Promise<boolean> {
+    if (clipIds.length === 0) return false;
+    if (interrupt) {
+      this.stop();
+    }
+    const gen = this.playGeneration;
+
+    const loaded = await Promise.all(clipIds.map((id) => this.#loadClip(audioCtx, lang, id)));
+    if (gen !== this.playGeneration) return true; // superseded cleanly
+    if (loaded.some((c) => c === null)) return false; // fall back to TTS if any clip missing
+
+    try {
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+      let cursor = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
+      for (let i = 0; i < loaded.length; i += 1) {
+        const clip = loaded[i]!;
+        const id = clipIds[i];
+        const src = audioCtx.createBufferSource();
+        const gain = audioCtx.createGain();
+        src.buffer = clip.buffer;
+        gain.gain.value = 1.05;
+        src.connect(gain);
+        gain.connect(audioCtx.destination);
+        src.start(cursor, clip.startSec, clip.durationSec);
+        this.activeSources.push(src);
+        src.onended = () => {
+          const idx = this.activeSources.indexOf(src);
+          if (idx >= 0) this.activeSources.splice(idx, 1);
+        };
+        const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.14 : 0.045;
+        cursor += clip.durationSec + gapSec;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

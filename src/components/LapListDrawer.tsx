@@ -14,8 +14,11 @@ interface LapListDrawerProps {
 export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
   const [tab, setTab] = useState<SplitsTabMode>('intervals');
   if (!open) return null;
-  const isRunWalk = snap.activityMode === ACTIVITY_MODES.RUN_WALK;
-  const activeTab: SplitsTabMode = isRunWalk ? tab : 'laps';
+  const hasStructuredSplits =
+    snap.activityMode === ACTIVITY_MODES.RUN_WALK ||
+    snap.activityMode === ACTIVITY_MODES.INTERVAL ||
+    snap.activityMode === ACTIVITY_MODES.TEMPO;
+  const activeTab: SplitsTabMode = hasStructuredSplits ? tab : 'laps';
 
   return (
     <div
@@ -43,7 +46,7 @@ export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
           </button>
         </div>
 
-        <div className="segmented-tabs" hidden={!isRunWalk}>
+        <div className="segmented-tabs" hidden={!hasStructuredSplits}>
           <button
             type="button"
             className="tab-chip"

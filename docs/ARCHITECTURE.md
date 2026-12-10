@@ -1,14 +1,14 @@
 # Technical Architecture Document
-## Mobile-First Web Running Tracker — MVP V1.1
+## PACELINE — Mobile-First PWA GPS Running Tracker (V3.0)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 1.1 (MVP V1.1 — Multi-Mode: Run, Walk & Run-Walk + Cooldown) |
+| **Versi Dokumen** | 3.0 (GPS Engine 3.0 — Run, Walk, Run-Walk, Interval & Tempo) |
 | **Sumber Kebenaran Utama** | [docs/PRD.md](./PRD.md) |
-| **Status** | Approved untuk Implementasi Prototype & Produksi |
-| **Tanggal** | 9 Desember 2026 |
-| **Platform Target** | Mobile Web Browser (Android Chrome & iOS Safari / WebKit) |
-| **Fokus Fase** | Desain Arsitektur Teknis, Algoritma Multi-Mode & Ketahanan Offline |
+| **Status** | Production Implementation Reference (Synced with Codebase) |
+| **Tanggal** | 10 Desember 2026 |
+| **Platform Target** | Mobile Web Browser & PWA (Android Chrome & iOS Safari / Standalone PWA) |
+| **Fokus Fase** | GPS Engine 3.0 (ENU Kalman, Signal/Motion FSM, Dual Telemetry), Multi-Mode & Offline Resilience |
 
 ---
 
@@ -34,7 +34,7 @@ Berdasarkan [docs/PRD.md](./PRD.md), arsitektur sistem dirancang dengan prinsip 
 | **Tailwind CSS** | *Utility-first styling* untuk tata letak *mobile-first*, kontras tinggi luar ruangan, dan ukuran target sentuh minimal 44×44 px. | Ukuran CSS akhir kecil melalui *purging* otomatis tanpa *runtime CSS-in-JS overhead* saat *timer* berdetak tiap detik. |
 | **Browser Geolocation API** | Sumber koordinat (`latitude`, `longitude`, `accuracy`, `timestamp`) via `watchPosition` dengan `enableHighAccuracy: true`. | Satu-satunya API standar browser mobile untuk mengakses GPS perangkat secara langsung tanpa aplikasi native. |
 | **IndexedDB (Native)** | Penyimpanan lokal persisten untuk *auto-save* sesi aktif, titik GPS (*append-only*), riwayat aktivitas selesai, dan preferensi. | Kapasitas jauh lebih besar dan asinkron dibanding `localStorage` (tidak memblokir *main thread*). Menggunakan *typed Promise wrapper* internal (~100–150 baris) alih-alih ORM/Dexie untuk menjaga ukuran bundle minimal. |
-| **MapLibre GL JS** | *Rendering* peta interaktif berbasis WebGL dan garis rute (*GeoJSON line source*) secara imperatif. | Mendukung pembaruan sumber GeoJSON (`source.setData()`) langsung di luar siklus *render* React serta dapat menggambar *polyline* rute pada kanvas bersih meskipun *tile* jaringan gagal dimuat saat offline. |
+| **HTML5 Canvas 2D (`RouteCanvasRenderer`)** | *Rendering* peta interaktif Web Mercator, garis rute multi-segmen/multi-fase, dan *Route Builder* secara imperatif di luar React dengan zero dependency eksternal. | Menggunakan cache proyeksi & *Ramer-Douglas-Peucker* (*world-pixel*) per segmen/zoom serta jeda redraw otomatis saat Pocket Lock aktif agar hemat CPU/GPU/baterai dan tetap menampilkan rute bersih saat offline. |
 | **OpenStreetMap (OSM)** | Sumber *map tiles* latar belakang saat perangkat memiliki koneksi internet. | Sumber data peta terbuka tanpa kunci API berbayar untuk tahap prototipe/MVP awal, dengan URL *tile server* yang dapat dikonfigurasi dan atribusi wajib sesuai kebijakan OSM. |
 | **Web Audio API** | Sintesis *tone/chime* lokal secara programatik (*oscillator/gain*) untuk 5 event workout. | Bekerja 100% offline tanpa mengunduh file audio `.mp3/.wav` eksternal dan latensi sangat rendah setelah di-`unlock` pada ketukan tombol *Start*. |
 | **SpeechSynthesis API** | Pengumuman suara (*voice announcement*) untuk event sesi dan *split* tiap 1 KM. | API bawaan browser tanpa beban aset atau panggilan jaringan *TTS cloud*; ditangani dengan antrean (*queue*) dan deteksi *localService*. |
@@ -531,95 +531,51 @@ $$a = \sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\l
 
 $$d = 2 R \cdot \operatorname{atan2}\left(\sqrt{a}, \sqrt{1 - a}\right)$$
 
-### 6.3 Mekanisme Filtering GPS
+### 6.3 Mekanisme Filtering GPS (GPS Engine 3.0)
 
-1. **Accuracy Gate & Accuracy Indicator**:
-   - Setiap posisi membawa `coords.accuracy` (radius kepercayaan 68% dalam meter).
-   - Titik dengan `accuracy > maxAcceptedAccuracyMeters` (default terkonfigurasi: `35 m`) ditolak dari perhitungan jarak dan rute, namun tetap memperbarui indikator visual akurasi agar pengguna tahu sinyal sedang lemah.
-   - Kategori indikator akurasi (`GpsAccuracyLevel`):
-     - `GOOD`: `accuracy <= 12 m`
-     - `FAIR`: `12 m < accuracy <= 25 m`
-     - `POOR`: `25 m < accuracy <= 35 m`
-     - `UNAVAILABLE`: `accuracy > 35 m` atau sinyal belum diterima / *timeout*.
-2. **Timestamp Monotonicity Gate**:
-   - Browser mobile terkadang mengirimkan posisi *cached* dengan `timestamp <= lastTimestamp`. Titik dengan `deltaTimeMs = currentTs - prevTs < minDeltaTimeMs` diabaikan agar pembagian kecepatan tidak meledak (`division by zero`).
-3. **Outlier & Teleportation Spike Rejection**:
-   - Kecepatan segmen dihitung murni berbasis timestamp: $v = \frac{d}{\Delta t_{\text{detik}}}$.
-   - Jika $v > \text{maxHumanSpeedMps}$ (default `8.5 m/s` ≈ `30.6 km/h`, kecepatan *sprint* elit yang jauh di atas kecepatan lari normal), titik ditolak sebagai lonjakan GPS (*spike*).
-   - Selain itu, apabila satu titik melewati ambang lonjakan tetapi titik berikutnya kembali ke jalur normal, *anchor* tetap berada di titik valid terakhir sehingga lonjakan tidak merusak rute.
-4. **Stationary Drift Suppression (Meredam Drift Saat Diam)**:
-   - Saat pelari berhenti di lampu merah tanpa menekan *Pause*, koordinat GPS tetap bergeser acak 1–5 meter.
-   - Ambang perpindahan minimum adaptif dihitung sebagai:
-     $$d_{\min} = \max\left(\text{minDisplacementMeters},\; \min\left(\text{accuracy} \times \text{accuracyMultiplier},\; \text{maxAdaptiveDriftMeters}\right)\right)$$
-   - Titik hanya diterima sebagai pergerakan jika $d \ge d_{\min}$ **dan** kecepatan $v \ge \text{stationarySpeedThresholdMps}$ (default `0.65 m/s` pada `run`/`run_walk`, `0.35 m/s` pada `walk`).
-   - Selama posisi masih di dalam radius *drift* dari *anchor*, *anchor* tidak digeser sehingga *drift* bolak-balik tidak terakumulasi menjadi ratusan meter palsu.
-5. **Anti-Zig-Zag (Accuracy-Weighted 2D Kalman Filter & Micro-Backtrack Gate)**:
-   - Setiap koordinat yang lolos validasi akurasi dan batas kecepatan disaring melalui **2D Kalman Filter** (`GpsKalmanFilter`) berbasis `accuracy` horizontal: titik berakurasi rapat (`±5–8 m`) diberi bobot tinggi agar belokan tetap presisi, sedangkan goyangan lateral dengan akurasi lemah (`±18–30 m`) diredam bobotnya. Filter berjalan mode `preview` terlebih dahulu sehingga titik *drift* yang ditolak tidak pernah mengotori state Kalman, dan di-reset bersih pada `Pause`/`Resume`.
-   - Ditambah **Micro-Backtrack Gate**: pantulan arah `~180°` jarak pendek (`< 10 m` dalam `≤ 2.5 s`) dengan akurasi lebih buruk dari titik sebelumnya ditolak agar tidak menimbulkan duri zig-zag saat HP terguncang di genggaman/saku.
-   - **Display-Only Visual Route Smoothing**: Kanvas peta menerapkan penyederhanaan piksel *Ramer-Douglas-Peucker* (`1.8 px`) dan kurva *Quadratic Bezier Midpoint* untuk tampilan garis mulus tanpa mengubah data jarak Haversine, Auto Lap, maupun koordinat ekspor GPX.
+1. **Coordinate Validity, Clock Normalization & iOS Precise Location Check** (`src/engines/gps-math.ts`, `src/engines/gps-state.ts`):
+   - Menolak koordinat keluar batas, *Null Island* `(0, 0)`, `accuracy <= 0`, dan `timestamp <= 0`.
+   - `TimestampNormalizer` menolak timestamp duplikat/mundur serta fix cache OS usang (`> 15 s` sebelum `receivedAtMs` pada fix pertama) dan melacak *clock skew*.
+   - `GpsSignalStateMachine` (`NO_SIGNAL`, `ACQUIRING`, `LOCKED`, `DEGRADED`, `LOST`, `RECOVERING`) mendeteksi kondisi **iOS Precise Location OFF** (`>= 3` fix beruntun dengan `accuracy >= 500 m`).
+2. **Accuracy-Aware 2D Local-ENU Constant-Velocity Kalman Filter** (`src/engines/gps-kalman.ts`):
+   - Memproyeksikan `(lat, lng)` ke koordinat kartesius meter lokal (*East-North-Up*) terhadap origin segmen.
+   - Menggunakan matriks kovarians 2×2 terpisah per sumbu dengan variansi pengukuran sejati $R = \max(\sigma_{\min}, \text{accuracy})^2$ (tanpa potongan `effAcc` maupun *gain floor*). Titik buruk (`35–48 m`) secara otomatis diredam kuat ($K \approx 0.05\text{–}0.15$) sementara titik rapat (`5–10 m`) tetap presisi di tikungan.
+   - Menghitung jarak inovasi **Mahalanobis** untuk menolak lonjakan multipath secara statistik (`mahalanobis > 4.5`).
+3. **Outlier, Acceleration Plausibility & Anti-Teleport Gap Recovery** (`src/engines/gps-engine.ts`):
+   - Kecepatan segmen dibatasi per mode (`9.5 m/s` pada `run`, `4.5 m/s` pada `walk`) ditambah gerbang akselerasi fisik (`5.0 m/s²` / `3.5 m/s²`).
+   - **Anti-Teleportasi**: Jika 3 outlier beruntun konsisten satu sama lain (mis. keluar terowongan atau pindah cluster multipath) atau terjadi *blind signal gap* (`rawGapMs > 15 s` dengan jarak `> 25 m` / `> 20 s`), sistem membuat **segmen baru (`segmentBreak: true`, `deltaMeters = 0`)** alih-alih menambahkan jarak lonjakan teleportasi.
+4. **Hysteresis Stationary Drift Suppression (`MotionStateMachine`)**:
+   - Memisahkan state `STATIONARY`, `STARTING`, `MOVING`, dan `STOPPING`.
+   - Saat `STATIONARY`, berlaku ambang drift ketat hingga `8.0 m` (`run`) / `6.0 m` (`walk`); saat sudah `MOVING`, berlaku ambang lanjutan lebih rapat (`1.6 m` / `1.3 m`) agar jogging pelan dan tikungan lintasan tetap akurat.
+   - Titik drift yang ditolak **tidak pernah** memperbarui wall-clock pace atau mempertahankan *phantom pace*.
+5. **Dual-Stream Raw Telemetry Preservation**:
+   - Setiap `TrackPoint` menyimpan koordinat terfilter + `rawLat`/`rawLng` + `altitudeMeters`, dan `RawTelemetryBuffer` menyimpan hingga 20.000 fix mentah lengkap beserta alasan terima/tolak untuk diagnostik & ekspor JSON (`exportRawGpsTelemetryJson()`).
+6. **Current Pace 3.0 & Pemisahan Auto Lap vs Manual Lap** (`src/engines/gps-pace.ts`, `src/engines/gps-math.ts`):
+   - `RollingPaceEstimator` menggunakan sub-span preferensi `>= 3.0 s` (fallback `>= 2.0 s` saat awal), **3-sample median filter** anti-spike, *adaptive EMA* (`0.30` stabil → `0.42–0.56` saat akselerasi/deselerasi terkonfirmasi), dan *confidence-gated Doppler fusion* (`accuracy <= 20 m`).
+   - Auto Lap 1 KM menghitung target & batas waktu secara terpisah dari Manual Lap (`isManual: true`), dan *Best KM / Best 1K PR* hanya mengevaluasi lap 1 KM penuh non-manual.
+   - `AutoPauseDetector` 3.0 terintegrasi dengan `MotionStateMachine`, kalibrasi mode `walk`/`run`, evaluasi berbasis timer tick saat GPS silent, dan konfirmasi 2-titik untuk *auto-resume*.
 
-### 6.4 Moving Time, Elapsed Time & Isolasi Pause
+### 6.7 Tabel Parameter Terkonfigurasi (`DEFAULT_GPS_CONFIG` — Engine 3.0)
 
-- **Elapsed Time**:
-  $$\text{elapsedTimeMs}(t) = \max\left(0,\; t - \text{startedAtMs}\right)$$
-- **Moving Time**:
-  - Ketika `RECORDING`:
-    $$\text{movingTimeMs}(t) = \text{accumulatedMovingTimeMs} + \left(t - \text{lastActiveSegmentStartMs}\right)$$
-  - Ketika `PAUSED` atau `FINISHED`:
-    $$\text{movingTimeMs} = \text{accumulatedMovingTimeMs}$$
-- **Invarian**: Karena akumulasi `movingTimeMs` hanya bertambah selama interval `RECORDING` dan dibatasi oleh `startedAtMs`, secara matematis selalu berlaku $\text{elapsedTimeMs} \ge \text{movingTimeMs}$.
-- Saat `RESUME`, `segmentIndex` dinaikkan (`+1`) dan *anchor* titik sebelumnya di-`reset`, sehingga perpindahan fisik apa pun selama jeda **tidak pernah** dihitung sebagai jarak atau digambar sebagai garis lurus.
+Seluruh nilai default di bawah ini disinkronkan dengan `src/engines/gps-math.ts`:
 
-### 6.5 Current Pace (Smoothed) & Average Pace
-
-1. **Smoothed Current Pace (`min/km`)**:
-   - **Dilarang** menghitung *current pace* dari satu pasang titik GPS saja karena derau 2–3 meter dalam selang 1 detik dapat membalikkan pace secara ekstrem.
-   - **Langkah 1 — Rolling Time/Distance Window**: Simpan antrean titik valid terbaru dalam jendela waktu `currentPaceWindowSeconds` (default `15 detik`). Hitung total jarak jendela $\Delta D_w$ dan selisih waktu $\Delta T_w$.
-   - **Langkah 2 — Validitas Minimum**: Jika $\Delta D_w < \text{minPaceWindowDistanceMeters}$ (default `15 m`) atau tidak ada titik bergerak baru melewati `currentPaceStaleTimeoutMs` (default `8000 ms`) atau status `PAUSED`, *current pace* dikembalikan sebagai `null` (ditampilkan jujur `--:--`).
-   - **Langkah 3 — Display-Only EMA Smoothing**: Kecepatan jendela $v_{\text{raw}} = \Delta D_w / (\Delta T_w / 1000)$ dihaluskan untuk tampilan saja menggunakan *Exponential Moving Average*:
-     $$v_{\text{smooth}} = \alpha \cdot v_{\text{raw}} + (1 - \alpha) \cdot v_{\text{prev}}$$
-     dengan $\alpha = \text{currentPaceEmaAlpha}$ (default `0.30`). Pace tampilan adalah $1000 / v_{\text{smooth}}$ detik per km, dibatasi rentang wajar tampilan atau `--:--` bila di luar batas gerak.
-2. **Average Pace (`min/km`)**:
-   - Dihitung secara **ketat dan konsisten** hanya dari total waktu gerak dan total jarak gerak:
-     $$\text{averagePaceSecPerKm} = \frac{\text{movingTimeMs} / 1000}{\text{movingDistanceMeters} / 1000}$$
-   - Tampil `--:--` apabila `movingDistanceMeters < minDistanceForAvgPaceMeters` (default `30 m`).
-   - *Smoothing* `Current Pace` **tidak pernah** memodifikasi `movingDistanceMeters`, `movingTimeMs`, maupun `averagePaceSecPerKm`.
-
-### 6.6 Auto Lap per 1 KM dengan Interpolasi Linier
-
-Untuk menghindari galat kumulatif saat satu pembaruan GPS melompati batas kilometer (misal dari `994 m` ke `1008 m`), setiap persimpangan kelipatan $K \cdot 1000\text{ m}$ dihitung dengan interpolasi linier antara titik valid ke-$(i-1)$ dengan jarak $D_{i-1}$ dan *moving time* $T_{i-1}$ menuju titik ke-$i$ dengan jarak $D_i$ dan *moving time* $T_i$:
-
-$$\alpha = \frac{K \cdot 1000 - D_{i-1}}{D_i - D_{i-1}}, \quad (0 < \alpha \le 1)$$
-
-$$T_{\text{lapEnd}}(K) = T_{i-1} + \alpha \cdot \left(T_i - T_{i-1}\right)$$
-
-$$\Delta T_{\text{lap}}(K) = T_{\text{lapEnd}}(K) - T_{\text{lapEnd}}(K - 1), \quad \text{dengan } T_{\text{lapEnd}}(0) = 0$$
-
-- **Keunggulan**: $\sum_{k=1}^{N} \Delta T_{\text{lap}}(k) = T_{\text{lapEnd}}(N)$ secara eksak tanpa *drift* pembulatan antar lap, dan perhitungan tetap valid jika satu lonjakan GPS sah melewati lebih dari satu batas (menggunakan `while` loop terhadap `nextTargetKm * 1000`).
-
-### 6.7 Tabel Parameter Terkonfigurasi (`GpsEngineConfig`)
-
-Seluruh nilai default di bawah ini berstatus **`[INFERENCE — Configurable & Testable]`**: disimpan pada satu objek konfigurasi `DEFAULT_GPS_CONFIG` sehingga dapat diuji dengan *unit test* maupun dikalibrasi tanpa mengubah logika inti.
-
-| Parameter | Nilai Default | Alasan Teknis & Fisik |
+| Parameter | Nilai Default (`run` / `walk`) | Alasan Teknis & Fisik |
 | :--- | :--- | :--- |
-| `maxAcceptedAccuracyMeters` | `35` m | Di ruang terbuka, GPS smartphone umumnya berada di 4–15 m; di area urban 20–30 m. Di atas 35 m risiko deviasi garis rute jauh lebih besar daripada sinyal gerak nyata. |
-| `accuracyTierThresholds` | `Good <= 12`, `Fair <= 25`, `Poor <= 35` m | Memberikan umpan balik jujur bagi pelari apakah sinyal sudah cukup rapat untuk lari sebelum menekan *Start*. |
-| `minDeltaTimeMs` | `800` ms | Mencegah *cached position* atau burst duplikat browser menyebabkan perhitungan kecepatan $\Delta d / \Delta t$ tidak stabil. |
-| `maxHumanSpeedMps` | `8.5` m/s (~`30.6 km/h` / pace `1:58/km`) | Jauh di atas kecepatan lari rekreasi hingga atlet jarak menengah, namun efektif membuang lonjakan *cell-tower/Wi-Fi jump* (yang sering menghasilkan >20–100 m/s). |
-| `minDisplacementMeters` | `3.0` m | Memfilter getaran *noise* mikro pada kecepatan GPS normal (~1 Hz) tanpa mengabaikan langkah lari sesungguhnya. |
-| `stationaryAccuracyMultiplier` | `0.35` | Saat akurasi buruk (mis. 25 m), *noise* diam lebih besar ($25 \times 0.35 = 8.75\text{ m}$); saat akurasi sangat baik (5 m), lantai `minDisplacementMeters` (`3.0 m`) tetap melindungi. |
-| `maxAdaptiveDriftMeters` | `8.0` m | Membatasi agar ambang adaptif tidak terlalu agresif membuang pergerakan pelari lambat ketika akurasi berada di kisaran 25–35 m. |
-| `stationarySpeedThresholdMps` | `0.65` m/s (`run`/`run_walk`), `0.35` m/s (`walk`) | Dikalibrasi per mode: mode `walk` memberi ruang untuk kecepatan jalan santai sementara tetap menahan *drift* diam; mode `run` menjaga ketatnya filter berhenti. |
-| `kalmanProcessNoiseMps` | `3.0` m/s (`run`/`run_walk`), `2.2` m/s (`walk`) | Menyeimbangkan kelenturan mengikuti tikungan tajam dengan peredaman goyangan tangan saat berlari/berjalan. |
-| `backtrackMaxDistanceMeters` / `backtrackMaxDeltaTimeMs` / `backtrackCosThreshold` | `10.0` m / `2500` ms / `-0.7` | Menahan pantulan arah balik tajam singkat berakurasi buruk agar tidak membentuk garis zig-zag/keriting saat HP bergetar. |
-| `maxHumanSpeedMps` | `8.5` m/s (`run`/`run_walk`), `4.5` m/s (`walk`) | Menolak lonjakan *spike/teleport* lebih ketat saat pengguna berjalan kaki (`4.5 m/s` ≈ `16.2 km/h`). |
-| `currentPaceWindowSeconds` | `15` s | Cukup panjang untuk meredam variasi akurasi antar detik (10–15 sampel), namun cukup responsif saat pelari mempercepat atau melambat. |
-| `minPaceWindowDistanceMeters` | `15` m | Mencegah pembagian jarak terlalu kecil pada awal lari atau saat hampir berhenti memunculkan pace ekstrem. |
-| `currentPaceEmaAlpha` | `0.30` | Menghaluskan transisi angka tampilan dari jendela 15 detik agar nyaman dibaca sekilas tanpa terasa lamban. |
-| `currentPaceStaleTimeoutMs` | `8000` ms | Jika tidak ada titik bergerak valid selama 8 detik, sistem jujur menampilkan `--:--` alih-alih menahan pace lama. |
-| `minDistanceForAvgPaceMeters` | `30` m | Menghindari angka *Average Pace* tidak realistis pada 3–5 detik pertama sesi dimulai. |
-| `autoSaveIntervalMs` | `5000` ms | Kompromi optimal antara batas kehilangan data maksimal (≤ 5 detik saat *crash* ekstrem) dan efisiensi baterai/I/O IndexedDB. |
+| `maxAcceptedAccuracyMeters` / `softAccuracyMaxMeters` | `35 m` / `48 m` | Lock awal mensyaratkan `<= 35 m`; saat `RECORDING`, fix `35–48 m` masuk tier `DEGRADED` dan diredam secara kuadratik oleh ENU Kalman ($R = \text{acc}^2$). |
+| `goodAccuracyMaxMeters` / `fairAccuracyMaxMeters` | `12 m` / `25 m` | Indikator jujur kualitas sinyal sebelum dan selama sesi lari. |
+| `minDeltaTimeMs` | `800 ms` | Mencegah burst duplikat browser memicu pembagian kecepatan tidak stabil. |
+| `maxHumanSpeedMps` | `9.5 m/s` (`run`), `4.5 m/s` (`walk`) | Mencakup sprint interval manusia sambil menolak lonjakan cell-tower/multipath. |
+| `maxAccelerationMps2` | `5.0 m/s²` (`run`), `3.5 m/s²` (`walk`) | Menyaring akselerasi non-fisik pada kecepatan tinggi. |
+| `minDisplacementMeters` / `movingMinDisplacementMeters` | `2.0 m` / `1.6 m` (`run`); `1.8 m` / `1.3 m` (`walk`) | Hysteresis antara kondisi diam dan kondisi bergerak aktif. |
+| `stationaryAccuracyMultiplier` / `maxAdaptiveDriftMeters` | `0.18` / `8.0 m` (`run`), `6.0 m` (`walk`) | Menahan *random walk* diam saat akurasi memburuk (25–48 m). |
+| `stationarySpeedThresholdMps` | `0.45 m/s` (`run`), `0.35 m/s` (`walk`) | Ambang kecepatan gerak minimum terkalibrasi per mode. |
+| `kalmanProcessNoiseMps` / `kalmanMinAccuracyMeters` | `1.4` (`run`) / `1.1` (`walk`), min acc `3.5 m` | Deviasi standar akselerasi model *constant-velocity* 2D ENU. |
+| `mahalanobisOutlierThreshold` | `4.5` | Batas inovasi statistik 2D untuk menolak multipath mendadak saat akurasi `> 12 m`. |
+| `maxSignalGapMs` | `15000 ms` | Celah raw fix `> 15 s` (dengan perpindahan `> 25 m` atau `> 20 s`) memicu *segment break* bersih. |
+| `currentPaceWindowSeconds` / `minPaceWindowDistanceMeters` | `10 s` / `5 m` (`run`), `4 m` (`walk`) | Jendela bergulir untuk sub-span `>= 3 s` + median 3 sampel. |
+| `currentPaceEmaAlpha` / `currentPaceStaleTimeoutMs` | `0.30` (adaptive up to `0.56`) / `8000 ms` | Stabil saat *cruising*, responsif saat perubahan pace nyata, jujur `--:--` saat stale. |
+| `minDistanceForAvgPaceMeters` / `autoLapDistanceMeters` | `15 m` / `1000 m` | Mencegah pace rata-rata ekstrem di meter pertama; auto lap tepat tiap 1 KM. |
+| `uiTickIntervalMs` / `autoSaveIntervalMs` | `1000 ms` / `5000 ms` | Efisiensi CPU/baterai 1 Hz display tick dengan *auto-save* IndexedDB berkala + *lifecycle flush*. |
 
 ---
 
@@ -742,88 +698,58 @@ Strategi pengujian dirancang berjenjang dari fungsi matematika murni hingga uji 
 
 ---
 
-## 11. Folder Structure
+## 11. Folder Structure (Actual Codebase — V3.0)
 
-Struktur direktori berbasis **Next.js App Router** dengan pemisahan tegas antara lapisan UI (`app/`, `components/`, `hooks/`) dan modul inti (*headless engines* di `engines/`):
+Struktur direktori aktual berbasis **Next.js App Router** dengan pemisahan tegas antara lapisan UI (`app/`, `components/`, `hooks/`) dan modul *headless* (`engines/`, `lib/`):
 
 ```text
-Runners/
+RunTracker/
 ├── docs/
-│   ├── PRD.md                                  # Sumber kebenaran produk (Phase 1)
-│   └── ARCHITECTURE.md                         # Dokumen arsitektur teknis ini (Phase 2)
+│   ├── PRD.md                                  # Dokumen kebutuhan produk
+│   ├── ARCHITECTURE.md                         # Dokumen arsitektur teknis (GPS Engine 3.0)
+│   └── UI-UX.md                                # Panduan desain UI/UX
 ├── public/
-│   └── manifest.webmanifest                    # Metadata mobile web ringan (opsional)
+│   ├── manifest.webmanifest                    # PWA manifest
+│   └── sw.js                                   # Service Worker (paceline-v6, Network-First navigasi)
 ├── src/
 │   ├── app/
-│   │   ├── layout.tsx                          # Root layout, viewport mobile-first & metadata
-│   │   ├── page.tsx                            # Entry point satu layar utama
-│   │   └── globals.css                         # Tailwind CSS & utility keterbacaan luar ruangan
-│   ├── config/
-│   │   ├── gps.config.ts                       # DEFAULT_GPS_CONFIG (parameter terukur & terdokumentasi)
-│   │   └── map.config.ts                       # Konfigurasi sumber tile OSM & gaya garis rute
-│   ├── types/
-│   │   ├── workout.ts                          # State enum, snapshot UI, event domain
-│   │   ├── gps.ts                              # Raw/Accepted GPS point, accuracy level, metrics
-│   │   ├── storage.ts                          # Kontrak record IndexedDB (schema v1)
-│   │   └── feedback.ts                         # Tipe event notifikasi, kapabilitas & preferensi
+│   │   ├── layout.tsx, page.tsx, error.tsx     # Static shell, viewport, error boundary
 │   ├── engines/
-│   │   ├── WorkoutSessionCoordinator.ts        # Orkestrator tunggal di luar React (useSyncExternalStore)
-│   │   ├── gps/
-│   │   │   ├── haversine.ts                    # Fungsi murni kalkulasi jarak geodesik
-│   │   │   ├── gpsFilter.ts                    # Accuracy gate, outlier filter, adaptive drift filter
-│   │   │   ├── paceCalculator.ts               # Rolling window + EMA current pace & average pace
-│   │   │   ├── lapCalculator.ts                # Auto lap 1 KM kumulatif + interpolasi linier
-│   │   │   └── GpsRecordingEngine.ts           # Pemilik watchPosition & pipeline perekaman GPS
-│   │   ├── workout/
-│   │   │   ├── stateMachine.ts                 # Validated state transitions (5 states) & time delta math
-│   │   │   ├── wakeLockManager.ts              # Wrapper Screen Wake Lock + visibilitychange re-acquire
-│   │   │   └── WorkoutStateManager.ts          # Pengelola state, timer tunggal & domain events
-│   │   ├── feedback/
-│   │   │   ├── capabilityDetector.ts           # Deteksi AudioContext, SpeechSynthesis, Vibration
-│   │   │   ├── webAudioCues.ts                 # Generator nada lokal offline untuk 5 event
-│   │   │   ├── voiceAnnouncer.ts               # Antrean SpeechSynthesis + preferensi localService
-│   │   │   └── AudioHapticManager.ts           # Koordinator 5 event, preferensi & visual fallback
-│   │   ├── storage/
-│   │   │   ├── idbClient.ts                    # Typed Promise wrapper native IndexedDB + queue
-│   │   │   ├── schemaValidator.ts              # Validasi integritas record & deterministic replay
-│   │   │   └── LocalStorageManager.ts          # Periodic auto-save, recovery & atomic save
-│   │   └── map/
-│   │       ├── geoJsonBuilder.ts               # Konversi track segments ke GeoJSON FeatureCollection
-│   │       └── MapManager.ts                   # Wrapper imperatif MapLibre GL JS + offline resilience
+│   │   ├── gps-engine.ts                       # GpsTrackProcessor 3.0 (pipeline utama)
+│   │   ├── gps-state.ts                        # Signal/Motion FSM, TimestampNormalizer, RawTelemetryBuffer
+│   │   ├── gps-kalman.ts                       # 2D Local-ENU Constant-Velocity Kalman Filter
+│   │   ├── gps-math.ts                         # Haversine, config per mode, Auto Lap 1 KM, validasi
+│   │   ├── gps-pace.ts                         # Pace Engine 3.0 (rolling window + median3 + adaptive EMA)
+│   │   ├── gps-watcher.ts                      # Single-owner Geolocation watcher (lat/lng/speed/heading/alt)
+│   │   ├── gps-elevation.ts                    # ElevationGainTracker (EMA + 3.5m deadband hysteresis)
+│   │   ├── workout-manager.ts                  # WorkoutManager singleton + destroy() + raw trace export
+│   │   ├── workout-gps-handler.ts              # Smart watchdog (backoff), visibilitychange, anchor seeding
+│   │   ├── workout-helpers.ts                  # Transisi FSM, manual lap terpisah, 1 Hz tick
+│   │   ├── workout-session-ops.ts              # Init, flush (sessionId guard), save, discard, recovery
+│   │   ├── workout-persistence.ts              # Serialisasi active/completed + recovery hydration
+│   │   ├── workout-goals.ts                    # AutoPauseDetector 3.0 (mode-calibrated + tick silence)
+│   │   ├── workout-types.ts                    # Kontrak state, snapshot & interfaces
+│   │   ├── storage-manager.ts, storage-types.ts# IndexedDB (runners_db) + deterministic distance & lap replay
+│   │   ├── interval-guide.ts, interval-presets.ts # Run-Walk Guide (resilient 3-2-1 countdown)
+│   │   ├── structured-guide.ts                 # Interval & Tempo Coach (multi-step catch-up + serialize/restore)
+│   │   ├── virtual-pacer.ts                    # Virtual Pacer, split pacing verdict & hydration alerts
+│   │   ├── step-counter.ts                     # DeviceMotion accelerometer step detector
+│   │   ├── audio-manager.ts, audio-cues.ts, audio-patterns.ts # Web Audio, SpeechSynthesis queue & haptics
+│   │   ├── wake-lock.ts                        # Screen Wake Lock controller
+│   │   └── gpx-exporter.ts, gpx-importer.ts    # GPX 1.1 export (<ele>/<trkseg>) & per-segment GPX import
 │   ├── hooks/
-│   │   └── useWorkoutSession.ts                # Hook tipis pembungkus useSyncExternalStore
-│   ├── components/
-│   │   ├── RecordingShell.tsx                  # Layar utama satu tampilan mobile-first
-│   │   ├── TopStatusBar.tsx                    # Status bar atas + akses settings & history
-│   │   ├── GpsAccuracyBadge.tsx                # Indikator kualitas sinyal GPS real-time
-│   │   ├── RouteMapView.tsx                    # Host DOM untuk MapManager + tombol re-center
-│   │   ├── MetricsGrid.tsx                     # Distance, Current Pace, Avg Pace, Moving & Elapsed Time
-│   │   ├── ActionControls.tsx                  # Tombol Start, Pause, Resume, Hold-to-Finish
-│   │   ├── FeedbackBanner.tsx                  # Umpan balik visual fallback & banner auto lap
-│   │   ├── LapListDrawer.tsx                   # Daftar split auto lap per 1 KM
-│   │   ├── FeedbackSettingsSheet.tsx           # Toggle Audio, Voice, Vibration + status dukungan
-│   │   ├── RecoveryDialog.tsx                  # Dialog pemulihan sesi belum selesai saat startup
-│   │   ├── ActivitySummaryModal.tsx            # Ringkasan akhir & aksi Save Activity
-│   │   └── SavedHistorySheet.tsx               # Daftar & pratinjau aktivitas tersimpan lokal
-│   └── utils/
-│       └── formatters.ts                       # Format durasi (MM:SS / HH:MM:SS), jarak & pace
-├── tests/
-│   ├── fixtures/
-│   │   └── gpsTraces.ts                        # Trace GPS sintetis & skenario uji deterministik
-│   ├── unit/
-│   │   ├── haversine.test.ts
-│   │   ├── gpsFilter.test.ts
-│   │   ├── paceCalculator.test.ts
-│   │   ├── lapCalculator.test.ts
-│   │   └── stateMachine.test.ts
-│   ├── integration/
-│   │   ├── storageRecovery.test.ts
-│   │   ├── feedbackFallback.test.ts
-│   │   └── coordinatorLifecycle.test.ts
-│   └── e2e/
-│       └── activeRunOffline.spec.ts
-├── next.config.ts                              # Konfigurasi CSP & security headers
-├── tsconfig.json                               # TypeScript strict mode
+│   │   ├── useWorkout.ts                       # External store hook (useSyncExternalStore)
+│   │   └── useSmoothNumber.ts                  # 60fps ease-out interpolator angka live
+│   ├── lib/
+│   │   ├── route-canvas.ts, route-geometry.ts  # HTML5 Canvas 2D renderer + world-pixel RDP cache
+│   │   ├── route-builder-canvas.ts, route-builder-codec.ts, route-snap.ts # Route Builder & OSRM snap
+│   │   ├── story-card.ts, story-templates.ts, story-templates-extra.ts, photo-tone.ts # Story PNG generator
+│   │   ├── activity-analytics.ts               # Weekly mileage, streak & auto PR (non-manual 1K)
+│   │   ├── backup-manager.ts                   # Validated JSON backup & restore
+│   │   └── formatters.ts, i18n.tsx, numeric-input.ts
+│   └── components/                             # RecordingShell, RouteMapView, MetricsGrid, SplitsTable, dll.
+├── tests/                                      # Vitest unit & regression test suites (16+ files)
+├── next.config.ts                              # CSP & security headers
 └── package.json
 ```
 

@@ -113,7 +113,9 @@
 }
 
 /* === Touch Lock Mode === */
-.app-shell.screen-locked .top-bar-right,
+.app-shell.screen-locked .top-bar-slot-left .chip-btn,
+.app-shell.screen-locked .top-bar-slot-right,
+.app-shell.screen-locked .interval-guide-card,
 .app-shell.screen-locked .map-zoom-controls,
 .app-shell.screen-locked .map-controls,
 .app-shell.screen-locked .hero-card-actions {

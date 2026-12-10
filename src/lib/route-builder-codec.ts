@@ -229,7 +229,11 @@ export function renderRouteSharePngCanvas(
   const box = { x: 72, y: 420, w: W - 144, h: 1260 };
   ctx.fillStyle = '#0e131b';
   ctx.beginPath();
-  ctx.roundRect?.(box.x, box.y, box.w, box.h, 38);
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(box.x, box.y, box.w, box.h, 38);
+  } else {
+    ctx.rect(box.x, box.y, box.w, box.h);
+  }
   ctx.fill();
 
   if (points.length >= 2) {

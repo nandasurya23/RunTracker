@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  clampNumber,
+  commitNumericText,
   formatNumericValue,
+  parseLiveNumericText,
   sanitizeNumericText,
   stepNumericValue,
 } from '@/lib/numeric-input';
@@ -36,9 +37,12 @@ export function NumericStepperInput({
 }: NumericStepperInputProps) {
   const safeMin = Math.max(0, min);
   const [text, setText] = useState(() => formatNumericValue(value, allowDecimal));
+  const focusedRef = useRef(false);
 
   useEffect(() => {
-    setText(formatNumericValue(value, allowDecimal));
+    if (!focusedRef.current) {
+      setText(formatNumericValue(value, allowDecimal));
+    }
   }, [value, allowDecimal]);
 
   const handleDecrement = () => {
@@ -56,20 +60,28 @@ export function NumericStepperInput({
   const handleTextChange = (raw: string) => {
     const clean = sanitizeNumericText(raw, allowDecimal);
     setText(clean);
-    if (clean === '' || clean === '.') return;
-    const parsed = allowDecimal ? parseFloat(clean) : parseInt(clean, 10);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = clampNumber(parsed, safeMin, max);
+    const liveVal = parseLiveNumericText(clean, safeMin, max, allowDecimal);
+    if (liveVal !== null) {
+      onChange(liveVal);
+    }
+  };
+
+  const commitCurrentText = () => {
+    const clamped = commitNumericText(text, safeMin, max, allowDecimal);
     onChange(clamped);
+    setText(formatNumericValue(clamped, allowDecimal));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter') {
+      commitCurrentText();
+      return;
+    }
     const allowedNav = [
       'Backspace',
       'Delete',
       'Tab',
-      'Enter',
       'Escape',
       'ArrowLeft',
       'ArrowRight',
@@ -92,11 +104,13 @@ export function NumericStepperInput({
     handleTextChange(pasted);
   };
 
+  const handleFocus = () => {
+    focusedRef.current = true;
+  };
+
   const handleBlur = () => {
-    const parsed = allowDecimal ? parseFloat(text) : parseInt(text, 10);
-    const clamped = clampNumber(Number.isFinite(parsed) ? parsed : safeMin, safeMin, max);
-    onChange(clamped);
-    setText(formatNumericValue(clamped, allowDecimal));
+    focusedRef.current = false;
+    commitCurrentText();
   };
 
   return (
@@ -118,6 +132,7 @@ export function NumericStepperInput({
         className="num-stepper-field tabular-nums"
         aria-label={ariaLabel}
         value={text}
+        onFocus={handleFocus}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         onChange={(e) => handleTextChange(e.target.value)}

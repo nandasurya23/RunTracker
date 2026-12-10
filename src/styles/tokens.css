@@ -128,6 +128,7 @@
 
 :root[data-theme="light"] .metric-unit-hero,
 :root[data-theme="light"] .setting-icon,
+:root[data-theme="light"] .setting-icon-badge,
 :root[data-theme="light"] .quick-chip[aria-pressed="true"] i {
   color: #047857;
 }

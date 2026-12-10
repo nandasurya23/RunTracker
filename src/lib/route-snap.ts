@@ -17,12 +17,15 @@ async function queryOsrmProfile(
       : `${OSRM_BASE}/routed-bike/route/v1/bike`;
   const url = `${path}/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
 
+  if (signal?.aborted) return null;
+
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  const timeoutId = setTimeout(() => controller.abort(), 4500);
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
-    if (signal) signal.addEventListener('abort', () => controller.abort(), { once: true });
     const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
     if (!res.ok) return null;
 
     const json = (await res.json()) as {
@@ -49,6 +52,9 @@ async function queryOsrmProfile(
     return { points: pts, distanceMeters: computeRouteDistanceMeters(pts) };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
 

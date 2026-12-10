@@ -37,7 +37,8 @@ function isValidLatLng(lat: number, lng: number): boolean {
     lat >= -90 &&
     lat <= 90 &&
     lng >= -180 &&
-    lng <= 180
+    lng <= 180 &&
+    !(Math.abs(lat) < 1e-7 && Math.abs(lng) < 1e-7)
   );
 }
 
@@ -57,32 +58,53 @@ function downsampleUniform(
 
 function extractPointsViaRegex(xmlText: string): {
   name: string | null;
-  points: GuideRoutePoint[];
+  segments: GuideRoutePoint[][];
 } {
   const nameMatch = xmlText.match(/<name>([\s\S]*?)<\/name>/i);
   const name = nameMatch ? nameMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : null;
 
-  const points: GuideRoutePoint[] = [];
-  const tagRegex = /<(?:trkpt|rtept)\b([^>]*)>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = tagRegex.exec(xmlText)) !== null) {
-    const attrs = match[1];
-    const latMatch = attrs.match(/\blat=["']([^"']+)["']/i);
-    const lonMatch = attrs.match(/\blon=["']([^"']+)["']/i);
-    if (!latMatch || !lonMatch) continue;
-    const lat = Number.parseFloat(latMatch[1]);
-    const lng = Number.parseFloat(lonMatch[1]);
-    if (isValidLatLng(lat, lng)) {
-      points.push({ lat, lng });
-      if (points.length >= MAX_RAW_POINTS) break;
+  const segments: GuideRoutePoint[][] = [];
+  let totalPoints = 0;
+
+  const parsePointsInChunk = (chunk: string): GuideRoutePoint[] => {
+    const pts: GuideRoutePoint[] = [];
+    const tagRegex = /<(?:trkpt|rtept)\b([^>]*)>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = tagRegex.exec(chunk)) !== null) {
+      if (totalPoints >= MAX_RAW_POINTS) break;
+      const attrs = match[1];
+      const latMatch = attrs.match(/\blat=["']([^"']+)["']/i);
+      const lonMatch = attrs.match(/\blon=["']([^"']+)["']/i);
+      if (!latMatch || !lonMatch) continue;
+      const lat = Number.parseFloat(latMatch[1]);
+      const lng = Number.parseFloat(lonMatch[1]);
+      if (isValidLatLng(lat, lng)) {
+        pts.push({ lat, lng });
+        totalPoints += 1;
+      }
     }
+    return pts;
+  };
+
+  const trksegRegex = /<trkseg\b[^>]*>([\s\S]*?)<\/trkseg>/gi;
+  let segMatch: RegExpExecArray | null;
+  while ((segMatch = trksegRegex.exec(xmlText)) !== null) {
+    if (totalPoints >= MAX_RAW_POINTS) break;
+    const pts = parsePointsInChunk(segMatch[1]);
+    if (pts.length > 0) segments.push(pts);
   }
-  return { name, points };
+
+  if (segments.length === 0) {
+    const pts = parsePointsInChunk(xmlText);
+    if (pts.length > 0) segments.push(pts);
+  }
+
+  return { name, segments };
 }
 
 function extractPointsViaDom(xmlText: string): {
   name: string | null;
-  points: GuideRoutePoint[];
+  segments: GuideRoutePoint[][];
 } | null {
   if (typeof DOMParser === 'undefined') return null;
   try {
@@ -93,20 +115,42 @@ function extractPointsViaDom(xmlText: string): {
     const nameEl = doc.querySelector('trk > name, rte > name, metadata > name, name');
     const name = nameEl?.textContent?.trim() || null;
 
-    let nodes = Array.from(doc.getElementsByTagName('trkpt'));
-    if (nodes.length === 0) {
-      nodes = Array.from(doc.getElementsByTagName('rtept'));
-    }
+    const segments: GuideRoutePoint[][] = [];
+    let totalPoints = 0;
 
-    const points: GuideRoutePoint[] = [];
-    for (const node of nodes) {
-      const lat = Number.parseFloat(node.getAttribute('lat') || '');
-      const lng = Number.parseFloat(node.getAttribute('lon') || '');
-      if (isValidLatLng(lat, lng)) {
-        points.push({ lat, lng });
+    const extractNodes = (nodes: Element[]): GuideRoutePoint[] => {
+      const pts: GuideRoutePoint[] = [];
+      for (const node of nodes) {
+        if (totalPoints >= MAX_RAW_POINTS) break;
+        const lat = Number.parseFloat(node.getAttribute('lat') || '');
+        const lng = Number.parseFloat(node.getAttribute('lon') || '');
+        if (isValidLatLng(lat, lng)) {
+          pts.push({ lat, lng });
+          totalPoints += 1;
+        }
+      }
+      return pts;
+    };
+
+    const trksegs = Array.from(doc.getElementsByTagName('trkseg'));
+    if (trksegs.length > 0) {
+      for (const seg of trksegs) {
+        if (totalPoints >= MAX_RAW_POINTS) break;
+        const pts = extractNodes(Array.from(seg.getElementsByTagName('trkpt')));
+        if (pts.length > 0) segments.push(pts);
       }
     }
-    return { name, points };
+
+    if (segments.length === 0) {
+      let nodes = Array.from(doc.getElementsByTagName('trkpt'));
+      if (nodes.length === 0) {
+        nodes = Array.from(doc.getElementsByTagName('rtept'));
+      }
+      const pts = extractNodes(nodes);
+      if (pts.length > 0) segments.push(pts);
+    }
+
+    return { name, segments };
   } catch {
     return null;
   }
@@ -115,6 +159,7 @@ function extractPointsViaDom(xmlText: string): {
 /**
  * Parses a standard GPX 1.0/1.1 file (<trkpt> or <rtept>) into a lightweight
  * route guide polyline for overlay on the live running map.
+ * Computes distance strictly within each <trkseg> so pause gaps never overcount.
  */
 export function parseGpxRouteXml(
   xmlText: string,
@@ -134,18 +179,28 @@ export function parseGpxRouteXml(
   }
 
   const parsed = extractPointsViaDom(xmlText) ?? extractPointsViaRegex(xmlText);
-  if (parsed.points.length < 2) {
+  const allPoints: GuideRoutePoint[] = [];
+  let distanceMeters = 0;
+
+  for (const seg of parsed.segments) {
+    for (let i = 0; i < seg.length; i += 1) {
+      allPoints.push(seg[i]);
+      if (i > 0) {
+        distanceMeters += calculateHaversineMeters(
+          seg[i - 1].lat,
+          seg[i - 1].lng,
+          seg[i].lat,
+          seg[i].lng
+        );
+      }
+    }
+  }
+
+  if (allPoints.length < 2) {
     return {
       ok: false,
       error: 'GPX file needs at least 2 valid GPS route points (<trkpt> or <rtept>).',
     };
-  }
-
-  let distanceMeters = 0;
-  for (let i = 1; i < parsed.points.length; i += 1) {
-    const prev = parsed.points[i - 1];
-    const curr = parsed.points[i];
-    distanceMeters += calculateHaversineMeters(prev.lat, prev.lng, curr.lat, curr.lng);
   }
 
   const cleanFallback = sanitizeRouteName(fallbackName.replace(/\.gpx$/i, '')) || 'GPX Route';
@@ -154,9 +209,9 @@ export function parseGpxRouteXml(
     ok: true,
     route: {
       name: cleanName,
-      points: downsampleUniform(parsed.points, MAX_GUIDE_POINTS),
+      points: downsampleUniform(allPoints, MAX_GUIDE_POINTS),
       distanceMeters,
-      rawPointCount: parsed.points.length,
+      rawPointCount: allPoints.length,
     },
   };
 }

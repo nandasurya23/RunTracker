@@ -7,11 +7,16 @@ import {
   type IntervalSplit,
 } from './interval-presets';
 
+export type IntervalUnit = 'time' | 'distance';
+
 export interface IntervalWorkoutConfig {
   presetId: string;
+  unit?: IntervalUnit;
   warmupDurationSec: number;
   workDurationSec: number;
   recoveryDurationSec: number;
+  workDistanceMeters?: number;
+  recoveryDistanceMeters?: number;
   targetRounds: number;
   cooldownDurationSec: number;
 }
@@ -49,16 +54,58 @@ export const INTERVAL_WORKOUT_PRESETS = Object.freeze({
   '3m_2m_5': {
     id: '3m_2m_5',
     label: '3m/2m ×5',
+    unit: 'time' as const,
     warmupDurationSec: 300,
     workDurationSec: 180,
     recoveryDurationSec: 120,
+    workDistanceMeters: 400,
+    recoveryDistanceMeters: 200,
     targetRounds: 5,
     cooldownDurationSec: 300,
+  },
+  '400m_200m_8': {
+    id: '400m_200m_8',
+    label: '400m/200m ×8',
+    unit: 'distance' as const,
+    warmupDurationSec: 180,
+    workDurationSec: 90,
+    recoveryDurationSec: 60,
+    workDistanceMeters: 400,
+    recoveryDistanceMeters: 200,
+    targetRounds: 8,
+    cooldownDurationSec: 180,
+  },
+  '800m_400m_5': {
+    id: '800m_400m_5',
+    label: '800m/400m ×5',
+    unit: 'distance' as const,
+    warmupDurationSec: 300,
+    workDurationSec: 210,
+    recoveryDurationSec: 120,
+    workDistanceMeters: 800,
+    recoveryDistanceMeters: 400,
+    targetRounds: 5,
+    cooldownDurationSec: 180,
+  },
+  '1k_400m_4': {
+    id: '1k_400m_4',
+    label: '1K/400m ×4',
+    unit: 'distance' as const,
+    warmupDurationSec: 300,
+    workDurationSec: 270,
+    recoveryDurationSec: 120,
+    workDistanceMeters: 1000,
+    recoveryDistanceMeters: 400,
+    targetRounds: 4,
+    cooldownDurationSec: 180,
   },
 } as const);
 
 export const DEFAULT_INTERVAL_CONFIG: Readonly<IntervalWorkoutConfig> = Object.freeze({
   presetId: INTERVAL_WORKOUT_PRESETS['1m_1m_8'].id,
+  unit: 'time',
+  workDistanceMeters: 400,
+  recoveryDistanceMeters: 200,
   ...INTERVAL_WORKOUT_PRESETS['1m_1m_8'],
 });
 
@@ -107,6 +154,8 @@ export function normalizeIntervalConfig(
   partial: Partial<IntervalWorkoutConfig> = {},
   base: Readonly<IntervalWorkoutConfig> = DEFAULT_INTERVAL_CONFIG
 ): IntervalWorkoutConfig {
+  const unit: IntervalUnit =
+    partial.unit === 'distance' || partial.unit === 'time' ? partial.unit : base.unit ?? 'time';
   const warmupDurationSec = clampNum(partial.warmupDurationSec, 0, 1800, base.warmupDurationSec);
   const workDurationSec = clampNum(partial.workDurationSec, 15, 1800, base.workDurationSec);
   const recoveryDurationSec = clampNum(
@@ -114,6 +163,18 @@ export function normalizeIntervalConfig(
     15,
     1800,
     base.recoveryDurationSec
+  );
+  const workDistanceMeters = clampNum(
+    partial.workDistanceMeters,
+    100,
+    5000,
+    base.workDistanceMeters ?? 400
+  );
+  const recoveryDistanceMeters = clampNum(
+    partial.recoveryDistanceMeters,
+    50,
+    2000,
+    base.recoveryDistanceMeters ?? 200
   );
   const targetRounds = clampNum(partial.targetRounds, 1, 30, base.targetRounds);
   const cooldownDurationSec = clampNum(
@@ -124,10 +185,21 @@ export function normalizeIntervalConfig(
   );
   let presetId = 'custom';
   for (const p of Object.values(INTERVAL_WORKOUT_PRESETS)) {
+    const pUnit: IntervalUnit = 'unit' in p ? p.unit : 'time';
+    if (pUnit !== unit || p.targetRounds !== targetRounds) continue;
     if (
+      unit === 'distance' &&
+      'workDistanceMeters' in p &&
+      p.workDistanceMeters === workDistanceMeters &&
+      p.recoveryDistanceMeters === recoveryDistanceMeters
+    ) {
+      presetId = p.id;
+      break;
+    }
+    if (
+      unit === 'time' &&
       p.workDurationSec === workDurationSec &&
-      p.recoveryDurationSec === recoveryDurationSec &&
-      p.targetRounds === targetRounds
+      p.recoveryDurationSec === recoveryDurationSec
     ) {
       presetId = p.id;
       break;
@@ -135,9 +207,12 @@ export function normalizeIntervalConfig(
   }
   return {
     presetId,
+    unit,
     warmupDurationSec,
     workDurationSec,
     recoveryDurationSec,
+    workDistanceMeters,
+    recoveryDistanceMeters,
     targetRounds,
     cooldownDurationSec,
   };
@@ -202,6 +277,14 @@ export function evaluateTempoPaceZone(
 export function findBestLap(laps: ReadonlyArray<LapSplit>): LapSplit | null {
   let best: LapSplit | null = null;
   for (const lap of laps) {
+    if (lap.isManual) continue;
+    if (
+      typeof lap.lapDistanceMeters === 'number' &&
+      Number.isFinite(lap.lapDistanceMeters) &&
+      lap.lapDistanceMeters < 995
+    ) {
+      continue;
+    }
     if (
       typeof lap.splitPaceSecPerKm === 'number' &&
       Number.isFinite(lap.splitPaceSecPerKm) &&
@@ -219,6 +302,7 @@ interface PlanStep {
   phase: IntervalPhase;
   round: number;
   durationSec: number;
+  distanceTargetMeters?: number;
 }
 
 export interface StructuredGuideSnapshot {
@@ -229,9 +313,13 @@ export interface StructuredGuideSnapshot {
   targetRounds: number;
   nextPhase: IntervalPhase;
   nextPhaseDurationSec: number;
+  nextPhaseDistanceMeters?: number | null;
   phaseDurationMs: number;
   phaseElapsedMs: number;
   remainingMs: number;
+  isDistanceBased?: boolean;
+  targetDistanceMeters?: number | null;
+  remainingDistanceMeters?: number | null;
   progressPct: number;
   targetPaceSecPerKm: number | null;
   tempoZone: TempoPaceZone;
@@ -240,9 +328,30 @@ export interface StructuredGuideSnapshot {
 
 export type StructuredCue =
   | { type: 'COUNTDOWN_TICK'; step: 1 | 2 | 3 }
-  | { type: 'PHASE_SWITCH'; phase: IntervalPhase; round: number; durationSec: number }
+  | {
+      type: 'PHASE_SWITCH';
+      phase: IntervalPhase;
+      round: number;
+      durationSec: number;
+      distanceTargetMeters?: number;
+    }
   | { type: 'TEMPO_PACE_CHECK'; zone: Exclude<TempoPaceZone, null>; targetPaceSecPerKm: number }
   | { type: 'GUIDE_COMPLETE' };
+
+export interface SerializedStructuredGuide {
+  mode: ActivityMode;
+  steps: PlanStep[];
+  stepIndex: number;
+  active: boolean;
+  targetRounds: number;
+  targetPaceSecPerKm: number | null;
+  toleranceSecPerKm: number;
+  stepStartMovingMs: number;
+  stepStartDistMeters: number;
+  announcedTicks: number[];
+  lastTempoCheckMs: number;
+  splits: IntervalSplit[];
+}
 
 export class StructuredWorkoutEngine {
   mode: ActivityMode = ACTIVITY_MODES.INTERVAL;
@@ -272,17 +381,26 @@ export class StructuredWorkoutEngine {
     this.mode = ACTIVITY_MODES.INTERVAL;
     this.targetRounds = cfg.targetRounds;
     this.targetPaceSecPerKm = null;
+    const isDist = cfg.unit === 'distance';
+    const workDist = Math.max(100, cfg.workDistanceMeters ?? 400);
+    const recDist = Math.max(50, cfg.recoveryDistanceMeters ?? 200);
     const plan: PlanStep[] = [];
     if (cfg.warmupDurationSec > 0) {
       plan.push({ phase: INTERVAL_PHASES.WARMUP, round: 0, durationSec: cfg.warmupDurationSec });
     }
     for (let r = 1; r <= cfg.targetRounds; r += 1) {
-      plan.push({ phase: INTERVAL_PHASES.WORK, round: r, durationSec: cfg.workDurationSec });
+      plan.push({
+        phase: INTERVAL_PHASES.WORK,
+        round: r,
+        durationSec: isDist ? 0 : cfg.workDurationSec,
+        distanceTargetMeters: isDist ? workDist : undefined,
+      });
       if (r < cfg.targetRounds || cfg.cooldownDurationSec === 0) {
         plan.push({
           phase: INTERVAL_PHASES.RECOVERY,
           round: r,
-          durationSec: cfg.recoveryDurationSec,
+          durationSec: isDist ? 0 : cfg.recoveryDurationSec,
+          distanceTargetMeters: isDist ? recDist : undefined,
         });
       }
     }
@@ -357,45 +475,99 @@ export class StructuredWorkoutEngine {
       return { cues, phaseChanged };
     }
 
-    const cur = this.steps[this.stepIndex];
-    const durMs = cur.durationSec * 1000;
-    const elapsed = Math.max(0, movingTimeMs - this.stepStartMovingMs);
-    const remaining = Math.max(0, durMs - elapsed);
+    let safety = 0;
+    while (this.active && this.stepIndex < this.steps.length && safety < 24) {
+      safety += 1;
+      const cur = this.steps[this.stepIndex];
+      const isDistStep =
+        typeof cur.distanceTargetMeters === 'number' && cur.distanceTargetMeters > 0;
 
-    const remSec = Math.ceil(remaining / 1000);
-    if (remSec >= 1 && remSec <= 3 && !this.announcedTicks.has(remSec)) {
-      this.announcedTicks.add(remSec);
-      cues.push({ type: 'COUNTDOWN_TICK', step: remSec as 1 | 2 | 3 });
-    }
+      if (isDistStep) {
+        const targetDist = cur.distanceTargetMeters!;
+        const stepDist = Math.max(0, distMeters - this.stepStartDistMeters);
+        if (stepDist < targetDist) {
+          break;
+        }
+        const totalDeltaMs = Math.max(0, movingTimeMs - this.stepStartMovingMs);
+        const ratio = stepDist > 0 ? Math.min(1, targetDist / stepDist) : 1;
+        const boundaryMovingMs = this.stepStartMovingMs + totalDeltaMs * ratio;
+        const splitEndDist = this.stepStartDistMeters + targetDist;
 
-    if (
-      cur.phase === INTERVAL_PHASES.TEMPO &&
-      this.targetPaceSecPerKm !== null &&
-      elapsed >= 45000 &&
-      movingTimeMs - this.lastTempoCheckMs >= 120000
-    ) {
-      const zone = evaluateTempoPaceZone(
-        currentPaceSecPerKm,
-        this.targetPaceSecPerKm,
-        this.toleranceSecPerKm
-      );
-      if (zone) {
-        this.lastTempoCheckMs = movingTimeMs;
-        cues.push({
-          type: 'TEMPO_PACE_CHECK',
-          zone,
-          targetPaceSecPerKm: this.targetPaceSecPerKm,
-        });
+        this.#recordSplit(cur, boundaryMovingMs, splitEndDist);
+        this.stepIndex += 1;
+        this.stepStartMovingMs = boundaryMovingMs;
+        this.stepStartDistMeters = splitEndDist;
+        this.announcedTicks.clear();
+        this.lastTempoCheckMs = boundaryMovingMs;
+        phaseChanged = true;
+
+        if (this.stepIndex < this.steps.length) {
+          const next = this.steps[this.stepIndex];
+          cues.push({
+            type: 'PHASE_SWITCH',
+            phase: next.phase,
+            round: next.round,
+            durationSec: next.durationSec,
+            distanceTargetMeters: next.distanceTargetMeters,
+          });
+        } else {
+          this.active = false;
+          cues.push({ type: 'GUIDE_COMPLETE' });
+          break;
+        }
+        continue;
       }
-    }
 
-    if (elapsed >= durMs) {
-      this.#recordSplit(cur, movingTimeMs, distMeters);
+      const durMs = cur.durationSec * 1000;
+      if (durMs <= 0) {
+        this.stepIndex += 1;
+        continue;
+      }
+
+      const elapsed = Math.max(0, movingTimeMs - this.stepStartMovingMs);
+      if (elapsed < durMs) {
+        const remaining = Math.max(0, durMs - elapsed);
+        const remSec = Math.ceil(remaining / 1000);
+        if (remSec >= 1 && remSec <= 3 && !this.announcedTicks.has(remSec)) {
+          this.announcedTicks.add(remSec);
+          cues.push({ type: 'COUNTDOWN_TICK', step: remSec as 1 | 2 | 3 });
+        }
+
+        if (
+          cur.phase === INTERVAL_PHASES.TEMPO &&
+          this.targetPaceSecPerKm !== null &&
+          elapsed >= 45000 &&
+          movingTimeMs - this.lastTempoCheckMs >= 120000
+        ) {
+          const zone = evaluateTempoPaceZone(
+            currentPaceSecPerKm,
+            this.targetPaceSecPerKm,
+            this.toleranceSecPerKm
+          );
+          if (zone) {
+            this.lastTempoCheckMs = movingTimeMs;
+            cues.push({
+              type: 'TEMPO_PACE_CHECK',
+              zone,
+              targetPaceSecPerKm: this.targetPaceSecPerKm,
+            });
+          }
+        }
+        break;
+      }
+
+      // Close finished phase cleanly at exact boundary (no cumulative drift) with interpolated distance
+      const boundaryMovingMs = this.stepStartMovingMs + durMs;
+      const ratio = elapsed > 0 ? Math.min(1, durMs / elapsed) : 1;
+      const totalDeltaDist = Math.max(0, distMeters - this.stepStartDistMeters);
+      const splitEndDist = this.stepStartDistMeters + totalDeltaDist * ratio;
+
+      this.#recordSplit(cur, boundaryMovingMs, splitEndDist);
       this.stepIndex += 1;
-      this.stepStartMovingMs = movingTimeMs;
-      this.stepStartDistMeters = distMeters;
+      this.stepStartMovingMs = boundaryMovingMs;
+      this.stepStartDistMeters = splitEndDist;
       this.announcedTicks.clear();
-      this.lastTempoCheckMs = movingTimeMs;
+      this.lastTempoCheckMs = boundaryMovingMs;
       phaseChanged = true;
 
       if (this.stepIndex < this.steps.length) {
@@ -405,13 +577,60 @@ export class StructuredWorkoutEngine {
           phase: next.phase,
           round: next.round,
           durationSec: next.durationSec,
+          distanceTargetMeters: next.distanceTargetMeters,
         });
       } else {
+        this.active = false;
         cues.push({ type: 'GUIDE_COMPLETE' });
+        break;
       }
     }
 
     return { cues, phaseChanged };
+  }
+
+  serialize(): SerializedStructuredGuide {
+    return {
+      mode: this.mode,
+      steps: this.steps.map((s) => ({ ...s })),
+      stepIndex: this.stepIndex,
+      active: this.active,
+      targetRounds: this.targetRounds,
+      targetPaceSecPerKm: this.targetPaceSecPerKm,
+      toleranceSecPerKm: this.toleranceSecPerKm,
+      stepStartMovingMs: this.stepStartMovingMs,
+      stepStartDistMeters: this.stepStartDistMeters,
+      announcedTicks: Array.from(this.announcedTicks),
+      lastTempoCheckMs: this.lastTempoCheckMs,
+      splits: [...this.splits],
+    };
+  }
+
+  restore(saved: Partial<SerializedStructuredGuide> | null | undefined): void {
+    this.reset();
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.mode === ACTIVITY_MODES.TEMPO || saved.mode === ACTIVITY_MODES.INTERVAL) {
+      this.mode = saved.mode;
+    }
+    if (Array.isArray(saved.steps) && saved.steps.length > 0) {
+      this.steps = saved.steps.map((s) => ({ ...s }));
+    }
+    this.stepIndex = Math.max(0, Math.min(this.steps.length, saved.stepIndex ?? 0));
+    this.active = Boolean(saved.active) && this.stepIndex < this.steps.length;
+    this.targetRounds = Math.max(0, saved.targetRounds ?? this.targetRounds);
+    this.targetPaceSecPerKm =
+      typeof saved.targetPaceSecPerKm === 'number' && Number.isFinite(saved.targetPaceSecPerKm)
+        ? saved.targetPaceSecPerKm
+        : null;
+    this.toleranceSecPerKm =
+      typeof saved.toleranceSecPerKm === 'number' && Number.isFinite(saved.toleranceSecPerKm)
+        ? saved.toleranceSecPerKm
+        : 15;
+    this.stepStartMovingMs = Math.max(0, saved.stepStartMovingMs ?? 0);
+    this.stepStartDistMeters = Math.max(0, saved.stepStartDistMeters ?? 0);
+    this.announcedTicks = new Set(Array.isArray(saved.announcedTicks) ? saved.announcedTicks : []);
+    this.lastTempoCheckMs = Math.max(0, saved.lastTempoCheckMs ?? this.stepStartMovingMs);
+    this.splits = Array.isArray(saved.splits) ? [...saved.splits] : [];
   }
 
   finalize(movingTimeMs: number, distMeters: number): IntervalSplit[] {
@@ -424,7 +643,8 @@ export class StructuredWorkoutEngine {
 
   getSnapshot(
     movingTimeMs: number,
-    currentPaceSecPerKm: number | null
+    currentPaceSecPerKm: number | null,
+    distMeters = 0
   ): StructuredGuideSnapshot | null {
     if (this.steps.length === 0) return null;
     if (this.stepIndex >= this.steps.length) {
@@ -436,9 +656,13 @@ export class StructuredWorkoutEngine {
         targetRounds: this.targetRounds,
         nextPhase: INTERVAL_PHASES.COMPLETE,
         nextPhaseDurationSec: 0,
+        nextPhaseDistanceMeters: null,
         phaseDurationMs: 0,
         phaseElapsedMs: 0,
         remainingMs: 0,
+        isDistanceBased: false,
+        targetDistanceMeters: null,
+        remainingDistanceMeters: null,
         progressPct: 100,
         targetPaceSecPerKm: this.targetPaceSecPerKm,
         tempoZone: null,
@@ -447,9 +671,21 @@ export class StructuredWorkoutEngine {
     }
     const cur = this.steps[this.stepIndex];
     const next = this.steps[this.stepIndex + 1];
+    const isDistStep =
+      typeof cur.distanceTargetMeters === 'number' && cur.distanceTargetMeters > 0;
     const durMs = cur.durationSec * 1000;
     const elapsed = this.active ? Math.max(0, movingTimeMs - this.stepStartMovingMs) : 0;
-    const remaining = Math.max(0, durMs - elapsed);
+    const remaining = isDistStep ? 0 : Math.max(0, durMs - elapsed);
+    const stepDist = this.active ? Math.max(0, distMeters - this.stepStartDistMeters) : 0;
+    const targetDist = isDistStep ? cur.distanceTargetMeters! : null;
+    const remainingDist = targetDist !== null ? Math.max(0, targetDist - stepDist) : null;
+    const progressPct = isDistStep
+      ? targetDist! > 0
+        ? Math.min(100, (stepDist / targetDist!) * 100)
+        : 0
+      : durMs > 0
+        ? Math.min(100, (elapsed / durMs) * 100)
+        : 0;
     const tempoZone =
       cur.phase === INTERVAL_PHASES.TEMPO && this.targetPaceSecPerKm !== null
         ? evaluateTempoPaceZone(
@@ -467,10 +703,14 @@ export class StructuredWorkoutEngine {
       targetRounds: this.targetRounds,
       nextPhase: next ? next.phase : INTERVAL_PHASES.COMPLETE,
       nextPhaseDurationSec: next ? next.durationSec : 0,
+      nextPhaseDistanceMeters: next?.distanceTargetMeters ?? null,
       phaseDurationMs: durMs,
       phaseElapsedMs: elapsed,
       remainingMs: remaining,
-      progressPct: durMs > 0 ? Math.min(100, (elapsed / durMs) * 100) : 0,
+      isDistanceBased: isDistStep,
+      targetDistanceMeters: targetDist,
+      remainingDistanceMeters: remainingDist,
+      progressPct,
       targetPaceSecPerKm: this.targetPaceSecPerKm,
       tempoZone,
       splits: [...this.splits],

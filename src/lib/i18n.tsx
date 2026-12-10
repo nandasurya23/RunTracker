@@ -38,6 +38,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setLangState(navLang.startsWith('id') || navLang.startsWith('ms') ? 'id' : 'en');
   }, []);
 
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
   const setLang = useCallback((next: AppLang) => {
     setLangState(next);
     try {

@@ -45,6 +45,7 @@ export interface ActiveSnapshotInputs {
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig;
   intervalState: Record<string, unknown> | null;
+  structuredState?: Record<string, unknown> | null;
   revision: number;
 }
 
@@ -84,6 +85,11 @@ export function createActiveSessionRecord(
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
     intervalState:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? inputs.intervalState : null,
+    structuredState:
+      inputs.activityMode === ACTIVITY_MODES.INTERVAL ||
+      inputs.activityMode === ACTIVITY_MODES.TEMPO
+        ? (inputs.structuredState ?? null)
+        : null,
     revision: inputs.revision,
   };
 }
@@ -176,6 +182,7 @@ export interface HydratedRecoveryState {
   recoveredSteps: number;
   stepSensorConfirmed: boolean;
   intervalState: Record<string, unknown> | null;
+  structuredState: Record<string, unknown> | null;
 }
 
 export function hydrateRecoveryData(
@@ -235,6 +242,7 @@ export function hydrateRecoveryData(
       typeof session.steps === 'number' && Number.isFinite(session.steps) ? session.steps : 0,
     stepSensorConfirmed: Boolean(session.stepSensorConfirmed),
     intervalState: session.intervalState ?? null,
+    structuredState: (session.structuredState as Record<string, unknown> | null) ?? null,
   };
 }
 

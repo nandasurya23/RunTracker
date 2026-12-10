@@ -68,11 +68,12 @@ export function SplitsTable({
     );
   }
 
-  const lastLap = laps[laps.length - 1];
+  const autoLaps = laps.filter((l) => !l.isManual);
+  const lastAutoLap = autoLaps[autoLaps.length - 1];
   const coveredMeters =
-    typeof lastLap?.targetDistanceMeters === 'number' ? lastLap.targetDistanceMeters : 0;
+    typeof lastAutoLap?.targetDistanceMeters === 'number' ? lastAutoLap.targetDistanceMeters : 0;
   const coveredMovingMs =
-    typeof lastLap?.cumulativeMovingTimeMs === 'number' ? lastLap.cumulativeMovingTimeMs : 0;
+    typeof lastAutoLap?.cumulativeMovingTimeMs === 'number' ? lastAutoLap.cumulativeMovingTimeMs : 0;
   const remMeters = Math.max(0, totalDistanceMeters - coveredMeters);
   const remMovingMs = Math.max(0, movingTimeMs - coveredMovingMs);
   const hasPartial = remMeters >= 30 && remMovingMs > 0;
@@ -83,6 +84,10 @@ export function SplitsTable({
   const partialPaceSecPerKm = hasPartial ? remMovingMs / 1000 / (remMeters / 1000) : null;
   if (partialPaceSecPerKm) paces.push(partialPaceSecPerKm);
 
+  const autoPaces = autoLaps
+    .map((l) => l.splitPaceSecPerKm)
+    .filter((p) => Number.isFinite(p) && p > 0);
+  const fastestAuto = autoPaces.length > 0 ? Math.min(...autoPaces) : 0;
   const fastest = paces.length > 0 ? Math.min(...paces) : 0;
   const slowest = paces.length > 0 ? Math.max(...paces) : 0;
   const span = Math.max(1, slowest - fastest);
@@ -106,10 +111,11 @@ export function SplitsTable({
         ) : (
           <>
             {laps.map((lap) => {
-              const isFastest = laps.length >= 2 && lap.splitPaceSecPerKm === fastest;
+              const isFastest =
+                !lap.isManual && autoLaps.length >= 2 && lap.splitPaceSecPerKm === fastestAuto;
               return (
                 <div
-                  key={lap.lapNumber}
+                  key={`${lap.isManual ? 'm' : 'a'}-${lap.lapNumber}`}
                   className={`split-row${isFastest ? ' split-row-fastest' : ''}`}
                 >
                   <div className="split-row-main">
@@ -135,7 +141,7 @@ export function SplitsTable({
               <div className="split-row split-row-partial">
                 <div className="split-row-main">
                   <strong>
-                    KM {laps.length + 1}
+                    KM {autoLaps.length + 1}
                     <span className="split-partial-tag">{(remMeters / 1000).toFixed(2)}</span>
                   </strong>
                   <span>{formatPaceShort(partialPaceSecPerKm)} /km</span>

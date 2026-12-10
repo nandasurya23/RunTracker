@@ -34,31 +34,40 @@ export function RouteFullscreenModal({
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
   const [showKmPins, setShowKmPins] = useState(true);
 
+  const didFitRef = useRef(false);
+
   useEffect(() => {
     if (!open || !canvasRef.current) return;
     const renderer = new RouteCanvasRenderer(canvasRef.current, attributionRef.current);
     rendererRef.current = renderer;
+    didFitRef.current = false;
 
+    const onResize = () => renderer.redraw();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      renderer.destroy();
+      rendererRef.current = null;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!open || !renderer) return;
+    const shouldFit = !didFitRef.current;
+    didFitRef.current = true;
     const rafId = requestAnimationFrame(() => {
       renderer.render({
         segments,
         userPosition: null,
         isOnline,
-        fitBounds: true,
+        fitBounds: shouldFit,
         isDaylight,
         showKmMarkers: showKmPins,
         showFinishMarker: true,
       });
     });
-
-    const onResize = () => renderer.redraw();
-    window.addEventListener('resize', onResize);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', onResize);
-      renderer.destroy();
-      rendererRef.current = null;
-    };
+    return () => cancelAnimationFrame(rafId);
   }, [open, segments, isOnline, isDaylight, showKmPins]);
 
   if (!open) return null;

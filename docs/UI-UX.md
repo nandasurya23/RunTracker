@@ -1,6 +1,8 @@
 # UI/UX Design Specification
 ## Mobile-First Web Running Tracker — MVP V1.1
 
+> **Catatan Status Dokumen**: Dokumen ini merupakan **baseline historis MVP V1.1** untuk sistem desain awal. Implementasi produksi terkini (**PACELINE V3**, termasuk Design System v2, navigasi 5-tab, Daylight Mode, OLED Touch Lock, Route Builder, dan Story Studio) didokumentasikan pada [docs/ARCHITECTURE.md](./ARCHITECTURE.md).
+
 | Atribut | Detail |
 | :--- | :--- |
 | **Versi Dokumen** | 1.1 (MVP V1.1 — Multi-Mode: Run, Walk & Run-Walk + Cooldown) |

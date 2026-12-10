@@ -295,7 +295,7 @@
   position: absolute;
   top: 8px;
   left: 8px;
-  z-index: 16;
+  z-index: 12;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
