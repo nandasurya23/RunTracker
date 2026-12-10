@@ -61,10 +61,16 @@
       "num_50",
       "num_500",
       "num_6",
+      "num_60",
       "num_7",
+      "num_70",
       "num_8",
+      "num_80",
       "num_800",
       "num_9",
+      "num_90",
+      "u_hour",
+      "u_hour_pl",
       "u_km",
       "u_km_pl",
       "u_m",
@@ -75,7 +81,7 @@
       "u_sec",
       "u_sec_pl"
     ],
-    "totalBytes": 1029744
+    "totalBytes": 1103760
   },
   "en": {
     "voice": "en-US-AvaNeural",
@@ -139,10 +145,16 @@
       "num_50",
       "num_500",
       "num_6",
+      "num_60",
       "num_7",
+      "num_70",
       "num_8",
+      "num_80",
       "num_800",
       "num_9",
+      "num_90",
+      "u_hour",
+      "u_hour_pl",
       "u_km",
       "u_km_pl",
       "u_m",
@@ -153,6 +165,6 @@
       "u_sec",
       "u_sec_pl"
     ],
-    "totalBytes": 851040
+    "totalBytes": 918432
   }
 }

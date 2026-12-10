@@ -3,6 +3,11 @@
 import { useEffect, useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
+import {
+  CUSTOM_WORKOUT_TEMPLATES,
+  encodeCustomWorkoutToParam,
+  type CustomWorkoutStep,
+} from '@/engines/structured-guide';
 import { useI18n } from '@/lib/i18n';
 import type {
   ActivityMode,
@@ -32,7 +37,11 @@ export function StructuredSetupSheet({
   const isTempo = mode === ACTIVITY_MODES.TEMPO;
 
   // Interval state
-  const [ivUnit, setIvUnit] = useState<'time' | 'distance'>('time');
+  const [ivUnit, setIvUnit] = useState<'time' | 'distance' | 'steps'>('time');
+  const [customSteps, setCustomSteps] = useState<CustomWorkoutStep[]>([
+    ...CUSTOM_WORKOUT_TEMPLATES[0].steps,
+  ]);
+  const [shareCopied, setShareCopied] = useState(false);
   const [ivWarmMin, setIvWarmMin] = useState(3);
   const [ivWorkMin, setIvWorkMin] = useState(1);
   const [ivWorkSec, setIvWorkSec] = useState(0);
@@ -59,7 +68,13 @@ export function StructuredSetupSheet({
       setTpPaceMin(Math.floor(tempoConfig.targetPaceSecPerKm / 60));
       setTpPaceSec(tempoConfig.targetPaceSecPerKm % 60);
     } else {
-      setIvUnit(intervalConfig.unit === 'distance' ? 'distance' : 'time');
+      if (intervalConfig.customSteps && intervalConfig.customSteps.length > 0) {
+        setIvUnit('steps');
+        setCustomSteps(intervalConfig.customSteps.map((s) => ({ ...s })));
+      } else {
+        setIvUnit(intervalConfig.unit === 'distance' ? 'distance' : 'time');
+      }
+      setShareCopied(false);
       setIvWarmMin(Math.floor(intervalConfig.warmupDurationSec / 60));
       setIvWorkMin(Math.floor(intervalConfig.workDurationSec / 60));
       setIvWorkSec(intervalConfig.workDurationSec % 60);
@@ -82,6 +97,10 @@ export function StructuredSetupSheet({
         cooldownDurationSec: tpCoolMin * 60,
         targetPaceSecPerKm: Math.max(180, tpPaceMin * 60 + tpPaceSec),
       });
+    } else if (ivUnit === 'steps') {
+      void manager.updateIntervalConfig({
+        customSteps: customSteps.length > 0 ? customSteps : [...CUSTOM_WORKOUT_TEMPLATES[0].steps],
+      });
     } else {
       void manager.updateIntervalConfig({
         unit: ivUnit,
@@ -92,6 +111,7 @@ export function StructuredSetupSheet({
         recoveryDistanceMeters: Math.max(50, ivRecDist),
         targetRounds: Math.max(1, ivRounds),
         cooldownDurationSec: ivCoolMin * 60,
+        customSteps: [],
       });
     }
     onClose();
@@ -228,10 +248,125 @@ export function StructuredSetupSheet({
                   >
                     {tr('By Distance (meters)', 'Jarak (meter)')}
                   </button>
+                  <button
+                    type="button"
+                    className="setting-pill-btn"
+                    aria-pressed={ivUnit === 'steps'}
+                    onClick={() => setIvUnit('steps')}
+                  >
+                    {tr('Custom Steps', 'Susun Step')}
+                  </button>
                 </div>
               </div>
 
-              {ivUnit === 'distance' ? (
+              {ivUnit === 'steps' ? (
+                <>
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Multi-Step Templates', 'Template Piramida & Fartlek')}</div>
+                    <div className="setting-pill-row">
+                      {CUSTOM_WORKOUT_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          className="setting-pill-btn"
+                          onClick={() => setCustomSteps(tpl.steps.map((s) => ({ ...s })))}
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rw-field-card">
+                    <div className="setting-title">
+                      {tr('Steps', 'Urutan Step')} ({customSteps.length})
+                    </div>
+                    <div className="setting-inline-stack">
+                      {customSteps.map((step, idx) => (
+                        <div
+                          key={`${step.phase}-${idx}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '4px 0',
+                            borderBottom: '1px solid var(--color-border-subtle)',
+                          }}
+                        >
+                          <span className="tabular-nums" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                            {idx + 1}. {step.phase.toUpperCase()} —{' '}
+                            {step.distanceTargetMeters
+                              ? `${step.distanceTargetMeters}m`
+                              : `${Math.round(step.durationSec / 60)}m${step.durationSec % 60 ? ` ${step.durationSec % 60}s` : ''}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-sm"
+                            aria-label="Remove step"
+                            disabled={customSteps.length <= 1}
+                            onClick={() =>
+                              setCustomSteps((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <i className="ri-close-line" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="setting-pill-row" style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        onClick={() =>
+                          setCustomSteps((prev) => [...prev, { phase: 'work', durationSec: 60 }])
+                        }
+                      >
+                        + Work 1m
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        onClick={() =>
+                          setCustomSteps((prev) => [
+                            ...prev,
+                            { phase: 'work', durationSec: 0, distanceTargetMeters: 400 },
+                          ])
+                        }
+                      >
+                        + Work 400m
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        onClick={() =>
+                          setCustomSteps((prev) => [
+                            ...prev,
+                            { phase: 'recovery', durationSec: 60 },
+                          ])
+                        }
+                      >
+                        + Rec 1m
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        onClick={() => {
+                          if (typeof window === 'undefined') return;
+                          const encoded = encodeCustomWorkoutToParam(customSteps);
+                          const url = `${window.location.origin}${window.location.pathname}?workout=${encodeURIComponent(encoded)}`;
+                          void navigator.clipboard?.writeText(url).then(() => {
+                            setShareCopied(true);
+                            setTimeout(() => setShareCopied(false), 2500);
+                          });
+                        }}
+                      >
+                        <i className="ri-share-line" aria-hidden="true" />{' '}
+                        {shareCopied ? tr('Copied!', 'Tersalin!') : tr('Share Link', 'Salin Link')}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : ivUnit === 'distance' ? (
                 <>
                   <div className="rw-field-card">
                     <div className="setting-title">{tr('Work Distance (Meters)', 'Jarak Lari Cepat (Meter)')}</div>
@@ -322,48 +457,52 @@ export function StructuredSetupSheet({
                 </>
               )}
 
-              <div className="rw-field-card">
-                <div className="setting-title">{tr('Rounds', 'Jumlah Ronde')}</div>
-                <NumericStepperInput
-                  value={ivRounds}
-                  min={1}
-                  max={30}
-                  step={1}
-                  ariaLabel={tr('Interval rounds', 'Ronde interval')}
-                  compact
-                  onChange={setIvRounds}
-                />
-              </div>
+              {ivUnit !== 'steps' && (
+                <>
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Rounds', 'Jumlah Ronde')}</div>
+                    <NumericStepperInput
+                      value={ivRounds}
+                      min={1}
+                      max={30}
+                      step={1}
+                      ariaLabel={tr('Interval rounds', 'Ronde interval')}
+                      compact
+                      onChange={setIvRounds}
+                    />
+                  </div>
 
-              <div className="rw-field-card">
-                <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
-                <div className="rw-time-inputs">
-                  <div className="rw-input-pair">
-                    <span>{tr('Warm', 'Pemanasan')}</span>
-                    <NumericStepperInput
-                      value={ivWarmMin}
-                      min={0}
-                      max={30}
-                      step={1}
-                      ariaLabel={tr('Warm-up minutes', 'Menit pemanasan')}
-                      compact
-                      onChange={setIvWarmMin}
-                    />
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
+                    <div className="rw-time-inputs">
+                      <div className="rw-input-pair">
+                        <span>{tr('Warm', 'Pemanasan')}</span>
+                        <NumericStepperInput
+                          value={ivWarmMin}
+                          min={0}
+                          max={30}
+                          step={1}
+                          ariaLabel={tr('Warm-up minutes', 'Menit pemanasan')}
+                          compact
+                          onChange={setIvWarmMin}
+                        />
+                      </div>
+                      <div className="rw-input-pair">
+                        <span>{tr('Cool', 'Pendinginan')}</span>
+                        <NumericStepperInput
+                          value={ivCoolMin}
+                          min={0}
+                          max={30}
+                          step={1}
+                          ariaLabel={tr('Cool-down minutes', 'Menit pendinginan')}
+                          compact
+                          onChange={setIvCoolMin}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div className="rw-input-pair">
-                    <span>{tr('Cool', 'Pendinginan')}</span>
-                    <NumericStepperInput
-                      value={ivCoolMin}
-                      min={0}
-                      max={30}
-                      step={1}
-                      ariaLabel={tr('Cool-down minutes', 'Menit pendinginan')}
-                      compact
-                      onChange={setIvCoolMin}
-                    />
-                  </div>
-                </div>
-              </div>
+                </>
+              )}
             </>
           )}
         </div>

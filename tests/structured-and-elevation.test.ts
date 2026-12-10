@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ElevationGainTracker } from '@/engines/gps-elevation';
 import {
+  CUSTOM_WORKOUT_TEMPLATES,
   DEFAULT_INTERVAL_CONFIG,
   DEFAULT_TEMPO_CONFIG,
   StructuredWorkoutEngine,
+  decodeCustomWorkoutFromSearch,
+  encodeCustomWorkoutToParam,
   evaluateTempoPaceZone,
   findBestLap,
 } from '@/engines/structured-guide';
@@ -135,5 +138,25 @@ describe('StructuredWorkoutEngine (Interval & Tempo) and Best KM', () => {
     ]);
     expect(best?.lapNumber).toBe(2);
     expect(best?.splitPaceSecPerKm).toBe(315);
+  });
+
+  it('encodes, decodes, and executes custom multi-step pyramid workouts', () => {
+    const pyramid = CUSTOM_WORKOUT_TEMPLATES[0].steps;
+    const encoded = encodeCustomWorkoutToParam(pyramid);
+    expect(encoded).toContain('k:400m');
+    expect(encoded).toContain('k:800m');
+
+    const decoded = decodeCustomWorkoutFromSearch(`?workout=${encodeURIComponent(encoded)}`);
+    expect(decoded).toEqual(pyramid);
+
+    const engine = new StructuredWorkoutEngine();
+    engine.configureInterval({
+      ...DEFAULT_INTERVAL_CONFIG,
+      customSteps: decoded!,
+    });
+    expect(engine.steps).toHaveLength(pyramid.length);
+    expect(engine.targetRounds).toBe(3); // 400m, 800m, 400m
+    const first = engine.start(0, 0);
+    expect(first?.phase).toBe('warmup');
   });
 });

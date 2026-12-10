@@ -90,20 +90,74 @@ export function buildRunWalkSummaryText(rwCfg: RunWalkConfig): string {
   return `${startTag}Run ${formatDurationCompact(rwCfg.runDurationSec)} • Walk ${formatDurationCompact(rwCfg.walkDurationSec)} • Cool Down ${formatDurationCompact(rwCfg.cooldownDurationSec)} • ${roundsText}`;
 }
 
-export function downloadGpxFile(activity: CompletedActivity): void {
+export function downloadGpxFile(
+  activity: CompletedActivity,
+  options?: { trimPrivacyMeters?: number }
+): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const xml = buildGpxXml(activity);
+  const xml = buildGpxXml(activity, options);
   const blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const stamp = new Date(activity.startedAtMs || Date.now())
     .toISOString()
     .replace(/[:.]/g, '-')
     .slice(0, 19);
+  const suffix = options?.trimPrivacyMeters ? '-private' : '';
   const a = document.createElement('a');
   a.href = url;
-  a.download = `paceline-${stamp}.gpx`;
+  a.download = `paceline-${stamp}${suffix}.gpx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface StravaCaptionInput {
+  activityMode: string;
+  distanceMeters: number;
+  movingTimeMs: number;
+  averagePaceSecPerKm: number | null;
+  bestLapPaceSecPerKm?: number | null;
+  pacingVerdict?: 'negative_split' | 'even_pacing' | 'positive_split' | null;
+  intervalCount?: number;
+  effortRating?: EffortRating | string | null;
+  shoeName?: string | null;
+}
+
+export function buildStravaCaption(input: StravaCaptionInput): string {
+  const mode = getModeLabel(input.activityMode);
+  const lines: string[] = [];
+  const distKm = formatDistanceKm(input.distanceMeters);
+  const dur = formatDuration(input.movingTimeMs);
+  const pace = formatPaceShort(input.averagePaceSecPerKm);
+
+  lines.push(
+    input.distanceMeters >= 50
+      ? `PACELINE ${mode} · ${distKm} km in ${dur} (${pace}/km)`
+      : `PACELINE ${mode} · ${dur} (Co-Pilot)`
+  );
+
+  const extras: string[] = [];
+  if (input.bestLapPaceSecPerKm) {
+    extras.push(`Best KM: ${formatPaceShort(input.bestLapPaceSecPerKm)}/km`);
+  }
+  if (input.pacingVerdict === 'negative_split') {
+    extras.push('Negative Split');
+  } else if (input.pacingVerdict === 'even_pacing') {
+    extras.push('Even Pacing');
+  }
+  if (input.intervalCount && input.intervalCount > 0) {
+    extras.push(`${input.intervalCount} intervals`);
+  }
+  const effort = getEffortLabel(input.effortRating);
+  if (effort) {
+    extras.push(`Effort: ${effort} (Talk Test)`);
+  }
+  if (input.shoeName) {
+    extras.push(`Shoe: ${input.shoeName}`);
+  }
+  if (extras.length > 0) {
+    lines.push(extras.join(' • '));
+  }
+  return lines.join('\n');
 }

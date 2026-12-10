@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRunWalkSummaryText,
+  buildStravaCaption,
   formatDistanceKm,
   formatDuration,
   getEffortLabel,
   getModeLabel,
 } from '@/lib/formatters';
+import { computeShoeMileage, createShoeRecord } from '@/lib/shoe-tracker';
 import { buildThirdMetric } from '@/lib/story-templates';
 import type { StoryCardData } from '@/lib/story-card';
 
@@ -72,5 +74,34 @@ describe('story-templates buildThirdMetric', () => {
       label: 'STEPS',
       val: '4,200',
     });
+  });
+
+  it('builds Strava-ready workout captions and tracks local shoe mileage accurately', () => {
+    const shoe = createShoeRecord('Pegasus 41', 600, 500)!;
+    const summaries = computeShoeMileage(
+      [shoe],
+      [
+        { shoeId: shoe.id, distanceMeters: 50000 },
+        { shoeId: 'other', distanceMeters: 10000 },
+      ]
+    );
+    expect(summaries[0].totalKm).toBe(550);
+    expect(summaries[0].pct).toBe(92);
+    expect(summaries[0].status).toBe('warn');
+
+    const caption = buildStravaCaption({
+      activityMode: 'run',
+      distanceMeters: 5000,
+      movingTimeMs: 1500000,
+      averagePaceSecPerKm: 300,
+      bestLapPaceSecPerKm: 285,
+      pacingVerdict: 'negative_split',
+      effortRating: 'easy',
+      shoeName: shoe.name,
+    });
+    expect(caption).toContain('PACELINE RUN · 5.00 km in 25:00 (05:00/km)');
+    expect(caption).toContain('Negative Split');
+    expect(caption).toContain('Effort: Easy (Talk Test)');
+    expect(caption).toContain('Shoe: Pegasus 41');
   });
 });

@@ -41,36 +41,56 @@ const SENTENCE_PAUSE_CLIPS = new Set<string>([
 ]);
 
 const EXACT_HUNDRED_CLIPS = new Set<number>([100, 200, 400, 500, 800]);
+const AVAILABLE_PACER_BUCKETS = [50, 100, 200, 400, 500, 800] as const;
+
+function nearestPacerBucket(meters: number): number {
+  let best: number = AVAILABLE_PACER_BUCKETS[0];
+  let bestDiff = Math.abs(meters - best);
+  for (let i = 1; i < AVAILABLE_PACER_BUCKETS.length; i += 1) {
+    const candidate = AVAILABLE_PACER_BUCKETS[i];
+    const diff = Math.abs(meters - candidate);
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
 
 /**
- * Converts a non-negative integer into natural concatenative clip IDs (0..59 + exact hundreds).
- * Both Indonesian ("dua puluh" + "empat") and English ("twenty" + "four") share identical structure.
+ * Converts a non-negative integer into natural concatenative clip IDs (0..99 + exact hundreds).
+ * Both Indonesian ("enam puluh" + "empat") and English ("sixty" + "four") share identical structure.
  */
 export function buildNumberClipIds(raw: number): string[] {
   if (!Number.isFinite(raw)) return ['num_0'];
   const n = Math.max(0, Math.round(raw));
   if (EXACT_HUNDRED_CLIPS.has(n)) return [`num_${n}`];
   if (n <= 20) return [`num_${n}`];
-  if (n < 60) {
+  if (n < 100) {
     const tens = Math.floor(n / 10) * 10;
     const ones = n % 10;
     return ones === 0 ? [`num_${tens}`] : [`num_${tens}`, `num_${ones}`];
   }
-  // Cap smoothly at 59 for safety on single-component numbers
-  return ['num_50', 'num_9'];
+  // Cap smoothly at 99 for safety on single-component numbers
+  return ['num_90', 'num_9'];
 }
 
 export function buildDurationClipIds(totalSecRaw: number): string[] {
   const totalSec = Math.max(0, Math.round(totalSecRaw));
   if (totalSec === 0) return [];
-  const mins = Math.floor(totalSec / 60);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
   const out: string[] = [];
+  if (hours > 0) {
+    out.push(...buildNumberClipIds(Math.min(99, hours)));
+    out.push(hours === 1 ? 'u_hour' : 'u_hour_pl');
+  }
   if (mins > 0) {
-    out.push(...buildNumberClipIds(Math.min(59, mins)));
+    out.push(...buildNumberClipIds(mins));
     out.push(mins === 1 ? 'u_min' : 'u_min_pl');
   }
-  if (secs > 0) {
+  if (secs > 0 && hours === 0) {
     out.push(...buildNumberClipIds(secs));
     out.push(secs === 1 ? 'u_sec' : 'u_sec_pl');
   }
@@ -113,7 +133,12 @@ export function buildDistanceMetersClipIds(metersRaw: number): string[] {
     }
     return [...buildNumberClipIds(whole), 'u_point', `num_${frac}`, 'u_km_pl'];
   }
-  return [...buildNumberClipIds(Math.min(59, Math.round(meters / 10) * 10)), 'u_m'];
+  if (meters <= 99) {
+    return [...buildNumberClipIds(meters), 'u_m'];
+  }
+  // For 100..999m not in exact hundred clips, announce accurately as 0.x km (e.g. 300m -> 0.3 km)
+  const tenthsKm = Math.max(1, Math.min(9, Math.round(meters / 100)));
+  return ['num_0', 'u_point', `num_${tenthsKm}`, 'u_km_pl'];
 }
 
 /**
@@ -188,7 +213,7 @@ export function buildEventClipIds(
         typeof payload.etaFinishSec === 'number' &&
         Number.isFinite(payload.etaFinishSec) &&
         payload.etaFinishSec >= 60 &&
-        payload.etaFinishSec < 3600
+        payload.etaFinishSec < 36000
       ) {
         out.push('ev_eta', ...buildDurationClipIds(Math.round(payload.etaFinishSec / 10) * 10));
       }
@@ -284,11 +309,16 @@ export function buildEventClipIds(
       ];
     case WORKOUT_EVENTS.PACER_UPDATE: {
       const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
-      if (payload.pacerStatus === 'ahead' && absM >= 5 && absM <= 59) {
-        return [...buildNumberClipIds(absM), 'ev_ahead'];
+      if (payload.pacerStatus === 'ahead' && absM >= 5) {
+        if (absM <= 99) return [...buildNumberClipIds(absM), 'ev_ahead'];
+        if (absM < 1000) return [`num_${nearestPacerBucket(absM)}`, 'ev_ahead'];
+        // >= 1000m: fall back to exact TTS readout rather than misreporting "on pace"
+        return [];
       }
-      if (payload.pacerStatus === 'behind' && absM >= 5 && absM <= 59) {
-        return [...buildNumberClipIds(absM), 'ev_behind'];
+      if (payload.pacerStatus === 'behind' && absM >= 5) {
+        if (absM <= 99) return [...buildNumberClipIds(absM), 'ev_behind'];
+        if (absM < 1000) return [`num_${nearestPacerBucket(absM)}`, 'ev_behind'];
+        return [];
       }
       return ['ev_on_pace'];
     }
@@ -342,6 +372,10 @@ export class VoicePackPlayer {
   private inFlight = new Map<string, Promise<CachedClip | null>>();
   private activeSources: AudioBufferSourceNode[] = [];
   private playGeneration = 0;
+  private scheduledEndTimeSec = 0;
+  private queuedCount = 0;
+  private queueChain: Promise<void> = Promise.resolve();
+  private warmedLangs = new Set<VoicePackLang>();
 
   async #loadClip(
     audioCtx: AudioContext,
@@ -379,6 +413,8 @@ export class VoicePackPlayer {
 
   stop(): void {
     this.playGeneration += 1;
+    this.scheduledEndTimeSec = 0;
+    this.queuedCount = 0;
     for (const src of this.activeSources) {
       try {
         src.stop();
@@ -393,6 +429,38 @@ export class VoicePackPlayer {
   async preloadEssentials(audioCtx: AudioContext, lang: VoicePackLang): Promise<void> {
     const essentials = ['ev_start', 'ev_paused', 'ev_resumed', 'ev_km_done', 'u_km', 'ev_pace'];
     await Promise.all(essentials.map((id) => this.#loadClip(audioCtx, lang, id)));
+    void this.#warmOfflineCache(lang);
+  }
+
+  /**
+   * Background-fetches all clips of the active language (~0.9-1.0 MB total) in small batches
+   * so the Service Worker caches them for 100% offline playback before the runner loses signal.
+   */
+  async #warmOfflineCache(lang: VoicePackLang): Promise<void> {
+    if (this.warmedLangs.has(lang) || typeof fetch !== 'function') return;
+    this.warmedLangs.add(lang);
+    try {
+      const res = await fetch('/audio/manifest.json');
+      if (!res.ok) {
+        this.warmedLangs.delete(lang);
+        return;
+      }
+      const manifest = (await res.json()) as Record<string, { clips?: string[] }>;
+      const clips = manifest?.[lang]?.clips;
+      if (!Array.isArray(clips) || clips.length === 0) return;
+
+      const batchSize = 6;
+      for (let i = 0; i < clips.length; i += batchSize) {
+        const batch = clips.slice(i, i + batchSize);
+        await Promise.all(
+          batch.map((clipId) =>
+            fetch(`/audio/${lang}/${clipId}.mp3`).catch(() => null)
+          )
+        );
+      }
+    } catch {
+      this.warmedLangs.delete(lang);
+    }
   }
 
   async playSequence(
@@ -405,39 +473,68 @@ export class VoicePackPlayer {
     if (clipIds.length === 0) return false;
     if (interrupt) {
       this.stop();
+    } else if (this.queuedCount >= 4) {
+      return true; // Drop overflow non-interrupting cues cleanly to avoid backlog
     }
+
     const gen = this.playGeneration;
-
-    const loaded = await Promise.all(clipIds.map((id) => this.#loadClip(audioCtx, lang, id)));
-    if (gen !== this.playGeneration) return true; // superseded cleanly
-    if (loaded.some((c) => c === null)) return false; // fall back to TTS if any clip missing
-
-    try {
-      if (audioCtx.state === 'suspended') {
-        await audioCtx.resume();
-      }
-      let cursor = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
-      for (let i = 0; i < loaded.length; i += 1) {
-        const clip = loaded[i]!;
-        const id = clipIds[i];
-        const src = audioCtx.createBufferSource();
-        const gain = audioCtx.createGain();
-        src.buffer = clip.buffer;
-        gain.gain.value = 1.05;
-        src.connect(gain);
-        gain.connect(audioCtx.destination);
-        src.start(cursor, clip.startSec, clip.durationSec);
-        this.activeSources.push(src);
-        src.onended = () => {
-          const idx = this.activeSources.indexOf(src);
-          if (idx >= 0) this.activeSources.splice(idx, 1);
-        };
-        const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.14 : 0.045;
-        cursor += clip.durationSec + gapSec;
-      }
-      return true;
-    } catch {
-      return false;
+    if (!interrupt) {
+      this.queuedCount += 1;
     }
+
+    const runPlay = async (): Promise<boolean> => {
+      try {
+        if (gen !== this.playGeneration) return true;
+        const loaded = await Promise.all(clipIds.map((id) => this.#loadClip(audioCtx, lang, id)));
+        if (gen !== this.playGeneration) return true; // superseded cleanly
+        if (loaded.some((c) => c === null)) return false; // fall back to TTS if any clip missing
+
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        const earliestStart = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
+        let cursor = interrupt
+          ? earliestStart
+          : Math.max(earliestStart, this.scheduledEndTimeSec + 0.18);
+
+        for (let i = 0; i < loaded.length; i += 1) {
+          const clip = loaded[i]!;
+          const id = clipIds[i];
+          const src = audioCtx.createBufferSource();
+          const gain = audioCtx.createGain();
+          src.buffer = clip.buffer;
+          gain.gain.value = 1.05;
+          src.connect(gain);
+          gain.connect(audioCtx.destination);
+          src.start(cursor, clip.startSec, clip.durationSec);
+          this.activeSources.push(src);
+          src.onended = () => {
+            const idx = this.activeSources.indexOf(src);
+            if (idx >= 0) this.activeSources.splice(idx, 1);
+          };
+          const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.14 : 0.045;
+          cursor += clip.durationSec + gapSec;
+        }
+        this.scheduledEndTimeSec = cursor;
+        return true;
+      } catch {
+        return false;
+      } finally {
+        if (!interrupt && this.queuedCount > 0) {
+          this.queuedCount -= 1;
+        }
+      }
+    };
+
+    if (interrupt) {
+      return runPlay();
+    }
+
+    const resultPromise = this.queueChain.then(runPlay, runPlay);
+    this.queueChain = resultPromise.then(
+      () => undefined,
+      () => undefined
+    );
+    return resultPromise;
   }
 }

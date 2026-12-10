@@ -31,6 +31,7 @@ import {
 
 export interface ActiveSnapshotInputs {
   activityMode: ActivityMode;
+  isTimerOnly?: boolean;
   sessionId: string | null;
   state: WorkoutState;
   startedAtMs: number | null;
@@ -47,6 +48,14 @@ export interface ActiveSnapshotInputs {
   elevationGainMeters: number | null;
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
+  lastPacerCheckIndex?: number;
+  lastHydrationCheckIndex?: number;
+  lastSplitCueIndex?: number;
+  goalCoachState?: {
+    halfwayTriggered: boolean;
+    finalKickTriggered: boolean;
+    goalTriggered: boolean;
+  } | null;
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig;
   intervalState: Record<string, unknown> | null;
@@ -63,6 +72,7 @@ export function createActiveSessionRecord(
     id: 'current',
     schemaVersion: 2,
     activityMode: inputs.activityMode,
+    isTimerOnly: Boolean(inputs.isTimerOnly),
     sessionId: inputs.sessionId,
     status: inputs.state,
     startedAtMs: inputs.startedAtMs,
@@ -85,6 +95,10 @@ export function createActiveSessionRecord(
     elevationGainMeters: inputs.elevationGainMeters,
     lastCompletedLapBoundaryMs: inputs.lastLapBoundaryMovingMs,
     lastBreathCheckIndex: inputs.lastBreathCheckIndex,
+    lastPacerCheckIndex: inputs.lastPacerCheckIndex ?? 0,
+    lastHydrationCheckIndex: inputs.lastHydrationCheckIndex ?? 0,
+    lastSplitCueIndex: inputs.lastSplitCueIndex ?? 0,
+    goalCoachState: inputs.goalCoachState ?? null,
     effortRating: inputs.effortRating || null,
     runWalkConfig:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
@@ -113,6 +127,7 @@ export interface CompletedRecordInputs {
   laps: LapRecord[];
   elevationGainMeters: number | null;
   effortRating: EffortRating;
+  shoeId?: string | null;
   runWalkConfig: RunWalkConfig;
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
@@ -164,6 +179,7 @@ export function createCompletedActivityRecord(
     laps: [...inputs.laps],
     elevationGainMeters: inputs.elevationGainMeters,
     effortRating: inputs.effortRating || null,
+    shoeId: inputs.shoeId || null,
     runWalkConfig:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
     intervalSplits:
@@ -180,6 +196,7 @@ export function createCompletedActivityRecord(
 
 export interface HydratedRecoveryState {
   activityMode: ActivityMode | null;
+  isTimerOnly: boolean;
   modeGpsConfig: GpsConfig | null;
   runWalkConfig: RunWalkConfig | null;
   sessionId: string | null;
@@ -192,6 +209,14 @@ export interface HydratedRecoveryState {
   elevationGainMeters: number | null;
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
+  lastPacerCheckIndex: number;
+  lastHydrationCheckIndex: number;
+  lastSplitCueIndex: number;
+  goalCoachState: {
+    halfwayTriggered: boolean;
+    finalKickTriggered: boolean;
+    goalTriggered: boolean;
+  } | null;
   effortRating: EffortRating;
   revision: number;
   trackPoints: TrackPoint[];
@@ -222,8 +247,14 @@ export function hydrateRecoveryData(
     recoveredMovingMs += endTs - session.lastActiveSegmentStartMs;
   }
 
+  let maxSeq = -1;
+  for (let i = 0; i < points.length; i += 1) {
+    if (points[i].seq > maxSeq) maxSeq = points[i].seq;
+  }
+
   return {
     activityMode,
+    isTimerOnly: Boolean(session.isTimerOnly),
     modeGpsConfig: activityMode ? getGpsConfigForMode(activityMode) : null,
     runWalkConfig: session.runWalkConfig
       ? normalizeRunWalkConfig(session.runWalkConfig, DEFAULT_RUN_WALK_CONFIG)
@@ -246,6 +277,29 @@ export function hydrateRecoveryData(
       Number.isFinite(session.lastBreathCheckIndex)
         ? session.lastBreathCheckIndex
         : 0,
+    lastPacerCheckIndex:
+      typeof session.lastPacerCheckIndex === 'number' &&
+      Number.isFinite(session.lastPacerCheckIndex)
+        ? session.lastPacerCheckIndex
+        : 0,
+    lastHydrationCheckIndex:
+      typeof session.lastHydrationCheckIndex === 'number' &&
+      Number.isFinite(session.lastHydrationCheckIndex)
+        ? session.lastHydrationCheckIndex
+        : 0,
+    lastSplitCueIndex:
+      typeof session.lastSplitCueIndex === 'number' &&
+      Number.isFinite(session.lastSplitCueIndex)
+        ? session.lastSplitCueIndex
+        : 0,
+    goalCoachState:
+      session.goalCoachState && typeof session.goalCoachState === 'object'
+        ? {
+            halfwayTriggered: Boolean(session.goalCoachState.halfwayTriggered),
+            finalKickTriggered: Boolean(session.goalCoachState.finalKickTriggered),
+            goalTriggered: Boolean(session.goalCoachState.goalTriggered),
+          }
+        : null,
     effortRating:
       session.effortRating === 'easy' ||
       session.effortRating === 'moderate' ||
@@ -255,7 +309,7 @@ export function hydrateRecoveryData(
     revision: session.revision || 0,
     trackPoints: [...points],
     cachedSegments: buildSegmentsFromPoints(points),
-    pointSeq: points.length > 0 ? Math.max(...points.map((p) => p.seq)) + 1 : 0,
+    pointSeq: maxSeq >= 0 ? maxSeq + 1 : 0,
     finishedAtMs: session.finishedAtMs || session.updatedAtMs || nowMs,
     recoveredSteps:
       typeof session.steps === 'number' && Number.isFinite(session.steps) ? session.steps : 0,

@@ -9,6 +9,7 @@ type GuideTab = 'start' | 'features' | 'tips';
 
 interface WelcomeGuideModalProps {
   open: boolean;
+  isFirstRun?: boolean;
   onClose: () => void;
 }
 
@@ -16,6 +17,11 @@ interface GuideCardItem {
   icon: string;
   title: string;
   desc: string;
+}
+
+interface GuideFeatureGroup {
+  title: string;
+  items: ReadonlyArray<GuideCardItem>;
 }
 
 interface GuideCopy {
@@ -26,10 +32,7 @@ interface GuideCopy {
   tabTips: string;
   intro: string;
   steps: ReadonlyArray<GuideCardItem>;
-  coachSectionTitle: string;
-  coachFeatures: ReadonlyArray<GuideCardItem>;
-  modesSectionTitle: string;
-  modesFeatures: ReadonlyArray<GuideCardItem>;
+  featureGroups: ReadonlyArray<GuideFeatureGroup>;
   tipsIntro: string;
   tips: ReadonlyArray<GuideCardItem>;
   cta: string;
@@ -37,227 +40,324 @@ interface GuideCopy {
 
 const COPY: Record<GuideLang, GuideCopy> = {
   id: {
-    tagline: 'Teman lari & audio coach simpel cukup pakai HP',
+    tagline: 'Audio running coach & teman pacing cukup pakai HP',
     closeLabel: 'Tutup panduan',
     tabStart: 'Mulai',
     tabFeatures: 'Fitur',
     tabTips: 'Penting',
     intro:
-      'Semua data lari tersimpan pribadi di HP kamu — tanpa akun, tanpa iklan. Ikuti 5 langkah ini supaya perekaman GPS & Audio Coach akurat:',
+      '100% lokal & pribadi di HP kamu — tanpa akun, tanpa iklan. Ikuti 4 langkah singkat ini sebelum berlari:',
     steps: [
       {
         icon: 'ri-safari-line',
         title: 'Buka di Safari (iPhone) atau Chrome (Android)',
-        desc: 'Jika membuka dari link IG/Threads/WA, ketuk menu titik tiga lalu pilih "Open in Safari / Chrome" agar izin GPS, audio, dan simpan Story berjalan normal.',
+        desc: 'Jika dibuka dari IG/Threads/WA, pilih "Open in Safari / Chrome" agar GPS, audio offline, dan simpan Story bekerja normal.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'Tunggu Sinyal GPS di Ruang Terbuka',
-        desc: 'Izinkan Lokasi Akurat (Precise Location) dan tunggu di luar ruangan sampai ikon sinyal kanan atas berwarna hijau atau kuning sebelum menekan MULAI.',
+        title: 'GPS di Luar — atau Mode Co-Pilot (Tanpa GPS)',
+        desc: 'Tunggu sinyal GPS hijau/kuning di ruang terbuka untuk merekam rute. Untuk treadmill atau saat Strava merekam GPS, pakai tombol Co-Pilot Mode.',
       },
       {
         icon: 'ri-sound-module-line',
-        title: 'Pilih Mode & Atur Audio Coach Sebelum Start',
-        desc: 'Pilih mode (Run, Walk, Run-Walk, Interval, atau Tempo) di layar utama. Untuk mengatur Voice Coach ID/EN, Target/Halfway, Zona Pace, atau Metronom, buka tab Pengaturan.',
+        title: 'Atur Mode & Coach Bar di Layar Utama',
+        desc: 'Pilih Run, Walk, Run-Walk, Interval, atau Tempo. Ketuk chip Target, Zona Pace, Pacer, atau Metronom tepat di bawah mode sebelum start.',
       },
       {
         icon: 'ri-lock-2-line',
-        title: 'Biarkan Layar Terbuka — Pakai OLED Touch Lock',
-        desc: 'Jangan matikan layar pakai tombol power saat berlari. Setelah 15 detik tidak disentuh, layar otomatis meredup hitam & terkunci sentuhannya (tahan 1 detik untuk buka; tahan tombol TAHAN 1,5 detik untuk selesai).',
-      },
-      {
-        icon: 'ri-headphone-line',
-        title: 'Nyalakan Volume / Pakai Earbuds',
-        desc: 'Suara panduan wanita ID/EN, nada peringatan pace, dan metronom akan terdengar otomatis tanpa perlu melihat layar. Ketuk ikon speaker di kartu Jarak kapan saja untuk dengar status live.',
+        title: 'Pakai Earbuds & Biarkan Layar Terbuka (OLED Lock)',
+        desc: 'Hindari tombol power saat rekam GPS. Layar otomatis redup hitam & terkunci sentuhannya setelah 15 detik (tahan 1d buka; tahan 1,5d selesai).',
       },
     ],
-    coachSectionTitle: 'Audio Coach & Fitur Sportwatch',
-    coachFeatures: [
+    featureGroups: [
       {
-        icon: 'ri-mic-line',
-        title: 'Voice Coach Neural Offline (ID & EN)',
-        desc: 'Buka Pengaturan → Audio untuk pilih bahasa suara (Otomatis / ID / EN), gaya (Nada saja ramah musik, Coach, atau Race+ETA), serta frekuensi laporan tiap 500m, 1 KM, atau 2 KM.',
+        title: 'Audio Coach & Pacing',
+        items: [
+          {
+            icon: 'ri-mic-line',
+            title: 'Voice Coach Neural Offline (ID & EN)',
+            desc: 'Suara wanita offline (otomatis ter-cache), antrean anti-tabrakan, gaya Nada/Coach/Race+ETA, serta laporan split 500m, 1 KM, atau 2 KM.',
+          },
+          {
+            icon: 'ri-shield-check-line',
+            title: 'Kalibrasi Zona Pace 5K & Negative Split',
+            desc: 'Hitung zona Easy/Steady/Tempo dari waktu 5K-mu, aktifkan strategi Even / Negative Split (anti-overpace di KM awal), Halfway 50%, 200m terakhir & Live ETA.',
+          },
+          {
+            icon: 'ri-pulse-line',
+            title: 'Metronom Kadensi, Virtual Pacer & Minum',
+            desc: 'Ketukan ritme 165–180 SPM (20d/KM atau menyala terus), pemantau selisih Virtual Pacer, serta pengingat minum/gel berkala.',
+          },
+        ],
       },
       {
-        icon: 'ri-pulse-line',
-        title: 'Metronom Kadensi (165–180 SPM)',
-        desc: 'Aktifkan di Pengaturan → Audio untuk ketukan ritme langkah lembut (mode 20 detik tiap 1 KM atau menyala terus) guna menjaga postur lari dan mencegah langkah kepanjangan.',
+        title: 'Mode Latihan & Pemula',
+        items: [
+          {
+            icon: 'ri-timer-2-line',
+            title: 'Run-Walk + Tangga Pemula 0 → 5K',
+            desc: '6 tahap progresi bertahap (1m/1m hingga 10m/1m) yang naik otomatis tiap 3 sesi nyaman, dilengkapi Cool Down & cek napas Talk Test.',
+          },
+          {
+            icon: 'ri-flashlight-line',
+            title: 'Interval (Waktu, Jarak & Multi-Step) + Tempo',
+            desc: 'Preset 400m/800m/1K, susun latihan Piramida/Fartlek kustom + bagikan link latihan, mode Tempo (±15d/km), dan Walk (sensor langkah nyata).',
+          },
+        ],
       },
       {
-        icon: 'ri-flag-2-line',
-        title: 'Target Lari, Halfway 50% & Live ETA',
-        desc: 'Atur target Jarak atau Waktu di Pengaturan → Latihan. Dapatkan alarm putar balik di 50% (Halfway), aba-aba 200m terakhir, serta estimasi waktu finish live di layar & suara.',
-      },
-      {
-        icon: 'ri-shield-check-line',
-        title: 'Zona Pace (Run), Virtual Pacer & Minum',
-        desc: 'Di Pengaturan → Latihan, aktifkan Zona Pace (Easy/Steady/Fast) agar suara mengingatkan bila lari terlalu cepat atau pelan di mode Run. Tersedia juga Virtual Pacer & pengingat minum/gel berkala.',
-      },
-    ],
-    modesSectionTitle: 'Mode Latihan, Rute & Riwayat',
-    modesFeatures: [
-      {
-        icon: 'ri-run-line',
-        title: '5 Mode Latihan (Termasuk Interval Jarak)',
-        desc: 'Run, Walk (sensor langkah nyata), Run-Walk + Cool Down, Interval berbasis Waktu (1m/1m–3m/2m) atau Jarak (400m/200m, 800m/400m, 1K/400m), serta Tempo Run dengan zona pace ±15 detik/km.',
-      },
-      {
-        icon: 'ri-line-chart-line',
-        title: 'Split 1 KM, Tombol LAP & Grafik Pace',
-        desc: 'Auto split 1 KM, tombol LAP manual saat merekam untuk latihan track, grafik Pace Curve, badge Negative Split, dan sorotan Best KM.',
-      },
-      {
-        icon: 'ri-route-line',
-        title: 'Gambar Rute, Import/Export GPX & Story Studio',
-        desc: 'Buat jalur lari sendiri di tab Rute (dengan pin KM, opsi snap jalan & bagikan link), export/import file GPX 1.1, serta buat Story dari foto galerimu dengan 8 gaya kartu & stiker transparan.',
-      },
-      {
-        icon: 'ri-trophy-line',
-        title: 'Dashboard Mingguan, PR Otomatis & Backup JSON',
-        desc: 'Pantau jarak mingguan, streak, dan rekor PR (1K/5K/10K/Terjauh) di tab Aktivitas. Lakukan Backup/Restore file JSON di Pengaturan → Tampilan kapan saja.',
+        title: 'Pendamping Strava & Riwayat',
+        items: [
+          {
+            icon: 'ri-share-forward-line',
+            title: 'Export GPX (Privasi 200m), Salin Strava & Story',
+            desc: 'Samarkan 200m awal/akhir saat ekspor GPX, salin ringkasan siap tempel ke Strava dalam 1 ketukan, gambar rute + Road Snap, dan Story Studio.',
+          },
+          {
+            icon: 'ri-heart-pulse-line',
+            title: 'Recovery Insight, Rotasi Sepatu & PR Otomatis',
+            desc: 'Saran pemulihan jujur dari Talk Test & volume 7 hari, pantau jarak sepatu (600 km), PR 1K/5K/10K otomatis, serta Backup/Restore JSON.',
+          },
+        ],
       },
     ],
     tipsIntro:
-      'Agar tidak salah ekspektasi, berikut perilaku dan batasan jujur aplikasi web (PWA) di smartphone:',
+      'Agar ekspektasi tetap realistis, berikut batasan jujur aplikasi web (PWA) di smartphone:',
     tips: [
       {
         icon: 'ri-battery-2-charge-line',
-        title: 'Browser Tidak Menjamin GPS Saat Layar Mati',
-        desc: 'Khususnya di iPhone Safari, mengunci HP dengan tombol power akan menjeda GPS. Biarkan halaman tetap terbuka — Screen Wake Lock dan OLED Touch Lock otomatis membantu menjaga layar tetap hidup & hemat daya.',
+        title: 'GPS Browser Berhenti Jika Layar Dimatikan',
+        desc: 'Menekan tombol power (terutama di Safari iPhone) akan menjeda GPS. Biarkan layar terbuka — Wake Lock & OLED Touch Lock membantu menghemat baterai.',
       },
       {
         icon: 'ri-heart-pulse-line',
-        title: 'Tanpa Klaim Detak Jantung (BPM) Palsu',
-        desc: 'HP di tangan/saku tidak bisa mengukur detak jantung secara nyata. Gunakan Cek Napas (Talk Test) dan penanda rasa usaha (Santai / Sedang / Berat) setelah lari untuk memantau intensitas dengan jujur.',
+        title: '100% Data Jujur (Tanpa BPM Palsu)',
+        desc: 'HP tidak bisa mengukur detak jantung saat berlari. Gunakan Talk Test dan tag rasa usaha (Santai / Sedang / Berat) untuk memantau intensitas & pemulihan.',
       },
       {
         icon: 'ri-footprint-line',
-        title: 'Sensor Langkah Walk & Getaran di iPhone',
-        desc: 'Mode Walk menghitung langkah dari sensor gerak HP (ketuk "Aktifkan Langkah" di iPhone bila diminta; tampil "--" jika sensor tidak tersedia). Safari iPhone tidak mendukung getaran (Vibration API).',
+        title: 'Sensor Langkah Walk & Getaran iPhone',
+        desc: 'Mode Walk membaca sensor gerak HP (izinkan di iPhone bila diminta; tampil "--" jika tidak tersedia). Safari iPhone tidak mendukung getaran web.',
       },
       {
         icon: 'ri-wifi-off-line',
-        title: 'Tahan Offline & Penyimpanan Lokal Perangkat',
-        desc: 'Saat sinyal internet putus, GPS, metrik, garis rute, dan Audio Coach tetap bekerja offline (hanya latar tile peta baru yang butuh internet). Data tersimpan di browser HP — backup JSON secara berkala agar aman bila cache browser dihapus.',
+        title: 'Tahan Offline & Simpan ke Home Screen',
+        desc: 'GPS, metrik, dan Voice Coach tetap jalan tanpa internet. Tambahkan ke Home Screen & lakukan Backup JSON berkala agar riwayat lokal selalu aman.',
       },
     ],
     cta: 'Oke, Siap Lari!',
   },
   en: {
-    tagline: 'Simple phone-only running tracker & audio coach',
+    tagline: 'Phone-only running audio coach & pacing companion',
     closeLabel: 'Close guide',
     tabStart: 'Start',
     tabFeatures: 'Features',
     tabTips: 'Good to Know',
     intro:
-      'All workout data stays private on your phone — no account, no ads. Follow these 5 steps for accurate GPS & Audio Coaching:',
+      '100% private & local on your phone — no account, no ads. Follow these 4 quick steps before you run:',
     steps: [
       {
         icon: 'ri-safari-line',
         title: 'Open in Safari (iPhone) or Chrome (Android)',
-        desc: 'If opened from IG/Threads/WhatsApp, tap ⋯ and choose "Open in Safari / Chrome" so GPS, audio, and Story downloads work reliably.',
+        desc: 'If opened from IG/Threads/WhatsApp, choose "Open in Safari / Chrome" so GPS, offline audio, and Story downloads work smoothly.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'Wait for GPS Lock Outdoors',
-        desc: 'Allow Precise Location and wait outside until the top-right signal icon turns green or amber before tapping START.',
+        title: 'GPS Outdoors — or Co-Pilot Mode (No GPS)',
+        desc: 'Wait for a green/amber GPS lock outdoors to record your route. For treadmills or when Strava handles GPS, use Co-Pilot Mode.',
       },
       {
         icon: 'ri-sound-module-line',
-        title: 'Pick Your Mode & Audio Coach Setup First',
-        desc: 'Choose Run, Walk, Run-Walk, Interval, or Tempo on the main screen. Configure ID/EN Voice Coach, Goals/Halfway, Pace Guardrail, or Metronome in the Settings tab.',
+        title: 'Set Mode & Coach Bar on the Home Screen',
+        desc: 'Pick Run, Walk, Run-Walk, Interval, or Tempo. Tap Goal, Pace Zone, Pacer, or Metronome chips right below the mode bar before starting.',
       },
       {
         icon: 'ri-lock-2-line',
-        title: 'Keep the Screen Open — Use OLED Touch Lock',
-        desc: 'Avoid locking your phone with the power button. After 15s of inactivity while recording, the screen dims black & locks touch automatically (hold 1s to unlock; hold HOLD for 1.5s to finish).',
-      },
-      {
-        icon: 'ri-headphone-line',
-        title: 'Turn Up Volume or Wear Earbuds',
-        desc: 'Female neural voice cues, pace alerts, and cadence ticks play hands-free. Tap the speaker icon on the Distance card anytime for an instant live readout.',
+        title: 'Wear Earbuds & Keep Screen Open (OLED Lock)',
+        desc: 'Avoid the power button while recording GPS. Screen auto-dims black & locks touch after 15s (hold 1s to unlock; hold 1.5s to finish).',
       },
     ],
-    coachSectionTitle: 'Audio Coach & Sportwatch Tools',
-    coachFeatures: [
+    featureGroups: [
       {
-        icon: 'ri-mic-line',
-        title: 'Offline Neural Voice Coach (ID & EN)',
-        desc: 'Go to Settings → Audio to pick voice language (Auto / ID / EN), style (Chime-only for music, Coach, or Race+ETA), and split frequency (500m, 1 KM, or 2 KM).',
+        title: 'Audio Coach & Pacing',
+        items: [
+          {
+            icon: 'ri-mic-line',
+            title: 'Offline Neural Voice Coach (ID & EN)',
+            desc: 'Auto-cached female neural voice, collision-free audio queue, Chime/Coach/Race+ETA styles, and 500m, 1 KM, or 2 KM split readouts.',
+          },
+          {
+            icon: 'ri-shield-check-line',
+            title: '5K Pace Zone Calibration & Negative Split',
+            desc: 'Calibrate Easy/Steady/Tempo zones from your 5K time, run Even or Negative Split pacing (anti-overpace), plus Halfway 50%, Final 200m & Live ETA.',
+          },
+          {
+            icon: 'ri-pulse-line',
+            title: 'Cadence Metronome, Virtual Pacer & Hydration',
+            desc: 'Soft 165–180 SPM rhythm ticks (20s/KM or Always On), live Virtual Pacer gap updates, and periodic drink/gel reminders.',
+          },
+        ],
       },
       {
-        icon: 'ri-pulse-line',
-        title: 'Cadence Metronome (165–180 SPM)',
-        desc: 'Enable in Settings → Audio for a soft woodblock rhythm tick (20s every 1 KM or Always On) to prevent overstriding and hold running form without extra sensors.',
+        title: 'Workout Modes & Beginners',
+        items: [
+          {
+            icon: 'ri-timer-2-line',
+            title: 'Run-Walk + 0 → 5K Beginner Ladder',
+            desc: '6 progressive stages (1m/1m up to 10m/1m) advancing automatically every 3 comfortable runs, with Cool Down & Talk Test check-ins.',
+          },
+          {
+            icon: 'ri-flashlight-line',
+            title: 'Intervals (Time, Distance & Multi-Step) + Tempo',
+            desc: '400m/800m/1K presets, custom Pyramid/Fartlek builder with shareable links, Tempo mode (±15s/km), and Walk mode (real motion steps).',
+          },
+        ],
       },
       {
-        icon: 'ri-flag-2-line',
-        title: 'Workout Goals, Halfway 50% & Live ETA',
-        desc: 'Set a Distance or Time goal in Settings → Workout for a 50% turnaround cue, final 200m kick alert, and live predicted finish time on screen & audio.',
-      },
-      {
-        icon: 'ri-shield-check-line',
-        title: 'Pace Guardrail (Run), Virtual Pacer & Hydration',
-        desc: 'In Settings → Workout, set a target pace band (Easy/Steady/Fast) for too-fast/too-slow alerts during Run mode, plus Virtual Pacer and drink/gel reminders.',
-      },
-    ],
-    modesSectionTitle: 'Modes, Routes & History',
-    modesFeatures: [
-      {
-        icon: 'ri-run-line',
-        title: '5 Workout Modes (Including Distance Intervals)',
-        desc: 'Run, Walk (real motion steps), Run-Walk + Cool Down, Time or Distance Intervals (400m/200m, 800m/400m, 1K/400m), and Tempo Run with ±15s/km pace zone alerts.',
-      },
-      {
-        icon: 'ri-line-chart-line',
-        title: '1 KM Splits, Manual LAP & Pace Curve',
-        desc: 'Automatic 1 KM splits, manual LAP button while recording for track reps, Pace Curve chart, Negative Split verdict, and Best KM highlight.',
-      },
-      {
-        icon: 'ri-route-line',
-        title: 'Custom Route Builder, GPX & Story Studio',
-        desc: 'Draw routes in the Route tab (with KM pins, optional road snap & link sharing), import/export GPX 1.1, and create photo Stories with 8 card styles & transparent stickers.',
-      },
-      {
-        icon: 'ri-trophy-line',
-        title: 'Weekly Dashboard, Auto PRs & JSON Backup',
-        desc: 'View weekly mileage, streaks, and auto PRs (1K/5K/10K/Longest) in Activity. Export or restore a JSON backup anytime in Settings → Display.',
+        title: 'Strava Companion & History',
+        items: [
+          {
+            icon: 'ri-share-forward-line',
+            title: 'GPX Export (200m Privacy), Strava Caption & Story',
+            desc: 'Trim first/last 200m on GPX export, 1-tap copy workout summary for Strava, Route Builder + Road Snap, and Story Studio.',
+          },
+          {
+            icon: 'ri-heart-pulse-line',
+            title: 'Recovery Insight, Shoe Rotation & Auto PRs',
+            desc: 'Honest recovery cues from Talk Test & 7-day mileage, local shoe mileage tracker (600 km), auto 1K/5K/10K PRs, and JSON Backup/Restore.',
+          },
+        ],
       },
     ],
     tipsIntro:
-      'To keep expectations clear, here are the real-world behaviors and platform limits of a mobile web app (PWA):',
+      'To keep expectations clear, here are the honest limits of a mobile web app (PWA):',
     tips: [
       {
         icon: 'ri-battery-2-charge-line',
         title: 'Browsers Pause GPS When Screen Is Locked',
-        desc: 'Especially on iPhone Safari, pressing the power button suspends GPS tracking. Keep PACELINE open — Screen Wake Lock and OLED Touch Lock keep GPS alive while saving battery.',
+        desc: 'Pressing the power button (especially on iPhone Safari) suspends GPS. Keep the page open — Wake Lock & OLED Touch Lock help save battery.',
       },
       {
         icon: 'ri-heart-pulse-line',
         title: '100% Honest Data (No Fake BPM)',
-        desc: 'A phone cannot measure your wrist heart rate. Use Talk Test breathing check-ins and the post-run Effort tag (Easy / Moderate / Hard) to track intensity honestly.',
+        desc: 'A phone cannot measure wrist heart rate. Use Talk Test check-ins and post-run Effort tags (Easy / Moderate / Hard) to track intensity honestly.',
       },
       {
         icon: 'ri-footprint-line',
-        title: 'Walk Step Sensor & iPhone Vibration Limits',
-        desc: 'Walk mode counts real steps from your motion sensor (tap "Enable Steps" on iPhone; shows "--" if unavailable). iOS Safari does not support Vibration API haptics.',
+        title: 'Walk Step Sensor & iPhone Vibration',
+        desc: 'Walk mode reads your motion sensor (allow on iPhone when prompted; shows "--" if unavailable). iOS Safari does not support web vibration.',
       },
       {
         icon: 'ri-wifi-off-line',
-        title: 'Offline-Ready & Device-Local Storage',
-        desc: 'If mobile data drops mid-run, GPS, metrics, route line, and Audio Coach keep working offline (only new map tiles need internet). Data lives in your browser — save a JSON backup periodically.',
+        title: 'Offline-Ready & Add to Home Screen',
+        desc: 'GPS, metrics, and Voice Coach keep working offline. Add PACELINE to your Home Screen and export a JSON backup periodically to keep history safe.',
       },
     ],
     cta: "Got It, Let's Run!",
   },
 };
 
-export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
-  const { lang } = useI18n();
+export function WelcomeGuideModal({
+  open,
+  isFirstRun = false,
+  onClose,
+}: WelcomeGuideModalProps) {
+  const { lang, tr } = useI18n();
   const [tab, setTab] = useState<GuideTab>('start');
+  const [expandedFull, setExpandedFull] = useState(false);
 
   if (!open) return null;
   const t = COPY[lang];
+  const showCompactFirstRun = isFirstRun && !expandedFull;
+
+  if (showCompactFirstRun) {
+    const quickSteps = [
+      {
+        icon: 'ri-map-pin-2-line',
+        title: tr('GPS Outdoors — or Co-Pilot Indoors', 'GPS di Luar — atau Mode Co-Pilot'),
+        desc: tr(
+          'Wait for GPS lock outdoors, or tap Co-Pilot Mode to use Run-Walk, Intervals & Metronome without GPS.',
+          'Tunggu GPS di ruang terbuka, atau pakai Mode Co-Pilot untuk Run-Walk, Interval & Metronom tanpa GPS.'
+        ),
+      },
+      {
+        icon: 'ri-headphone-line',
+        title: tr('Wear Earbuds for Neural Audio Coach', 'Pakai Earbuds untuk Audio Coach'),
+        desc: tr(
+          'Offline ID/EN voice cues for splits, pace zones, Negative Split, and cadence metronome.',
+          'Panduan suara neural ID/EN offline untuk split, zona pace, Negative Split, dan metronom kadensi.'
+        ),
+      },
+      {
+        icon: 'ri-lock-2-line',
+        title: tr('Keep Screen Open (OLED Touch Lock)', 'Biarkan Layar Terbuka (OLED Lock)'),
+        desc: tr(
+          'Avoid the power button while recording GPS. Screen auto-dims black & locks touch after 15s to save battery.',
+          'Hindari tombol power saat rekam GPS. Layar otomatis redup hitam & terkunci sentuhannya setelah 15 detik.'
+        ),
+      },
+    ];
+
+    return (
+      <div
+        className="bottom-sheet-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="welcome-guide-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="bottom-sheet-card guide-sheet-card">
+          <div className="sheet-grabber" aria-hidden="true" />
+          <div className="guide-header">
+            <div className="guide-brand-block">
+              <BrandLogo size={30} showWordmark />
+              <p id="welcome-guide-title" className="guide-tagline">
+                {t.tagline}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label={t.closeLabel}
+              onClick={onClose}
+            >
+              <i className="ri-close-line" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="guide-list">
+            {quickSteps.map((step, idx) => (
+              <div key={step.title} className="guide-item-card">
+                <span className="guide-step-badge" aria-hidden="true">
+                  {idx + 1}
+                </span>
+                <div className="guide-item-body">
+                  <div className="guide-item-title">
+                    <i className={step.icon} aria-hidden="true" />
+                    <span>{step.title}</span>
+                  </div>
+                  <p className="guide-item-desc">{step.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="modal-stack-actions">
+            <button type="button" className="btn btn-primary btn-compact" onClick={onClose}>
+              <span>{t.cta}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              onClick={() => setExpandedFull(true)}
+            >
+              <span>{tr('Read Full Guide', 'Lihat Panduan Lengkap')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -349,31 +449,20 @@ export function WelcomeGuideModal({ open, onClose }: WelcomeGuideModalProps) {
 
           {tab === 'features' && (
             <>
-              <h3 className="guide-section-title">{t.coachSectionTitle}</h3>
-              <div className="guide-list">
-                {t.coachFeatures.map((feat) => (
-                  <div key={feat.title} className="guide-feature-card">
-                    <div className="guide-item-title">
-                      <i className={feat.icon} aria-hidden="true" />
-                      <span>{feat.title}</span>
+              {t.featureGroups.map((group) => (
+                <div key={group.title} className="guide-list">
+                  <h3 className="guide-section-title">{group.title}</h3>
+                  {group.items.map((feat) => (
+                    <div key={feat.title} className="guide-feature-card">
+                      <div className="guide-item-title">
+                        <i className={feat.icon} aria-hidden="true" />
+                        <span>{feat.title}</span>
+                      </div>
+                      <p className="guide-item-desc">{feat.desc}</p>
                     </div>
-                    <p className="guide-item-desc">{feat.desc}</p>
-                  </div>
-                ))}
-              </div>
-
-              <h3 className="guide-section-title">{t.modesSectionTitle}</h3>
-              <div className="guide-list">
-                {t.modesFeatures.map((feat) => (
-                  <div key={feat.title} className="guide-feature-card">
-                    <div className="guide-item-title">
-                      <i className={feat.icon} aria-hidden="true" />
-                      <span>{feat.title}</span>
-                    </div>
-                    <p className="guide-item-desc">{feat.desc}</p>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ))}
             </>
           )}
 

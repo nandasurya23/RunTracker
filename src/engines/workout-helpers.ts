@@ -1,6 +1,7 @@
 import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { ACTIVITY_MODES, INTERVAL_PHASES, computePhaseSummaryFromSplits } from './interval-presets';
+import { computeStrategyTargetPaceForKm } from './sportwatch-coach';
 import { computeVirtualPacerSnapshot } from './virtual-pacer';
 import type { StructuredCue } from './structured-guide';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
@@ -169,7 +170,7 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
     return;
   }
   const movingMs = host.computeMovingTimeMs(nowMs);
-  if (host.uiPreferences?.autoPauseEnabled) {
+  if (host.uiPreferences?.autoPauseEnabled && !host.isTimerOnly) {
     const tickPause = host.autoPause.evaluateTick({
       enabled: true,
       isRecording: true,
@@ -251,16 +252,40 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
     }
   }
-  // Sportwatch V4: Pace Guardrail (Easy / Race Pace Band in Run mode)
-  if (host.activityMode === ACTIVITY_MODES.RUN && host.paceGuardrail.enabled) {
-    const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
-    const guardRes = host.paceGuardrailTracker.evaluate(host.paceGuardrail, movingMs, curPace);
-    if (guardRes.alert === 'too_fast') {
-      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
-      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
-    } else if (guardRes.alert === 'too_slow') {
-      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW);
-      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+  // Sportwatch V4: Pace Guardrail (manual Easy/Race Pace Band, or active Race Pacing Strategy band in Run mode)
+  if (host.activityMode === ACTIVITY_MODES.RUN && !host.isTimerOnly) {
+    let activeGuardCfg = host.paceGuardrail.enabled ? host.paceGuardrail : null;
+    if (
+      !activeGuardCfg &&
+      host.workoutGoal.type === 'distance' &&
+      host.workoutGoal.pacingStrategy &&
+      host.workoutGoal.pacingStrategy !== 'none'
+    ) {
+      const curKm = Math.floor(host.movingDistanceMeters / 1000) + 1;
+      const kmTarget = computeStrategyTargetPaceForKm(
+        host.workoutGoal.targetDistanceKm,
+        host.workoutGoal.targetFinishMin ?? 30,
+        curKm,
+        host.workoutGoal.pacingStrategy
+      );
+      if (kmTarget) {
+        activeGuardCfg = {
+          enabled: true,
+          minPaceSecPerKm: Math.max(180, kmTarget - 12),
+          maxPaceSecPerKm: Math.min(900, kmTarget + 12),
+        };
+      }
+    }
+    if (activeGuardCfg) {
+      const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+      const guardRes = host.paceGuardrailTracker.evaluate(activeGuardCfg, movingMs, curPace);
+      if (guardRes.alert === 'too_fast') {
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+      } else if (guardRes.alert === 'too_slow') {
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW);
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+      }
     }
   }
   // Sportwatch V4: Goal Coach (Halfway Turnaround, Final 200m Kick, Goal Reached)
@@ -347,11 +372,39 @@ export function runRecordManualLap(host: TransitionHost): boolean {
   return true;
 }
 
-export function runStartWorkout(host: TransitionHost): boolean {
-  if (!canTransition(host.state, WORKOUT_STATES.RECORDING)) return false;
+export function runStartWorkout(
+  host: TransitionHost,
+  options?: { timerOnly?: boolean }
+): boolean {
+  const timerOnly = Boolean(options?.timerOnly);
+  if (timerOnly) {
+    if (host.state !== WORKOUT_STATES.IDLE && host.state !== WORKOUT_STATES.READY) {
+      return false;
+    }
+    if (
+      host.activityMode === ACTIVITY_MODES.INTERVAL &&
+      host.intervalConfig.unit === 'distance'
+    ) {
+      host.showBanner(
+        {
+          eventType: 'TIMER_ONLY_BLOCKED',
+          tone: 'warning',
+          title: 'GPS Required for Distance Intervals',
+          detail: 'Switch to a time-based interval preset to start in Timer-Only Co-Pilot mode.',
+        },
+        4500
+      );
+      host.emit();
+      return false;
+    }
+  } else if (!canTransition(host.state, WORKOUT_STATES.RECORDING)) {
+    return false;
+  }
+
   host.audioManager.unlockAudio();
   const nowMs = Date.now();
   host.resetSessionFields();
+  host.isTimerOnly = timerOnly;
   host.sessionId = generateSessionId();
   host.startedAtMs = nowMs;
   host.lastActiveSegmentStartMs = nowMs;
@@ -370,8 +423,10 @@ export function runStartWorkout(host: TransitionHost): boolean {
     host.activityMode === ACTIVITY_MODES.RUN_WALK
       ? (host.intervalGuide.configure(host.runWalkConfig), host.intervalGuide.start(0, 0))
       : structuredInitial;
-  seedSegmentAnchor(host, 0, nowMs);
-  host.startGpsWatcher();
+  if (!timerOnly) {
+    seedSegmentAnchor(host, 0, nowMs);
+    host.startGpsWatcher();
+  }
   host.startTimers();
   void host.wakeLock.acquire();
   void host.storageManager.requestPersistentStorage?.();
@@ -382,7 +437,17 @@ export function runStartWorkout(host: TransitionHost): boolean {
     distanceTargetMeters: structuredInitial?.distanceTargetMeters,
   });
   host.audioManager.startMetronomeContinuous?.();
-  if (fb.visualNotice) host.showBanner(fb.visualNotice, 3500);
+  if (fb.visualNotice) {
+    host.showBanner(
+      timerOnly
+        ? {
+            ...fb.visualNotice,
+            detail: 'Co-Pilot mode active (Timer & Audio only — no GPS).',
+          }
+        : fb.visualNotice,
+      3500
+    );
+  }
   void host.flushActiveSnapshot('start');
   host.emit();
   return true;
@@ -425,8 +490,10 @@ export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean 
   host.state = WORKOUT_STATES.RECORDING;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.resumeCounting();
-  seedSegmentAnchor(host, host.computeMovingTimeMs(nowMs), nowMs);
-  if (host.gpsSupported) host.startGpsWatcher();
+  if (!host.isTimerOnly) {
+    seedSegmentAnchor(host, host.computeMovingTimeMs(nowMs), nowMs);
+    if (host.gpsSupported) host.startGpsWatcher();
+  }
   void host.wakeLock.acquire();
   const fb = host.audioManager.dispatch(
     isAuto ? WORKOUT_EVENTS.AUTO_RESUMED : WORKOUT_EVENTS.WORKOUT_RESUMED

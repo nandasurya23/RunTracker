@@ -1,5 +1,11 @@
+import { calculateHaversineMeters } from './gps-math';
 import { ACTIVITY_MODES } from './interval-presets';
-import type { CompletedActivity } from './storage-types';
+import type { CompletedActivity, StoredRouteSegment } from './storage-types';
+
+export interface GpxExportOptions {
+  /** Optional privacy zone trim in meters removed from both start and end of the GPX track. */
+  trimPrivacyMeters?: number;
+}
 
 function escapeXml(str: unknown): string {
   return String(str)
@@ -10,10 +16,63 @@ function escapeXml(str: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
+function trimSegmentsForPrivacy(
+  segments: ReadonlyArray<StoredRouteSegment>,
+  trimMeters: number
+): StoredRouteSegment[] {
+  if (!Number.isFinite(trimMeters) || trimMeters <= 0) {
+    return [...segments];
+  }
+
+  // Compute cumulative distance per point across segments
+  let totalDist = 0;
+  const annotated: Array<{ segIdx: number; pts: Array<{ pt: StoredRouteSegment['points'][number]; dist: number }> }> = [];
+  for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
+    const seg = segments[sIdx];
+    const validPts = (Array.isArray(seg?.points) ? seg.points : []).filter(
+      (pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng)
+    );
+    const ptsWithDist: Array<{ pt: StoredRouteSegment['points'][number]; dist: number }> = [];
+    for (let i = 0; i < validPts.length; i += 1) {
+      if (i > 0) {
+        totalDist += calculateHaversineMeters(
+          validPts[i - 1].lat,
+          validPts[i - 1].lng,
+          validPts[i].lat,
+          validPts[i].lng
+        );
+      }
+      ptsWithDist.push({ pt: validPts[i], dist: totalDist });
+    }
+    if (ptsWithDist.length > 0) {
+      annotated.push({ segIdx: seg.segmentIndex ?? sIdx, pts: ptsWithDist });
+    }
+  }
+
+  // Do not wipe out very short tracks (require > 2.5x trimMeters total length)
+  if (totalDist <= trimMeters * 2.5) {
+    return [...segments];
+  }
+
+  const minDist = trimMeters;
+  const maxDist = totalDist - trimMeters;
+  const trimmed: StoredRouteSegment[] = [];
+  for (const seg of annotated) {
+    const kept = seg.pts.filter((item) => item.dist >= minDist && item.dist <= maxDist).map((i) => i.pt);
+    if (kept.length > 0) {
+      trimmed.push({ segmentIndex: seg.segIdx, points: kept });
+    }
+  }
+  return trimmed.length > 0 ? trimmed : [...segments];
+}
+
 /**
  * Generates standard GPX 1.1 XML for client-side export with pause-separated track segments.
  */
-export function buildGpxXml(activity?: Partial<CompletedActivity> | null): string {
+export function buildGpxXml(
+  activity?: Partial<CompletedActivity> | null,
+  options?: GpxExportOptions
+): string {
   const startedMs =
     typeof activity?.startedAtMs === 'number' && Number.isFinite(activity.startedAtMs)
       ? activity.startedAtMs
@@ -35,8 +94,14 @@ export function buildGpxXml(activity?: Partial<CompletedActivity> | null): strin
     `PACELINE ${modeLabel} ${distKm} km (${startedIso.slice(0, 10)})`
   );
 
+  const rawSegments = Array.isArray(activity?.segments) ? activity.segments : [];
+  const exportSegments =
+    options?.trimPrivacyMeters && options.trimPrivacyMeters > 0
+      ? trimSegmentsForPrivacy(rawSegments, options.trimPrivacyMeters)
+      : rawSegments;
+
   let lastEmittedTsMs: number | null = null;
-  const segmentsXml = (Array.isArray(activity?.segments) ? activity.segments : [])
+  const segmentsXml = exportSegments
     .filter((seg) => Array.isArray(seg?.points) && seg.points.length > 0)
     .map((seg) => {
       const ptsXml = seg.points

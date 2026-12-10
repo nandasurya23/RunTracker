@@ -178,6 +178,7 @@ export interface SavedActivityRecord {
   laps: LapRecord[];
   elevationGainMeters?: number | null;
   effortRating: EffortRating;
+  shoeId?: string | null;
   runWalkConfig: RunWalkConfig | null;
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
@@ -188,6 +189,7 @@ export interface ActiveSessionRecord {
   id: 'current';
   schemaVersion: number;
   activityMode: ActivityMode;
+  isTimerOnly?: boolean;
   sessionId: string | null;
   status: WorkoutState;
   startedAtMs: number | null;
@@ -206,6 +208,14 @@ export interface ActiveSessionRecord {
   elevationGainMeters?: number | null;
   lastCompletedLapBoundaryMs: number;
   lastBreathCheckIndex: number;
+  lastPacerCheckIndex?: number;
+  lastHydrationCheckIndex?: number;
+  lastSplitCueIndex?: number;
+  goalCoachState?: {
+    halfwayTriggered: boolean;
+    finalKickTriggered: boolean;
+    goalTriggered: boolean;
+  } | null;
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig | null;
   intervalState: Record<string, unknown> | null;
@@ -241,6 +251,7 @@ export interface DebugStats {
 export interface WorkoutSnapshot {
   state: WorkoutState;
   isAutoPaused: boolean;
+  isTimerOnly: boolean;
   activityMode: ActivityMode;
   runWalkConfig: RunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
@@ -290,6 +301,7 @@ export interface WorkoutSnapshot {
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
   effortRating: EffortRating;
+  shoeId?: string | null;
   steps: number | null;
   stepSensor: StepSnapshot;
   segments: RouteSegment[];
@@ -370,7 +382,8 @@ export interface StorageManagerLike {
   getStatus(): StorageStatusInfo;
   loadPreferences(): Promise<Record<string, unknown>>;
   savePreferences(prefs: Record<string, unknown>): Promise<boolean>;
-  listCompletedActivities(): Promise<SavedActivityRecord[]>;
+  listCompletedActivities(options?: { includeSegments?: boolean }): Promise<SavedActivityRecord[]>;
+  getCompletedActivity?(activityId: string): Promise<SavedActivityRecord | null>;
   loadPendingSession(): Promise<PendingRecovery | null>;
   saveActiveSnapshot(
     record: ActiveSessionRecord,

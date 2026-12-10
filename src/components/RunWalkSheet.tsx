@@ -1,17 +1,36 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
-import type { RunWalkConfig, WorkoutManager } from '@/engines/workout-manager';
+import {
+  BEGINNER_5K_LADDER,
+  computeRunWalkProgression,
+  type BeginnerLadderStage,
+} from '@/engines/interval-presets';
+import { useI18n } from '@/lib/i18n';
+import type {
+  RunWalkConfig,
+  SavedActivityRecord,
+  WorkoutManager,
+} from '@/engines/workout-manager';
 
 interface RunWalkSheetProps {
   open: boolean;
   config: RunWalkConfig;
+  activities?: ReadonlyArray<SavedActivityRecord>;
   manager: WorkoutManager;
   onClose: () => void;
 }
 
-export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetProps) {
+export function RunWalkSheet({
+  open,
+  config,
+  activities = [],
+  manager,
+  onClose,
+}: RunWalkSheetProps) {
+  const { tr } = useI18n();
+  const progression = useMemo(() => computeRunWalkProgression(activities), [activities]);
   const [runMin, setRunMin] = useState(1);
   const [runSec, setRunSec] = useState(0);
   const [walkMin, setWalkMin] = useState(1);
@@ -50,6 +69,17 @@ export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetPro
     onClose();
   };
 
+  const applyLadderStage = (st: BeginnerLadderStage) => {
+    setRunMin(Math.floor(st.runDurationSec / 60));
+    setRunSec(st.runDurationSec % 60);
+    setWalkMin(Math.floor(st.walkDurationSec / 60));
+    setWalkSec(st.walkDurationSec % 60);
+    setCoolMin(Math.floor(st.cooldownDurationSec / 60));
+    setCoolSec(st.cooldownDurationSec % 60);
+    setRounds(st.targetRounds);
+    setStartWith('run');
+  };
+
   return (
     <div
       className="bottom-sheet-backdrop"
@@ -77,6 +107,45 @@ export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetPro
         </div>
 
         <div className="settings-list">
+          <div className="rw-field-card">
+            <div>
+              <div className="setting-title">
+                {tr('0 → 5K Beginner Ladder', 'Tangga Pemula 0 → 5K')} ·{' '}
+                {tr(
+                  `Rec: Stage ${progression.recommendedStage.stage}`,
+                  `Saran: Tahap ${progression.recommendedStage.stage}`
+                )}
+              </div>
+              <div className="setting-desc">
+                {tr(
+                  `${progression.completedSessions} comfortable Run-Walk sessions done (advance every 3 easy/moderate runs).`,
+                  `${progression.completedSessions} sesi Run-Walk nyaman selesai (naik tahap tiap 3 sesi santai/sedang).`
+                )}
+              </div>
+            </div>
+            <div className="setting-pill-row" role="group" aria-label="Beginner 5K progression stages">
+              {BEGINNER_5K_LADDER.map((st) => {
+                const isSelected =
+                  runMin * 60 + runSec === st.runDurationSec &&
+                  walkMin * 60 + walkSec === st.walkDurationSec &&
+                  rounds === st.targetRounds;
+                const isRec = st.stage === progression.recommendedStage.stage;
+                return (
+                  <button
+                    key={st.stage}
+                    type="button"
+                    className="setting-pill-btn tabular-nums"
+                    aria-pressed={isSelected}
+                    onClick={() => applyLadderStage(st)}
+                  >
+                    {isRec ? '★ ' : ''}
+                    {st.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="rw-field-card">
             <div className="setting-title">Run Interval</div>
             <div className="rw-time-inputs">

@@ -123,6 +123,7 @@ export class WorkoutManager {
   };
 
   sessionId: string | null = null;
+  isTimerOnly = false;
   startedAtMs: number | null = null;
   finishedAtMs: number | null = null;
   lastActiveSegmentStartMs: number | null = null;
@@ -139,6 +140,7 @@ export class WorkoutManager {
   lastLapBoundaryMovingMs = 0;
   lastBreathCheckIndex = 0;
   effortRating: EffortRating = null;
+  shoeId: string | null = null;
   dirtySnapshot = false;
   trackPoints: TrackPoint[] = [];
   bufferedPoints: TrackPoint[] = [];
@@ -175,6 +177,7 @@ export class WorkoutManager {
 
   resetSessionFields(): void {
     this.sessionId = null;
+    this.isTimerOnly = false;
     this.startedAtMs = null;
     this.finishedAtMs = null;
     this.lastActiveSegmentStartMs = null;
@@ -194,6 +197,7 @@ export class WorkoutManager {
     this.lastHydrationCheckIndex = 0;
     this.lastSplitCueIndex = 0;
     this.effortRating = null;
+    this.shoeId = null;
     this.dirtySnapshot = false;
     this.trackPoints = [];
     this.bufferedPoints = [];
@@ -358,7 +362,7 @@ export class WorkoutManager {
     return runFlushActiveSnapshot(this as unknown as SessionOpsHost);
   }
 
-  startWorkout(): boolean { return runStartWorkout(this as unknown as TransitionHost); }
+  startWorkout(options?: { timerOnly?: boolean }): boolean { return runStartWorkout(this as unknown as TransitionHost, options); }
   pauseWorkout(isAuto = false): boolean { return runPauseWorkout(this as unknown as TransitionHost, isAuto); }
   resumeWorkout(isAuto = false): boolean { return runResumeWorkout(this as unknown as TransitionHost, isAuto); }
   finishWorkout(): boolean { return runFinishWorkout(this as unknown as TransitionHost); }
@@ -370,11 +374,25 @@ export class WorkoutManager {
   async deleteSavedActivity(activityId: string): Promise<boolean> {
     const ok = await this.storageManager.deleteCompletedActivity(activityId);
     if (ok) {
-      this.savedActivities = await this.storageManager.listCompletedActivities();
+      this.savedActivities = await this.storageManager.listCompletedActivities({
+        includeSegments: false,
+      });
       this.historyVersion += 1;
       this.emit();
     }
     return ok;
+  }
+
+  async loadActivityDetail(activityId: string): Promise<SavedActivityRecord | null> {
+    if (this.storageManager.getCompletedActivity) {
+      const full = await this.storageManager.getCompletedActivity(activityId);
+      if (full) return full;
+    }
+    return this.savedActivities.find((a) => a.id === activityId) || null;
+  }
+
+  async exportFullActivitiesForBackup(): Promise<SavedActivityRecord[]> {
+    return this.storageManager.listCompletedActivities({ includeSegments: true });
   }
 
   testFeedback(): FeedbackDispatchResult {
@@ -462,6 +480,13 @@ export class WorkoutManager {
     void this.flushActiveSnapshot('effort_rating');
   }
 
+  setShoeId(shoeId: string | null): void {
+    if (this.state !== WORKOUT_STATES.FINISHED || this.isSaving || this.isDiscarding) return;
+    this.shoeId = this.shoeId === shoeId ? null : shoeId;
+    this.dirtySnapshot = true;
+    this.emit();
+  }
+
   async updateVirtualPacer(partial: Partial<VirtualPacerConfig>): Promise<void> {
     this.virtualPacer = normalizeVirtualPacerConfig(partial, this.virtualPacer);
     await this.updatePreferences({ virtualPacer: this.virtualPacer });
@@ -499,7 +524,9 @@ export class WorkoutManager {
   async restoreActivitiesFromBackup(records: ReadonlyArray<SavedActivityRecord>): Promise<number> {
     const count = (await this.storageManager.importCompletedActivities?.(records)) ?? 0;
     if (count > 0) {
-      this.savedActivities = await this.storageManager.listCompletedActivities();
+      this.savedActivities = await this.storageManager.listCompletedActivities({
+        includeSegments: false,
+      });
       this.historyVersion += 1;
       this.emit();
     }

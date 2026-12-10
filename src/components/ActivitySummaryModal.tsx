@@ -18,7 +18,10 @@ import { PaceCurveChart } from '@/components/PaceCurveChart';
 import { useI18n } from '@/lib/i18n';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
 import { findBestLap } from '@/engines/structured-guide';
+import { evaluateSplitPacingVerdict } from '@/engines/virtual-pacer';
+import { loadShoes, type ShoeRecord } from '@/lib/shoe-tracker';
 import {
+  buildStravaCaption,
   downloadGpxFile,
   formatDateTime,
   formatDistanceKm,
@@ -68,6 +71,16 @@ export function ActivitySummaryModal({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [gpxPrivacyTrim, setGpxPrivacyTrim] = useState(false);
+  const [captionCopied, setCaptionCopied] = useState(false);
+  const [shoes, setShoes] = useState<ShoeRecord[]>([]);
+
+  useEffect(() => {
+    if (showSummary) {
+      setShoes(loadShoes());
+      setCaptionCopied(false);
+    }
+  }, [showSummary]);
 
   const activeId = isFinished ? snap.sessionId || 'current' : detailActivity?.id || null;
   const activeMode = isFinished
@@ -145,6 +158,9 @@ export function ActivitySummaryModal({
   const effortRating: EffortRating = isFinished
     ? snap.effortRating
     : (detailActivity!.effortRating as EffortRating) ?? null;
+  const selectedShoeId = isFinished ? (snap.shoeId ?? null) : (detailActivity!.shoeId ?? null);
+  const activeShoes = shoes.filter((s) => !s.retired);
+  const selectedShoeName = shoes.find((s) => s.id === selectedShoeId)?.name ?? null;
   const segments = isFinished ? snap.segments : detailActivity!.segments || [];
 
   const isRunWalk = activeMode === ACTIVITY_MODES.RUN_WALK;
@@ -168,13 +184,36 @@ export function ActivitySummaryModal({
   };
 
   const handleExportGpx = () => {
-    downloadGpxFile({
-      id: activeId || 'run',
+    downloadGpxFile(
+      {
+        id: activeId || 'run',
+        activityMode: activeMode,
+        startedAtMs: startedAtMs || Date.now(),
+        distanceMeters,
+        segments,
+      },
+      gpxPrivacyTrim ? { trimPrivacyMeters: 200 } : undefined
+    );
+  };
+
+  const handleCopyStravaCaption = () => {
+    const caption = buildStravaCaption({
       activityMode: activeMode,
-      startedAtMs: startedAtMs || Date.now(),
       distanceMeters,
-      segments,
+      movingTimeMs,
+      averagePaceSecPerKm,
+      bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
+      pacingVerdict: evaluateSplitPacingVerdict(laps),
+      intervalCount: intervalSplits.length,
+      effortRating,
+      shoeName: selectedShoeName,
     });
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(caption).then(() => {
+        setCaptionCopied(true);
+        setTimeout(() => setCaptionCopied(false), 2500);
+      });
+    }
   };
 
   const handleExportBetaLog = () => {
@@ -222,6 +261,16 @@ export function ActivitySummaryModal({
           <button
             type="button"
             className="chip-btn"
+            aria-label={tr('Copy Strava summary caption', 'Salin ringkasan untuk Strava')}
+            title={tr('Copy Strava Caption', 'Salin Teks Strava')}
+            onClick={handleCopyStravaCaption}
+          >
+            <i className={captionCopied ? 'ri-check-line' : 'ri-file-copy-line'} aria-hidden="true" />
+            <span>{captionCopied ? tr('Copied', 'Disalin') : tr('Copy', 'Salin')}</span>
+          </button>
+          <button
+            type="button"
+            className="chip-btn"
             aria-label="Share activity as Story card image"
             title="Share Story Card / Sticker"
             onClick={() => setShareOpen(true)}
@@ -234,12 +283,34 @@ export function ActivitySummaryModal({
             className="chip-btn"
             aria-label="Export route as GPX file"
             disabled={totalRoutePoints === 0}
-            title={totalRoutePoints === 0 ? 'No GPS points to export' : 'Export GPX'}
+            title={
+              totalRoutePoints === 0
+                ? tr('No GPS points to export', 'Tidak ada titik GPS untuk diekspor')
+                : gpxPrivacyTrim
+                  ? tr('Export GPX (first & last 200m hidden)', 'Ekspor GPX (200m awal & akhir disembunyikan)')
+                  : tr('Export GPX', 'Ekspor GPX')
+            }
             onClick={handleExportGpx}
           >
             <i className="ri-download-2-line" aria-hidden="true" />
-            <span>GPX</span>
+            <span>{gpxPrivacyTrim ? 'GPX*' : 'GPX'}</span>
           </button>
+          {totalRoutePoints > 0 && distanceMeters >= 600 && (
+            <button
+              type="button"
+              className="chip-btn"
+              aria-pressed={gpxPrivacyTrim}
+              aria-label={tr('Hide first and last 200m in GPX export', 'Samarkan 200m awal & akhir saat ekspor GPX')}
+              title={tr('Privacy Zone: hide first & last 200m in GPX export', 'Zona Privasi: samarkan 200m awal & akhir di file GPX')}
+              onClick={() => setGpxPrivacyTrim((prev) => !prev)}
+            >
+              <i
+                className={gpxPrivacyTrim ? 'ri-shield-check-fill' : 'ri-shield-line'}
+                aria-hidden="true"
+              />
+              <span>200m</span>
+            </button>
+          )}
           {isFinished && (
             <button
               type="button"
@@ -332,7 +403,7 @@ export function ActivitySummaryModal({
             </div>
           </div>
           <div className="metric-card">
-            <span className="metric-label">BEST KM</span>
+            <span className="metric-label">{tr('BEST KM', 'KM TERCEPAT')}</span>
             <div className="metric-value-row">
               <span className="metric-secondary tabular-nums">
                 {bestLap ? formatPaceShort(bestLap.splitPaceSecPerKm) : '--:--'}
@@ -341,7 +412,7 @@ export function ActivitySummaryModal({
             </div>
           </div>
           <div className="metric-card">
-            <span className="metric-label">ELEV GAIN</span>
+            <span className="metric-label">{tr('ELEV GAIN', 'ELEVASI NAIK')}</span>
             <div className="metric-value-row">
               <span className="metric-secondary tabular-nums">
                 {typeof elevationGainMeters === 'number' ? `+${elevationGainMeters}` : '--'}
@@ -370,12 +441,12 @@ export function ActivitySummaryModal({
         <div className="walk-steps-card" hidden={activeMode !== ACTIVITY_MODES.WALK}>
           <div className="walk-steps-left">
             <span className="metric-label">
-              <i className="ri-footprint-line" aria-hidden="true" /> TOTAL STEPS
+              <i className="ri-footprint-line" aria-hidden="true" /> {tr('TOTAL STEPS', 'TOTAL LANGKAH')}
             </span>
             <span className="walk-steps-status">
               {typeof steps === 'number' && Number.isFinite(steps)
-                ? 'Recorded via device motion sensor'
-                : 'Motion sensor unavailable / not permitted'}
+                ? tr('Recorded via device motion sensor', 'Tercatat lewat sensor gerak HP')
+                : tr('Motion sensor unavailable / not permitted', 'Sensor gerak tidak tersedia / tidak diizinkan')}
             </span>
           </div>
           <span className="metric-secondary tabular-nums">
@@ -427,9 +498,36 @@ export function ActivitySummaryModal({
         </div>
 
         <div className="walk-steps-card" hidden={isFinished || !readonlyEffort}>
-          <span className="metric-label">EFFORT (TALK TEST)</span>
+          <span className="metric-label">{tr('EFFORT (TALK TEST)', 'RASA USAHA (TALK TEST)')}</span>
           <span className="pill pill-mode">{readonlyEffort}</span>
         </div>
+
+        {isFinished && activeShoes.length > 0 && (
+          <div className="effort-section">
+            <h2 className="section-heading">{tr('SHOE USED (OPTIONAL)', 'SEPATU YANG DIPAKAI (OPSIONAL)')}</h2>
+            <div className="setting-pill-row">
+              {activeShoes.map((sh) => (
+                <button
+                  key={sh.id}
+                  type="button"
+                  className="setting-pill-btn"
+                  aria-pressed={selectedShoeId === sh.id}
+                  disabled={saving}
+                  onClick={() => manager.setShoeId(sh.id)}
+                >
+                  <i className="ri-footprint-line" aria-hidden="true" /> {sh.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isFinished && selectedShoeName && (
+          <div className="walk-steps-card">
+            <span className="metric-label">{tr('SHOE', 'SEPATU')}</span>
+            <span className="pill pill-mode">{selectedShoeName}</span>
+          </div>
+        )}
 
         <div className="phase-breakdown-grid" hidden={!isRunWalk}>
           <div className="metric-card phase-stat-card phase-stat-run">
@@ -462,7 +560,9 @@ export function ActivitySummaryModal({
         <div className="splits-section">
           <div className="splits-header-bar">
             <h2 className="section-heading">
-              {effectiveTab === 'intervals' ? 'INTERVAL SPLITS' : 'SPLIT SUMMARY (AUTO LAP 1 KM)'}
+              {effectiveTab === 'intervals'
+                ? tr('INTERVAL SPLITS', 'SPLIT INTERVAL')
+                : tr('SPLIT SUMMARY (AUTO LAP 1 KM)', 'RINGKASAN SPLIT (AUTO LAP 1 KM)')}
             </h2>
             <div className="segmented-tabs" hidden={!hasStructuredSplits}>
               <button
@@ -471,7 +571,7 @@ export function ActivitySummaryModal({
                 aria-pressed={effectiveTab === 'intervals'}
                 onClick={() => setSplitsTab('intervals')}
               >
-                Intervals
+                {tr('Intervals', 'Interval')}
               </button>
               <button
                 type="button"
@@ -479,7 +579,7 @@ export function ActivitySummaryModal({
                 aria-pressed={effectiveTab === 'laps'}
                 onClick={() => setSplitsTab('laps')}
               >
-                1 KM Laps
+                {tr('1 KM Laps', 'Lap 1 KM')}
               </button>
             </div>
           </div>

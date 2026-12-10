@@ -1,9 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
-import { computeTrainingStats } from '@/lib/activity-analytics';
+import { computeRecoveryInsight, computeTrainingStats } from '@/lib/activity-analytics';
+import {
+  computeShoeMileage,
+  createShoeRecord,
+  loadShoes,
+  saveShoes,
+  type ShoeRecord,
+} from '@/lib/shoe-tracker';
 import { useI18n } from '@/lib/i18n';
 import {
   formatDateTime,
@@ -40,8 +47,33 @@ export function SavedHistorySheet({
 }: SavedHistorySheetProps) {
   const { tr } = useI18n();
   const [modeFilter, setModeFilter] = useState<string>('all');
+  const [shoes, setShoes] = useState<ShoeRecord[]>([]);
+  const [newShoeName, setNewShoeName] = useState('');
+  const [addingShoe, setAddingShoe] = useState(false);
+
+  useEffect(() => {
+    if (open) setShoes(loadShoes());
+  }, [open]);
 
   const stats = useMemo(() => computeTrainingStats(activities), [activities]);
+  const recovery = useMemo(() => computeRecoveryInsight(activities), [activities]);
+  const shoeSummaries = useMemo(() => computeShoeMileage(shoes, activities), [shoes, activities]);
+
+  const handleAddShoe = () => {
+    const created = createShoeRecord(newShoeName, 600, 0);
+    if (!created) return;
+    const next = [...shoes, created];
+    setShoes(next);
+    saveShoes(next);
+    setNewShoeName('');
+    setAddingShoe(false);
+  };
+
+  const handleRemoveShoe = (id: string) => {
+    const next = shoes.filter((s) => s.id !== id);
+    setShoes(next);
+    saveShoes(next);
+  };
   const filteredActivities = useMemo(() => {
     if (modeFilter === 'all') return activities;
     return activities.filter((a) => (a.activityMode || ACTIVITY_MODES.RUN) === modeFilter);
@@ -109,6 +141,133 @@ export function SavedHistorySheet({
                     {formatDistanceKm(stats.thisMonthDistanceMeters)} km
                   </span>
                 </div>
+              </div>
+
+              {recovery && (
+                <div className={`recovery-insight-card tone-${recovery.tone}`}>
+                  <div className="recovery-insight-top">
+                    <i
+                      className={
+                        recovery.tone === 'rest'
+                          ? 'ri-heart-pulse-line'
+                          : recovery.tone === 'caution'
+                            ? 'ri-alert-line'
+                            : 'ri-shield-check-line'
+                      }
+                      aria-hidden="true"
+                    />
+                    <strong>{tr(recovery.titleEn, recovery.titleId)}</strong>
+                  </div>
+                  <p className="recovery-insight-desc">
+                    {tr(recovery.detailEn, recovery.detailId)}
+                  </p>
+                  <span className="recovery-insight-note">
+                    {tr(
+                      'Guide based on your Talk Test effort & mileage (not HR sensor).',
+                      'Panduan berdasarkan Talk Test & jarak mingguanmu (bukan sensor HR).'
+                    )}
+                  </span>
+                </div>
+              )}
+
+              <div className="weekly-chart-card tabular-nums">
+                <div className="weekly-chart-header">
+                  <span className="metric-label">
+                    <i className="ri-footprint-line" aria-hidden="true" />{' '}
+                    {tr('SHOE ROTATION', 'ROTASI SEPATU')}
+                  </span>
+                  <button
+                    type="button"
+                    className="setting-pill-btn"
+                    onClick={() => setAddingShoe((p) => !p)}
+                  >
+                    {addingShoe ? tr('Cancel', 'Batal') : tr('+ Add Shoe', '+ Sepatu')}
+                  </button>
+                </div>
+                {addingShoe && (
+                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <input
+                      type="text"
+                      value={newShoeName}
+                      placeholder={tr('e.g. Pegasus 41', 'mis. Pegasus 41')}
+                      maxLength={40}
+                      onChange={(e) => setNewShoeName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddShoe();
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: 34,
+                        padding: '0 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--color-border-strong)',
+                        background: 'var(--color-bg-elevated)',
+                        color: 'var(--color-text-primary)',
+                        fontSize: 13,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-compact"
+                      style={{ width: 'auto', padding: '0 12px', minHeight: 34 }}
+                      onClick={handleAddShoe}
+                    >
+                      {tr('Save', 'Simpan')}
+                    </button>
+                  </div>
+                )}
+                {shoeSummaries.length === 0 && !addingShoe ? (
+                  <div className="setting-desc" style={{ marginTop: 6 }}>
+                    {tr(
+                      'Track shoe mileage (600 km life) privately on this device.',
+                      'Pantau jarak pakai sepatu (target 600 km) secara lokal di HP ini.'
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                    {shoeSummaries.map(({ shoe, totalKm, pct, status }) => (
+                      <div key={shoe.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                          <strong>{shoe.name}</strong>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <span>
+                              {totalKm.toFixed(1)} / {shoe.maxKm} km
+                              {status === 'replace' ? ' ⚠' : ''}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${shoe.name}`}
+                              onClick={() => handleRemoveShoe(shoe.id)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: 'var(--color-text-muted)',
+                                cursor: 'pointer',
+                                padding: 0,
+                              }}
+                            >
+                              <i className="ri-delete-bin-line" aria-hidden="true" />
+                            </button>
+                          </span>
+                        </div>
+                        <div className="km-progress-bar">
+                          <div
+                            className="km-progress-fill"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor:
+                                status === 'replace'
+                                  ? 'var(--color-semantic-danger)'
+                                  : status === 'warn'
+                                    ? 'var(--color-semantic-warning)'
+                                    : 'var(--color-accent-primary)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="weekly-chart-card tabular-nums">

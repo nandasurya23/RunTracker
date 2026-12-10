@@ -10,6 +10,7 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { formatDistanceKm } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 import { RouteCanvasRenderer } from '@/lib/route-canvas';
 
 interface RouteMapViewProps {
@@ -29,6 +30,7 @@ function RouteMapViewBase({
   onImportGpxFile,
   onClearGuideRoute,
 }: RouteMapViewProps) {
+  const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const attrRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -101,35 +103,44 @@ function RouteMapViewBase({
       snap.gpsPermissionStatus === 'prompt' ||
       Boolean(snap.gpsError));
 
-  let overlayTitle = 'Location Permission Required';
-  let overlayDesc =
-    'Enable device GPS so the app can record your route, distance, and pace accurately.';
+  let overlayTitle = tr('Location Permission Required', 'Izin Lokasi Diperlukan');
+  let overlayDesc = tr(
+    'Enable device GPS so the app can record your route, distance, and pace accurately.',
+    'Aktifkan GPS HP agar rute, jarak, dan pace tercatat akurat.'
+  );
   let showReqBtn = true;
-  let reqBtnLabel = 'Enable GPS';
+  let reqBtnLabel = tr('Enable GPS', 'Aktifkan GPS');
 
   if (!snap.gpsSupported) {
-    overlayTitle = 'GPS Unsupported';
-    overlayDesc =
-      snap.gpsError?.message || 'This browser does not support location tracking.';
-    showReqBtn = false;
-  } else if (snap.gpsPermissionStatus === 'denied') {
-    overlayTitle = 'Location Permission Denied';
+    overlayTitle = tr('GPS Unsupported', 'GPS Tidak Didukung');
     overlayDesc =
       snap.gpsError?.message ||
-      'Open your browser site settings to allow location access, then tap below.';
-    reqBtnLabel = 'Check Permission Again';
+      tr('This browser does not support location tracking.', 'Browser ini tidak mendukung pelacakan lokasi.');
+    showReqBtn = false;
+  } else if (snap.gpsPermissionStatus === 'denied') {
+    overlayTitle = tr('Location Permission Denied', 'Izin Lokasi Ditolak');
+    overlayDesc =
+      snap.gpsError?.message ||
+      tr(
+        'Open your browser site settings to allow location access, then tap below.',
+        'Buka pengaturan situs browser untuk mengizinkan lokasi, lalu ketuk tombol di bawah.'
+      );
+    reqBtnLabel = tr('Check Permission Again', 'Cek Izin Lagi');
   } else if (
     snap.gpsError &&
     (snap.gpsError.code === GPS_ERROR_CODES.POSITION_UNAVAILABLE ||
       snap.gpsError.code === GPS_ERROR_CODES.TIMEOUT ||
       Boolean(snap.gpsError.message))
   ) {
-    overlayTitle = 'Waiting for GPS Signal';
+    overlayTitle = tr('Waiting for GPS Signal', 'Menunggu Sinyal GPS');
     overlayDesc = snap.gpsError.message;
-    reqBtnLabel = 'Try Again';
+    reqBtnLabel = tr('Try Again', 'Coba Lagi');
   } else if (snap.gpsPermissionStatus === 'checking') {
-    overlayTitle = 'Checking GPS Signal...';
-    overlayDesc = 'Allow location access in the browser prompt if requested.';
+    overlayTitle = tr('Checking GPS Signal...', 'Mencari Sinyal GPS...');
+    overlayDesc = tr(
+      'Allow location access in the browser prompt if requested.',
+      'Izinkan akses lokasi pada popup browser jika diminta.'
+    );
     showReqBtn = false;
   }
 
@@ -183,13 +194,13 @@ function RouteMapViewBase({
           hidden={!(snap.state === WORKOUT_STATES.RECORDING && snap.wakeLockActive)}
         >
           <i className="ri-sun-line" aria-hidden="true" />
-          <span>Screen Awake</span>
+          <span>{tr('Screen Awake', 'Layar Aktif')}</span>
         </span>
         {guideRoute ? (
           <button
             type="button"
             className="pill pill-compact gpx-guide-pill"
-            title="Tap to clear GPX route guide"
+            title={tr('Tap to clear GPX route guide', 'Ketuk untuk hapus panduan rute GPX')}
             onClick={onClearGuideRoute}
           >
             <i className="ri-route-line" aria-hidden="true" />
@@ -203,11 +214,11 @@ function RouteMapViewBase({
             <button
               type="button"
               className="pill pill-compact gpx-guide-pill"
-              title="Import a GPX file as route guide on map"
+              title={tr('Import a GPX file as route guide on map', 'Impor file GPX sebagai panduan rute di peta')}
               onClick={() => fileInputRef.current?.click()}
             >
               <i className="ri-upload-2-line" aria-hidden="true" />
-              <span>GPX Guide</span>
+              <span>{tr('GPX Guide', 'Panduan GPX')}</span>
             </button>
           )
         )}

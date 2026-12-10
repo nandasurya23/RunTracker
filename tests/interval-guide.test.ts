@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BEGINNER_5K_LADDER,
   DEFAULT_RUN_WALK_CONFIG,
   INTERVAL_PHASES,
   IntervalGuideEngine,
   RUN_WALK_PRESETS,
   computePhaseSummaryFromSplits,
+  computeRunWalkProgression,
   formatDurationCompact,
   formatDurationSpeech,
   normalizeRunWalkConfig,
@@ -187,5 +189,22 @@ describe('IntervalGuideEngine state machine', () => {
     // Direct helper check
     const recomputed = computePhaseSummaryFromSplits(result.intervalSplits);
     expect(recomputed).toEqual(result.phaseSummary);
+  });
+
+  it('tracks beginner 0-to-5K Run-Walk progression ladder every 3 comfortable sessions', () => {
+    expect(BEGINNER_5K_LADDER).toHaveLength(6);
+    expect(computeRunWalkProgression([]).recommendedStage.stage).toBe(1);
+
+    const sessions = [
+      { activityMode: 'run_walk', movingTimeMs: 900_000, effortRating: 'easy' },
+      { activityMode: 'run_walk', movingTimeMs: 900_000, effortRating: 'moderate' },
+      { activityMode: 'run_walk', movingTimeMs: 900_000, effortRating: 'hard' }, // excluded
+      { activityMode: 'run_walk', movingTimeMs: 300_000, effortRating: 'easy' }, // < 10 min, excluded
+      { activityMode: 'run_walk', movingTimeMs: 900_000, effortRating: 'easy' },
+    ];
+    const prog = computeRunWalkProgression(sessions);
+    expect(prog.completedSessions).toBe(3);
+    expect(prog.recommendedStage.stage).toBe(2);
+    expect(prog.recommendedStage.runDurationSec).toBe(120);
   });
 });

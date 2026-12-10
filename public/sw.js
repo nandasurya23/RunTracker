@@ -1,8 +1,9 @@
-const CACHE_NAME = 'paceline-v8';
+const CACHE_NAME = 'paceline-v9';
 
 const APP_SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
+  '/audio/manifest.json',
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',

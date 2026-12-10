@@ -111,4 +111,32 @@ describe('gpx-importer', () => {
     expect(cleaned.route?.distanceMeters).toBeGreaterThan(95);
     expect(cleaned.route?.distanceMeters).toBeLessThan(130);
   });
+
+  it('trims first and last 200m from GPX export when privacy zone trim is enabled', () => {
+    // 10 points spaced ~111m apart (~1000m total track)
+    const pts = Array.from({ length: 10 }, (_, idx) => ({
+      lat: -6.2 + idx * 0.001,
+      lng: 106.8,
+      timestampMs: 1700000000000 + idx * 30000,
+    }));
+    const fullXml = buildGpxXml({
+      startedAtMs: 1700000000000,
+      distanceMeters: 1000,
+      segments: [{ segmentIndex: 0, points: pts }],
+    });
+    const trimmedXml = buildGpxXml(
+      {
+        startedAtMs: 1700000000000,
+        distanceMeters: 1000,
+        segments: [{ segmentIndex: 0, points: pts }],
+      },
+      { trimPrivacyMeters: 200 }
+    );
+    const fullParsed = parseGpxRouteXml(fullXml);
+    const trimmedParsed = parseGpxRouteXml(trimmedXml);
+    expect(fullParsed.route?.rawPointCount).toBe(10);
+    expect(trimmedParsed.ok).toBe(true);
+    expect(trimmedParsed.route!.rawPointCount).toBeLessThan(10);
+    expect(trimmedParsed.route!.distanceMeters).toBeLessThan(fullParsed.route!.distanceMeters - 300);
+  });
 });
