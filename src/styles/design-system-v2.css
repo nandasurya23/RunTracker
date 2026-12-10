@@ -118,7 +118,7 @@
 }
 
 /* === Map & Metrics Cards (Generous Breathing Room, Zero Border Noise) === */
-.map-frame {
+.map-section {
   border: 0;
   border-radius: var(--radius-lg);
 }
@@ -138,7 +138,7 @@
   letter-spacing: -0.04em;
 }
 
-.metrics-grid {
+.secondary-grid {
   gap: 10px;
 }
 
@@ -496,4 +496,45 @@
   border: 0;
   background-color: var(--color-bg-canvas);
   padding: 3px;
+}
+
+/* === Small Viewport Height Adaptation (iPhone SE / <= 700px height) === */
+@media (max-height: 700px) {
+  .app-shell {
+    gap: 6px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .app-shell[data-state='IDLE'],
+  .app-shell[data-state='READY'] {
+    padding-bottom: 0;
+  }
+  .map-section {
+    min-height: 120px;
+  }
+  .metrics-section {
+    gap: 6px;
+  }
+  .hero-metric-card {
+    padding: 8px 12px 10px;
+  }
+  .metric-hero {
+    font-size: 42px;
+  }
+  .secondary-grid {
+    gap: 6px;
+  }
+  .metric-card {
+    padding: 8px 10px;
+  }
+  .interval-guide-card {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .interval-countdown {
+    font-size: 22px;
+  }
+  .btn {
+    min-height: 48px;
+  }
 }

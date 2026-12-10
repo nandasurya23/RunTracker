@@ -241,16 +241,37 @@ export class StorageManager {
           ? rawPoints.filter(isValidTrackPoint)
           : [];
 
-        const { sortedPoints, replayedDistanceMeters, maxSegmentIndex } =
-          replayDistanceAndSegments(validPoints);
+        const {
+          sortedPoints,
+          replayedDistanceMeters,
+          maxSegmentIndex,
+          replayedAutoLaps,
+          replayedLapBoundaryMovingMs,
+        } = replayDistanceAndSegments(validPoints);
 
-        const safeMovingDistance =
+        const distanceMismatch =
           sortedPoints.length > 0 &&
-          Math.abs((session.movingDistanceMeters || 0) - replayedDistanceMeters) > 1
-            ? replayedDistanceMeters
-            : Number.isFinite(session.movingDistanceMeters)
-              ? session.movingDistanceMeters
-              : 0;
+          Math.abs((session.movingDistanceMeters || 0) - replayedDistanceMeters) > 1;
+        const safeMovingDistance = distanceMismatch
+          ? replayedDistanceMeters
+          : Number.isFinite(session.movingDistanceMeters)
+            ? session.movingDistanceMeters
+            : 0;
+
+        const storedLaps = Array.isArray(session.laps)
+          ? (session.laps as Array<{ isManual?: boolean; completedAtMs?: number }>)
+          : [];
+        const storedAutoCount = storedLaps.filter((l) => !l?.isManual).length;
+        const needsLapReplay =
+          replayedAutoLaps.length > 0 &&
+          (distanceMismatch || replayedAutoLaps.length > storedAutoCount);
+
+        const mergedLaps = needsLapReplay
+          ? [
+              ...replayedAutoLaps,
+              ...storedLaps.filter((l) => Boolean(l?.isManual)),
+            ].sort((a, b) => (a.completedAtMs || 0) - (b.completedAtMs || 0))
+          : storedLaps;
 
         return {
           session: {
@@ -258,10 +279,13 @@ export class StorageManager {
             movingDistanceMeters: safeMovingDistance,
             segmentIndex: Math.max(session.segmentIndex || 0, maxSegmentIndex),
             pointCount: sortedPoints.length,
-            laps: Array.isArray(session.laps) ? session.laps : [],
+            laps: mergedLaps,
+            lastCompletedLapBoundaryMs: needsLapReplay
+              ? replayedLapBoundaryMovingMs
+              : session.lastCompletedLapBoundaryMs || 0,
           },
           points: sortedPoints,
-          integrityRepaired: sortedPoints.length !== (session.pointCount || 0),
+          integrityRepaired: sortedPoints.length !== (session.pointCount || 0) || needsLapReplay,
         };
       } catch (err: unknown) {
         this.lastError = this.#classifyError(err);

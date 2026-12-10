@@ -23,8 +23,19 @@ import {
   playOscillatorNotes,
   selectBestEnglishVoice,
 } from './audio-cues';
+import {
+  VoicePackPlayer,
+  buildEventClipIds,
+  type VoicePackLang,
+} from './audio-voice-pack';
+import {
+  CadenceMetronome,
+  type CadenceMetronomeConfig,
+} from './cadence-metronome';
 
 export * from './audio-patterns';
+export * from './cadence-metronome';
+export { buildEventClipIds, buildNumberClipIds, buildDurationClipIds, buildPaceClipIds } from './audio-voice-pack';
 export { buildSpeechText, buildVisualNotice, getAudioCueDurationMs, selectBestEnglishVoice } from './audio-cues';
 
 export class AudioHapticManager {
@@ -37,10 +48,15 @@ export class AudioHapticManager {
   private speechQueue: SpeechQueueItem[] = [];
   private speechSpeaking = false;
   private speechWatchdogId: ReturnType<typeof setTimeout> | null = null;
+  private voicePack = new VoicePackPlayer();
+  private metronome = new CadenceMetronome();
   private preferences: FeedbackPreferences = {
     audioEnabled: true,
     voiceEnabled: true,
     hapticEnabled: true,
+    voiceLanguage: 'auto',
+    coachStyle: 'standard',
+    splitCueMeters: 1000,
   };
   private capabilities: InternalCapabilities;
 
@@ -113,6 +129,7 @@ export class AudioHapticManager {
   }
 
   setPreferences(nextPrefs: Partial<FeedbackPreferences>): void {
+    const splitVal = nextPrefs.splitCueMeters;
     this.preferences = {
       audioEnabled:
         typeof nextPrefs.audioEnabled === 'boolean'
@@ -126,7 +143,76 @@ export class AudioHapticManager {
         typeof nextPrefs.hapticEnabled === 'boolean'
           ? nextPrefs.hapticEnabled
           : this.preferences.hapticEnabled,
+      voiceLanguage:
+        nextPrefs.voiceLanguage === 'auto' ||
+        nextPrefs.voiceLanguage === 'id' ||
+        nextPrefs.voiceLanguage === 'en'
+          ? nextPrefs.voiceLanguage
+          : this.preferences.voiceLanguage ?? 'auto',
+      coachStyle:
+        nextPrefs.coachStyle === 'chime_only' ||
+        nextPrefs.coachStyle === 'standard' ||
+        nextPrefs.coachStyle === 'race'
+          ? nextPrefs.coachStyle
+          : this.preferences.coachStyle ?? 'standard',
+      splitCueMeters:
+        splitVal === 500 || splitVal === 1000 || splitVal === 2000
+          ? splitVal
+          : this.preferences.splitCueMeters ?? 1000,
     };
+  }
+
+  resolveVoicePackLang(): VoicePackLang {
+    const pref = this.preferences.voiceLanguage ?? 'auto';
+    if (pref === 'id' || pref === 'en') return pref;
+    if (typeof document !== 'undefined') {
+      const docLang = (document.documentElement.lang || '').toLowerCase();
+      if (docLang.startsWith('id')) return 'id';
+    }
+    return 'en';
+  }
+
+  getMetronomeConfig(): CadenceMetronomeConfig {
+    return this.metronome.getConfig();
+  }
+
+  setMetronomeConfig(next: Partial<CadenceMetronomeConfig>): CadenceMetronomeConfig {
+    return this.metronome.setConfig(next);
+  }
+
+  #ensureAudioContext(): AudioContext | null {
+    if (!this.capabilities.audioSupported || !this.capabilities.AudioCtx) return null;
+    try {
+      if (!this.audioCtx) {
+        const Ctx = this.capabilities.AudioCtx;
+        this.audioCtx = new Ctx();
+      }
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+      return this.audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  startMetronomeContinuous(): void {
+    const cfg = this.metronome.getConfig();
+    if (!cfg.enabled || cfg.mode !== 'continuous') {
+      this.metronome.stop();
+      return;
+    }
+    this.metronome.startContinuous(() => this.#ensureAudioContext());
+  }
+
+  triggerMetronomeKmCheck(): void {
+    const cfg = this.metronome.getConfig();
+    if (!cfg.enabled || cfg.mode !== 'km_check') return;
+    this.metronome.triggerBurst(() => this.#ensureAudioContext(), cfg.checkDurationSec);
+  }
+
+  stopMetronome(): void {
+    this.metronome.stop();
   }
 
   /**
@@ -152,6 +238,7 @@ export class AudioHapticManager {
         source.start(0);
         this.audioUnlocked = true;
         audioOk = true;
+        void this.voicePack.preloadEssentials(this.audioCtx, this.resolveVoicePackLang());
       } catch {
         this.audioUnlocked = false;
       }
@@ -258,7 +345,16 @@ export class AudioHapticManager {
       utterance.onerror = finishUtterance;
 
       this.#clearSpeechWatchdog();
-      this.speechWatchdogId = setTimeout(finishUtterance, 9000);
+      this.speechWatchdogId = setTimeout(() => {
+        try {
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+          }
+        } catch {
+          // Ignore cancel error on stalled iOS Safari speech engine
+        }
+        finishUtterance();
+      }, 9000);
       synth.speak(utterance);
     } catch {
       this.activeUtterance = null;
@@ -339,7 +435,24 @@ export class AudioHapticManager {
     delayMs = 0,
     options: { interrupt?: boolean } = {}
   ): boolean {
+    if (!this.preferences.voiceEnabled || this.preferences.coachStyle === 'chime_only') {
+      return false;
+    }
     const text = buildSpeechText(eventType, payload);
+    const clips = buildEventClipIds(eventType, payload);
+    const ctx = this.#ensureAudioContext();
+    if (ctx && clips.length > 0) {
+      const lang = this.resolveVoicePackLang();
+      void this.voicePack
+        .playSequence(ctx, lang, clips, delayMs, options.interrupt ?? true)
+        .then((ok) => {
+          if (!ok && text) {
+            // Safe fallback to English Web Speech API if offline clip failed to fetch
+            this.#speakTextDirect(text, 0, options);
+          }
+        });
+      return true;
+    }
     return this.#speakTextDirect(text, delayMs, options);
   }
 
@@ -349,10 +462,12 @@ export class AudioHapticManager {
     const voiceDelayMs = audioPlayed
       ? getAudioCueDurationMs(WORKOUT_EVENTS.KILOMETER_COMPLETED) + 140
       : 0;
-    const voiceSpoken = this.#speakTextDirect(
-      'Audio and voice check. Ready to run.',
-      voiceDelayMs
-    );
+    const voiceSpoken =
+      this.preferences.voiceEnabled && this.preferences.coachStyle !== 'chime_only'
+        ? this.#speakAnnouncement(WORKOUT_EVENTS.PACE_GUARDRAIL_ON, {}, voiceDelayMs, {
+            interrupt: true,
+          })
+        : false;
     const vibrated = this.#triggerVibration(WORKOUT_EVENTS.WORKOUT_STARTED);
 
     const activeChannels: string[] = [];
@@ -384,24 +499,30 @@ export class AudioHapticManager {
       this.capabilities.AudioCtx
     ) {
       try {
-        if (!this.audioCtx) {
-          const Ctx = this.capabilities.AudioCtx;
-          this.audioCtx = new Ctx();
+        const ctx = this.#ensureAudioContext();
+        if (ctx) {
+          playOscillatorNotes(ctx, [
+            { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.18 },
+          ]);
+          audioPlayed = true;
         }
-        if (this.audioCtx.state === 'suspended') {
-          this.audioCtx.resume().catch(() => {});
-        }
-        playOscillatorNotes(this.audioCtx, [
-          { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.18 },
-        ]);
-        audioPlayed = true;
       } catch {
         // Ignore gracefully
       }
     }
 
-    if (this.preferences.voiceEnabled && this.capabilities.speechSupported) {
-      this.#speakTextDirect(String(step), audioPlayed ? 120 : 0);
+    if (this.preferences.voiceEnabled && this.preferences.coachStyle !== 'chime_only') {
+      const num = Number(step);
+      const ctx = this.#ensureAudioContext();
+      if (ctx && Number.isInteger(num) && num >= 1 && num <= 3) {
+        void this.voicePack
+          .playSequence(ctx, this.resolveVoicePackLang(), [`num_${num}`], audioPlayed ? 100 : 0, true)
+          .then((ok) => {
+            if (!ok) this.#speakTextDirect(String(step), 0);
+          });
+      } else if (this.capabilities.speechSupported) {
+        this.#speakTextDirect(String(step), audioPlayed ? 120 : 0);
+      }
     }
     this.triggerHapticPulse(35);
   }
@@ -467,6 +588,12 @@ export class AudioHapticManager {
       WORKOUT_EVENTS.PHASE_COOLDOWN,
       WORKOUT_EVENTS.COOLDOWN_HALFWAY,
       WORKOUT_EVENTS.BREATH_CHECK,
+      WORKOUT_EVENTS.HALFWAY_TURNAROUND,
+      WORKOUT_EVENTS.FINAL_KICK,
+      WORKOUT_EVENTS.GOAL_COMPLETED,
+      WORKOUT_EVENTS.HYDRATION_REMINDER,
+      WORKOUT_EVENTS.PACE_GUARDRAIL_FAST,
+      WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW,
     ]);
     const interrupt = !queuedEvents.has(eventType);
     const voiceSpoken = this.#speakAnnouncement(eventType, payload, voiceDelayMs, {

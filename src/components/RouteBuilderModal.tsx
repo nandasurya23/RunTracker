@@ -52,17 +52,28 @@ export function RouteBuilderModal({
   const [routeName, setRouteName] = useState('');
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>(isSharedPreview ? 'pan' : 'draw');
   const [snapToRoad, setSnapToRoad] = useState(true);
-  const [snapping, setSnapping] = useState(false);
+  const [snappingCount, setSnappingCount] = useState(0);
+  const snapping = snappingCount > 0;
   const [savedListOpen, setSavedListOpen] = useState(false);
   const [savedRoutes, setSavedRoutes] = useState<SavedCustomRoute[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const routeGenRef = useRef(0);
+  const activeSnapAbortRef = useRef<Set<AbortController>>(new Set());
+
+  const abortAllSnaps = () => {
+    for (const ctrl of activeSnapAbortRef.current) {
+      ctrl.abort();
+    }
+    activeSnapAbortRef.current.clear();
+    setSnappingCount(0);
+  };
 
   const points = useMemo(() => flattenRouteLegs(anchor, legs), [anchor, legs]);
   const distanceMeters = useMemo(() => computeRouteDistanceMeters(points), [points]);
 
   const loadPointsIntoState = (pts: ReadonlyArray<GuideRoutePoint>) => {
     routeGenRef.current += 1;
+    abortAllSnaps();
     if (pts.length === 0) {
       setAnchor(null);
       setLegs([]);
@@ -88,11 +99,17 @@ export function RouteBuilderModal({
     setLegs((prev) => [...prev, [from, pt]]);
 
     if (snapToRoad && isOnline) {
-      setSnapping(true);
-      void fetchSnappedRoadLeg(from, pt).then((res) => {
-        setSnapping(false);
-        if (routeGenRef.current !== gen) return;
-        if (!res.snapped) { flashMsg(tr('Direct line used (no road match here)', 'Pakai garis langsung (jalan tidak terdeteksi di titik ini)')); return; }
+      const ctrl = new AbortController();
+      activeSnapAbortRef.current.add(ctrl);
+      setSnappingCount((c) => c + 1);
+      void fetchSnappedRoadLeg(from, pt, ctrl.signal).then((res) => {
+        activeSnapAbortRef.current.delete(ctrl);
+        setSnappingCount((c) => Math.max(0, c - 1));
+        if (ctrl.signal.aborted || routeGenRef.current !== gen) return;
+        if (!res.snapped) {
+          flashMsg(tr('Direct line used (no road match here)', 'Pakai garis langsung (jalan tidak terdeteksi di titik ini)'));
+          return;
+        }
         setLegs((prev) => (legIdx < prev.length ? prev.map((l, i) => (i === legIdx ? res.points : l)) : prev));
       });
     }
@@ -135,6 +152,7 @@ export function RouteBuilderModal({
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
+      abortAllSnaps();
       renderer.destroy();
       rendererRef.current = null;
     };
@@ -429,6 +447,7 @@ export function RouteBuilderModal({
             disabled={!anchor}
             onClick={() => {
               routeGenRef.current += 1;
+              abortAllSnaps();
               if (legs.length > 0) setLegs((prev) => prev.slice(0, -1));
               else setAnchor(null);
             }}
@@ -458,7 +477,15 @@ export function RouteBuilderModal({
             type="button"
             className="rb-tool-chip"
             disabled={!hasValidRoute}
-            onClick={() => loadPointsIntoState(buildOutAndBackPoints(points))}
+            onClick={() => {
+              const returnLeg = buildOutAndBackPoints(points).slice(points.length - 1);
+              if (returnLeg.length >= 2) {
+                routeGenRef.current += 1;
+                abortAllSnaps();
+                setLegs((prev) => [...prev, returnLeg]);
+                flashMsg(tr('Added return leg (2× Out & Back)!', 'Ditambah rute balik (PP 2×)!'));
+              }
+            }}
           >
             <i className="ri-arrow-left-right-line" aria-hidden="true" />
             <span>{tr('2× Back', 'PP 2×')}</span>

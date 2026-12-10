@@ -107,7 +107,7 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
         {points.map((p) => {
           const isBest = p.lap.splitPaceSecPerKm === minPace;
           return (
-            <g key={p.lap.lapNumber}>
+            <g key={`${p.lap.isManual ? 'm' : 'a'}-${p.lap.lapNumber}`}>
               <circle
                 cx={p.x}
                 cy={p.y}

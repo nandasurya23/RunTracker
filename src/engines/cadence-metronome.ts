@@ -1,0 +1,166 @@
+/**
+ * Web Audio Cadence Metronome (140–210 SPM) — zero external dependencies, 100% offline.
+ * Uses a lookahead AudioContext scheduler so beat intervals stay rock-solid without JS drift.
+ * Supports Continuous mode or Music-Friendly `km_check` (20s rhythm check every 1 KM).
+ */
+
+export type MetronomeMode = 'continuous' | 'km_check';
+
+export interface CadenceMetronomeConfig {
+  enabled: boolean;
+  spm: number;
+  mode: MetronomeMode;
+  checkDurationSec: number;
+}
+
+export const METRONOME_PRESET_SPMS = [165, 170, 175, 180] as const;
+
+export const DEFAULT_METRONOME_CONFIG: Readonly<CadenceMetronomeConfig> = Object.freeze({
+  enabled: false,
+  spm: 175,
+  mode: 'km_check',
+  checkDurationSec: 20,
+});
+
+export function normalizeMetronomeConfig(
+  partial: Partial<CadenceMetronomeConfig> | null | undefined,
+  base: Readonly<CadenceMetronomeConfig> = DEFAULT_METRONOME_CONFIG
+): CadenceMetronomeConfig {
+  const spmRaw = Number(partial?.spm);
+  const spm = Number.isFinite(spmRaw)
+    ? Math.max(140, Math.min(210, Math.round(spmRaw)))
+    : base.spm;
+  const durRaw = Number(partial?.checkDurationSec);
+  const checkDurationSec = Number.isFinite(durRaw)
+    ? Math.max(10, Math.min(60, Math.round(durRaw)))
+    : base.checkDurationSec;
+  const mode: MetronomeMode =
+    partial?.mode === 'continuous' || partial?.mode === 'km_check' ? partial.mode : base.mode;
+  return {
+    enabled: typeof partial?.enabled === 'boolean' ? partial.enabled : base.enabled,
+    spm,
+    mode,
+    checkDurationSec,
+  };
+}
+
+export class CadenceMetronome {
+  private config: CadenceMetronomeConfig = { ...DEFAULT_METRONOME_CONFIG };
+  private timerId: ReturnType<typeof setInterval> | null = null;
+  private burstStopTimerId: ReturnType<typeof setTimeout> | null = null;
+  private nextBeatTimeSec = 0;
+  private beatCount = 0;
+  private running = false;
+  private getAudioCtx: (() => AudioContext | null) | null = null;
+
+  getConfig(): CadenceMetronomeConfig {
+    return { ...this.config };
+  }
+
+  isRunning(): boolean {
+    return this.running;
+  }
+
+  setConfig(next: Partial<CadenceMetronomeConfig>): CadenceMetronomeConfig {
+    this.config = normalizeMetronomeConfig(next, this.config);
+    if (!this.config.enabled && this.running) {
+      this.stop();
+    }
+    return this.getConfig();
+  }
+
+  startContinuous(getAudioCtx: () => AudioContext | null): void {
+    if (!this.config.enabled || this.config.mode !== 'continuous') {
+      this.stop();
+      return;
+    }
+    this.#startScheduler(getAudioCtx, null);
+  }
+
+  /**
+   * Plays a timed rhythm check (e.g. 20 seconds after a 1 KM split) then stops cleanly.
+   */
+  triggerBurst(getAudioCtx: () => AudioContext | null, durationSec = this.config.checkDurationSec): void {
+    if (!this.config.enabled) return;
+    this.#startScheduler(getAudioCtx, Math.max(5, durationSec) * 1000);
+  }
+
+  stop(): void {
+    this.running = false;
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    if (this.burstStopTimerId !== null) {
+      clearTimeout(this.burstStopTimerId);
+      this.burstStopTimerId = null;
+    }
+    this.getAudioCtx = null;
+  }
+
+  #startScheduler(getAudioCtx: () => AudioContext | null, autoStopAfterMs: number | null): void {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+
+    this.stop();
+    this.getAudioCtx = getAudioCtx;
+    this.running = true;
+    this.beatCount = 0;
+    this.nextBeatTimeSec = ctx.currentTime + 0.06;
+
+    this.timerId = setInterval(() => this.#scheduleAhead(), 50);
+    this.#scheduleAhead();
+
+    if (autoStopAfterMs !== null) {
+      this.burstStopTimerId = setTimeout(() => {
+        this.stop();
+      }, autoStopAfterMs);
+    }
+  }
+
+  #scheduleAhead(): void {
+    if (!this.running || !this.getAudioCtx) return;
+    const ctx = this.getAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+      return;
+    }
+
+    const lookaheadSec = 0.14;
+    const intervalSec = 60 / Math.max(140, Math.min(210, this.config.spm));
+
+    // Guard against tab-sleep jump so we don't fire a burst of backlog clicks
+    if (this.nextBeatTimeSec < ctx.currentTime - 0.25) {
+      this.nextBeatTimeSec = ctx.currentTime + 0.04;
+    }
+
+    while (this.nextBeatTimeSec < ctx.currentTime + lookaheadSec) {
+      this.#scheduleClick(ctx, this.nextBeatTimeSec, this.beatCount % 4 === 0);
+      this.nextBeatTimeSec += intervalSec;
+      this.beatCount += 1;
+    }
+  }
+
+  #scheduleClick(ctx: AudioContext, atSec: number, isAccent: boolean): void {
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isAccent ? 1180 : 880, atSec);
+      osc.frequency.exponentialRampToValueAtTime(isAccent ? 640 : 480, atSec + 0.022);
+
+      const peak = isAccent ? 0.16 : 0.11;
+      gain.gain.setValueAtTime(0.0001, atSec);
+      gain.gain.linearRampToValueAtTime(peak, atSec + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, atSec + 0.026);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(atSec);
+      osc.stop(atSec + 0.03);
+    } catch {
+      // Non-fatal audio scheduling error
+    }
+  }
+}

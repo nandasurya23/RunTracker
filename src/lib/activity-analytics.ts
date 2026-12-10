@@ -108,9 +108,16 @@ export function computeTrainingStats(
       longestId = act.id;
     }
 
-    // Best 1K from recorded 1 KM laps (most accurate), fallback to whole run if >= 1000m
-    if (Array.isArray(act.laps) && act.laps.length > 0) {
-      for (const lap of act.laps) {
+    // Best 1K from recorded full 1 KM auto laps (exclude short manual laps), fallback to whole run if >= 1000m
+    const fullAutoLaps = Array.isArray(act.laps)
+      ? act.laps.filter(
+          (lap) =>
+            !lap.isManual &&
+            (typeof lap.lapDistanceMeters !== 'number' || lap.lapDistanceMeters >= 995)
+        )
+      : [];
+    if (fullAutoLaps.length > 0) {
+      for (const lap of fullAutoLaps) {
         const p = lap.splitPaceSecPerKm;
         if (typeof p === 'number' && Number.isFinite(p) && p > 120 && p < best1kSec) {
           best1kSec = p;

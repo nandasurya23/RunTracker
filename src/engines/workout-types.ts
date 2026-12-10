@@ -1,5 +1,17 @@
 import type { AccuracyLevel, GpsConfig, GpsFilterReasons, LapSplit } from './gps-math';
-import type { FeedbackCapabilities, FeedbackPreferences } from './audio-patterns';
+import type {
+  AudioCoachStyle,
+  FeedbackCapabilities,
+  FeedbackPreferences,
+  VoiceCoachLanguage,
+} from './audio-patterns';
+import type { CadenceMetronomeConfig } from './cadence-metronome';
+import type {
+  PaceGuardrailConfig,
+  PaceGuardrailSnapshot,
+  WorkoutGoalConfig,
+  WorkoutGoalSnapshot,
+} from './sportwatch-coach';
 import type {
   ActivityMode,
   IntervalCue,
@@ -27,6 +39,8 @@ import type {
 export type {
   AccuracyLevel,
   ActivityMode,
+  AudioCoachStyle,
+  CadenceMetronomeConfig,
   FeedbackCapabilities,
   FeedbackPreferences,
   GpsConfig,
@@ -36,6 +50,8 @@ export type {
   IntervalPhase,
   IntervalSplit,
   IntervalWorkoutConfig,
+  PaceGuardrailConfig,
+  PaceGuardrailSnapshot,
   PhaseSummary,
   PhaseSummaryBucket,
   RunWalkConfig,
@@ -45,6 +61,9 @@ export type {
   TempoWorkoutConfig,
   VirtualPacerConfig,
   VirtualPacerSnapshot,
+  VoiceCoachLanguage,
+  WorkoutGoalConfig,
+  WorkoutGoalSnapshot,
 };
 
 export const WORKOUT_STATES = Object.freeze({
@@ -73,6 +92,7 @@ export interface RawGpsPosition {
   accuracy: number;
   timestampMs: number;
   speedMps?: number | null;
+  headingDeg?: number | null;
   altitudeMeters?: number | null;
   altitudeAccuracyMeters?: number | null;
 }
@@ -125,6 +145,8 @@ export interface TrackPoint extends RoutePoint {
   seq: number;
   segmentIndex: number;
   movingTimeMs: number;
+  rawLat?: number;
+  rawLng?: number;
 }
 
 export type LapRecord = LapSplit;
@@ -183,6 +205,7 @@ export interface ActiveSessionRecord {
   effortRating: EffortRating;
   runWalkConfig: RunWalkConfig | null;
   intervalState: Record<string, unknown> | null;
+  structuredState?: Record<string, unknown> | null;
   revision: number;
 }
 
@@ -199,6 +222,10 @@ export interface DebugStats {
   acceptedGpsPoints: number;
   filteredGpsPoints: number;
   filterReasons: GpsFilterReasons;
+  signalState?: string;
+  motionState?: string;
+  preciseLocationSuspectedOff?: boolean;
+  telemetryCount?: number;
   gpsAccuracyMeters: number | null;
   lastGpsUpdateMs: number | null;
   recordingState: WorkoutState;
@@ -217,6 +244,11 @@ export interface WorkoutSnapshot {
   virtualPacer: VirtualPacerConfig;
   virtualPacerStatus: VirtualPacerSnapshot | null;
   hydrationAlert: HydrationAlertConfig;
+  paceGuardrail: PaceGuardrailConfig;
+  paceGuardrailStatus: PaceGuardrailSnapshot | null;
+  workoutGoal: WorkoutGoalConfig;
+  workoutGoalStatus: WorkoutGoalSnapshot | null;
+  metronome: CadenceMetronomeConfig;
   structuredGuide: StructuredGuideSnapshot | null;
   elevationGainMeters: number | null;
   bestLap: LapRecord | null;
@@ -224,6 +256,9 @@ export interface WorkoutSnapshot {
   gpsPermissionStatus: GpsPermissionStatus;
   gpsError: GpsErrorInfo | null;
   gpsStale: boolean;
+  gpsSignalState?: string;
+  motionState?: string;
+  preciseLocationSuspectedOff?: boolean;
   accuracyMeters: number | null;
   accuracyLevel: AccuracyLevel;
   lastGpsUpdateMs: number | null;
@@ -268,6 +303,9 @@ export interface PreferencesPatch {
   audioEnabled?: boolean;
   voiceEnabled?: boolean;
   hapticEnabled?: boolean;
+  voiceLanguage?: VoiceCoachLanguage;
+  coachStyle?: AudioCoachStyle;
+  splitCueMeters?: 500 | 1000 | 2000;
   countdownEnabled?: boolean;
   daylightMode?: boolean;
   focusMetricsMode?: boolean;
@@ -280,6 +318,9 @@ export interface PreferencesPatch {
   tempoConfig?: TempoWorkoutConfig;
   virtualPacer?: VirtualPacerConfig;
   hydrationAlert?: HydrationAlertConfig;
+  paceGuardrail?: PaceGuardrailConfig;
+  workoutGoal?: WorkoutGoalConfig;
+  metronome?: CadenceMetronomeConfig;
 }
 
 export interface FeedbackDispatchResult {
@@ -309,6 +350,11 @@ export interface AudioManagerLike {
   playCountdownTick(step: number): void;
   triggerHapticPulse(durationMs?: number): boolean;
   announceLiveStatus(payload: Record<string, unknown>): FeedbackDispatchResult;
+  getMetronomeConfig?(): CadenceMetronomeConfig;
+  setMetronomeConfig?(next: Partial<CadenceMetronomeConfig>): CadenceMetronomeConfig;
+  startMetronomeContinuous?(): void;
+  triggerMetronomeKmCheck?(): void;
+  stopMetronome?(): void;
 }
 
 export interface StorageManagerLike {
@@ -328,6 +374,7 @@ export interface StorageManagerLike {
   discardActiveSession(sessionId?: string | null): Promise<unknown>;
   deleteCompletedActivity(activityId: string): Promise<boolean>;
   importCompletedActivities?(records: ReadonlyArray<SavedActivityRecord>): Promise<number>;
+  requestPersistentStorage?(): Promise<void>;
 }
 
 export interface StepCounterLike {
@@ -339,8 +386,10 @@ export interface StepCounterLike {
   pauseCounting(): void;
   resumeCounting(): void;
   stopAndReset(): void;
+  destroy?(): void;
   requestPermission(): Promise<boolean>;
   getSnapshot(): StepSnapshot;
+  requiresPermission?: boolean;
 }
 
 export interface WorkoutManagerOptions {

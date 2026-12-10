@@ -85,7 +85,7 @@ export class GpsWatcher {
 
     this.watchId = navigator.geolocation.watchPosition(
       (position) => {
-        onPosition?.({
+        this.lastOnPosition?.({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
@@ -94,6 +94,12 @@ export class GpsWatcher {
             Number.isFinite(position.coords.speed) &&
             position.coords.speed >= 0
               ? position.coords.speed
+              : null,
+          headingDeg:
+            position.coords.heading !== null &&
+            Number.isFinite(position.coords.heading) &&
+            position.coords.heading >= 0
+              ? position.coords.heading
               : null,
           altitudeMeters:
             position.coords.altitude !== null && Number.isFinite(position.coords.altitude)
@@ -114,7 +120,7 @@ export class GpsWatcher {
         if (mapped.code === GPS_ERROR_CODES.PERMISSION_DENIED) {
           this.stop();
         }
-        onError?.(mapped);
+        this.lastOnError?.(mapped);
       },
       options
     );
@@ -148,6 +154,12 @@ export class GpsWatcher {
               Number.isFinite(position.coords.speed) &&
               position.coords.speed >= 0
                 ? position.coords.speed
+                : null,
+            headingDeg:
+              position.coords.heading !== null &&
+              Number.isFinite(position.coords.heading) &&
+              position.coords.heading >= 0
+                ? position.coords.heading
                 : null,
             altitudeMeters:
               position.coords.altitude !== null && Number.isFinite(position.coords.altitude)

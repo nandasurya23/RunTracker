@@ -40,20 +40,59 @@ export function downloadBackupJson(activities: ReadonlyArray<SavedActivityRecord
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function isValidSegment(seg: unknown): boolean {
+  if (!seg || typeof seg !== 'object') return false;
+  const s = seg as { points?: unknown };
+  if (!Array.isArray(s.points)) return false;
+  for (const pt of s.points) {
+    if (!pt || typeof pt !== 'object') return false;
+    const p = pt as { lat?: unknown; lng?: unknown };
+    if (
+      typeof p.lat !== 'number' ||
+      !Number.isFinite(p.lat) ||
+      p.lat < -90 ||
+      p.lat > 90 ||
+      typeof p.lng !== 'number' ||
+      !Number.isFinite(p.lng) ||
+      p.lng < -180 ||
+      p.lng > 180
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isValidActivityRecord(item: unknown): item is SavedActivityRecord {
   if (!item || typeof item !== 'object') return false;
   const a = item as Partial<SavedActivityRecord>;
-  return (
-    typeof a.id === 'string' &&
-    a.id.trim().length > 0 &&
-    typeof a.distanceMeters === 'number' &&
-    Number.isFinite(a.distanceMeters) &&
-    a.distanceMeters >= 0 &&
-    typeof a.movingTimeMs === 'number' &&
-    Number.isFinite(a.movingTimeMs) &&
-    a.movingTimeMs >= 0 &&
-    Array.isArray(a.segments)
-  );
+  if (
+    typeof a.id !== 'string' ||
+    a.id.trim().length === 0 ||
+    a.id.length > 128 ||
+    typeof a.distanceMeters !== 'number' ||
+    !Number.isFinite(a.distanceMeters) ||
+    a.distanceMeters < 0 ||
+    typeof a.movingTimeMs !== 'number' ||
+    !Number.isFinite(a.movingTimeMs) ||
+    a.movingTimeMs < 0 ||
+    !Array.isArray(a.segments)
+  ) {
+    return false;
+  }
+  if (a.elapsedTimeMs !== undefined && (!Number.isFinite(a.elapsedTimeMs) || a.elapsedTimeMs < 0)) {
+    return false;
+  }
+  if (a.startedAtMs !== undefined && a.startedAtMs !== null && !Number.isFinite(a.startedAtMs)) {
+    return false;
+  }
+  if (a.laps !== undefined && !Array.isArray(a.laps)) {
+    return false;
+  }
+  if (!a.segments.every(isValidSegment)) {
+    return false;
+  }
+  return true;
 }
 
 export function parseAndValidateBackupJson(rawText: string): BackupParseResult {

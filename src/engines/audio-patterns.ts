@@ -30,14 +30,26 @@ export const WORKOUT_EVENTS = Object.freeze({
   MANUAL_LAP: 'MANUAL_LAP',
   PACER_UPDATE: 'PACER_UPDATE',
   HYDRATION_REMINDER: 'HYDRATION_REMINDER',
+  PACE_GUARDRAIL_ON: 'PACE_GUARDRAIL_ON',
+  PACE_GUARDRAIL_FAST: 'PACE_GUARDRAIL_FAST',
+  PACE_GUARDRAIL_SLOW: 'PACE_GUARDRAIL_SLOW',
+  HALFWAY_TURNAROUND: 'HALFWAY_TURNAROUND',
+  FINAL_KICK: 'FINAL_KICK',
+  GOAL_COMPLETED: 'GOAL_COMPLETED',
 } as const);
 
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
+
+export type VoiceCoachLanguage = 'auto' | 'id' | 'en';
+export type AudioCoachStyle = 'chime_only' | 'standard' | 'race';
 
 export interface FeedbackPreferences {
   audioEnabled: boolean;
   voiceEnabled: boolean;
   hapticEnabled: boolean;
+  voiceLanguage?: VoiceCoachLanguage;
+  coachStyle?: AudioCoachStyle;
+  splitCueMeters?: 500 | 1000 | 2000;
 }
 
 export interface FeedbackCapabilities {
@@ -60,6 +72,10 @@ export interface SpeechPayload {
   averagePaceSecPerKm?: number | null;
   pacerDeltaMeters?: number;
   pacerStatus?: 'ahead' | 'on_target' | 'behind';
+  splitDeltaSec?: number | null;
+  etaFinishSec?: number | null;
+  distanceTargetMeters?: number | null;
+  goalLabel?: string | null;
 }
 
 export interface VisualNotice {
@@ -227,6 +243,33 @@ export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>
     { freq: 659.25, durationSec: 0.08, delaySec: 0.1, gain: 0.18 },
     { freq: 783.99, durationSec: 0.14, delaySec: 0.2, gain: 0.2 },
   ],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_ON]: [
+    { freq: 659.25, durationSec: 0.1, delaySec: 0, gain: 0.18 },
+  ],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_FAST]: [
+    { freq: 987.77, durationSec: 0.08, delaySec: 0, gain: 0.21 },
+    { freq: 739.99, durationSec: 0.13, delaySec: 0.1, gain: 0.21 },
+  ],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW]: [
+    { freq: 440.0, durationSec: 0.08, delaySec: 0, gain: 0.21 },
+    { freq: 659.25, durationSec: 0.13, delaySec: 0.1, gain: 0.23 },
+  ],
+  [WORKOUT_EVENTS.HALFWAY_TURNAROUND]: [
+    { freq: 659.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
+    { freq: 880.0, durationSec: 0.1, delaySec: 0.11, gain: 0.24 },
+    { freq: 659.25, durationSec: 0.16, delaySec: 0.23, gain: 0.22 },
+  ],
+  [WORKOUT_EVENTS.FINAL_KICK]: [
+    { freq: 659.25, durationSec: 0.08, delaySec: 0, gain: 0.24 },
+    { freq: 783.99, durationSec: 0.08, delaySec: 0.1, gain: 0.25 },
+    { freq: 1046.5, durationSec: 0.18, delaySec: 0.2, gain: 0.28 },
+  ],
+  [WORKOUT_EVENTS.GOAL_COMPLETED]: [
+    { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.22 },
+    { freq: 659.25, durationSec: 0.09, delaySec: 0.1, gain: 0.24 },
+    { freq: 783.99, durationSec: 0.1, delaySec: 0.2, gain: 0.26 },
+    { freq: 1046.5, durationSec: 0.24, delaySec: 0.32, gain: 0.28 },
+  ],
 });
 
 export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
@@ -254,6 +297,12 @@ export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.
   [WORKOUT_EVENTS.MANUAL_LAP]: [90, 50, 90],
   [WORKOUT_EVENTS.PACER_UPDATE]: [50],
   [WORKOUT_EVENTS.HYDRATION_REMINDER]: [60, 60, 60],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_ON]: [50],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_FAST]: [90, 50, 90],
+  [WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW]: [70, 50, 70],
+  [WORKOUT_EVENTS.HALFWAY_TURNAROUND]: [100, 60, 100],
+  [WORKOUT_EVENTS.FINAL_KICK]: [80, 50, 80, 50, 140],
+  [WORKOUT_EVENTS.GOAL_COMPLETED]: [100, 70, 100, 70, 220],
 });
 
 export const NOVELTY_VOICE_NAMES = new Set<string>([

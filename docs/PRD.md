@@ -1,6 +1,8 @@
 # Product Requirements Document (PRD)
 ## Mobile-First Web Running Tracker — MVP V1.1
 
+> **Catatan Status Dokumen**: Dokumen ini merupakan **baseline historis MVP V1.1** yang mengunci prinsip inti produk (data honesty, offline-first, anti-bloat). Untuk arsitektur produksi terbaru (**PACELINE V3** termasuk GPS Engine 3.0, 5 mode latihan, Route Builder, Story Studio, dan Dashboard), rujuk [docs/ARCHITECTURE.md](./ARCHITECTURE.md).
+
 | Atribut | Detail |
 | :--- | :--- |
 | **Versi Dokumen** | 1.1 (MVP V1.1 — Multi-Mode Beginner-Friendly Upgrade) |

@@ -27,7 +27,43 @@ export function formatNumericValue(value: number, allowDecimal: boolean): string
   if (!Number.isFinite(value)) return '0';
   if (!allowDecimal) return String(Math.round(value));
   const rounded = Math.round(value * 100) / 100;
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  return String(rounded);
+}
+
+/**
+ * Parses an edited input string on commit (blur / Enter), clamping safely to [min, max].
+ * Falls back to safeMin when empty or invalid.
+ */
+export function commitNumericText(
+  raw: string,
+  min: number,
+  max: number,
+  allowDecimal: boolean
+): number {
+  const safeMin = Math.max(0, min);
+  const clean = sanitizeNumericText(raw, allowDecimal);
+  if (clean === '' || clean === '.') return safeMin;
+  const parsed = allowDecimal ? parseFloat(clean) : parseInt(clean, 10);
+  return clampNumber(Number.isFinite(parsed) ? parsed : safeMin, safeMin, max);
+}
+
+/**
+ * Evaluates an in-progress keystroke without forcing mid-typing values up to min.
+ * Returns a number only when the sanitized text is already within [safeMin, max];
+ * returns null while the user is still typing a prefix (e.g. "1" toward "15" when min=5).
+ */
+export function parseLiveNumericText(
+  clean: string,
+  min: number,
+  max: number,
+  allowDecimal: boolean
+): number | null {
+  if (clean === '' || clean === '.') return null;
+  const safeMin = Math.max(0, min);
+  const parsed = allowDecimal ? parseFloat(clean) : parseInt(clean, 10);
+  if (!Number.isFinite(parsed)) return null;
+  if (parsed < safeMin || parsed > max) return null;
+  return parsed;
 }
 
 export function stepNumericValue(

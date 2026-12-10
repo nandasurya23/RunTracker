@@ -4,6 +4,9 @@ import { useRef, useState } from 'react';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
 import { downloadBackupJson, parseAndValidateBackupJson } from '@/lib/backup-manager';
 import { useI18n } from '@/lib/i18n';
+import { METRONOME_PRESET_SPMS } from '@/engines/cadence-metronome';
+import { PACE_GUARDRAIL_PRESETS } from '@/engines/sportwatch-coach';
+import { formatPaceShort } from '@/lib/formatters';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 
 type SettingsTab = 'audio' | 'workout' | 'display';
@@ -27,13 +30,24 @@ export function FeedbackSettingsSheet({
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
   if (!open) return null;
-  const { audioEnabled, voiceEnabled, hapticEnabled } = snap.feedbackPreferences;
+  const {
+    audioEnabled,
+    voiceEnabled,
+    hapticEnabled,
+    voiceLanguage = 'auto',
+    coachStyle = 'standard',
+    splitCueMeters = 1000,
+  } = snap.feedbackPreferences;
   const caps = snap.feedbackCapabilities;
   const uiPrefs = snap.uiPreferences;
   const pacer = snap.virtualPacer;
   const hydration = snap.hydrationAlert;
+  const guardrail = snap.paceGuardrail;
+  const goal = snap.workoutGoal;
+  const metronome = snap.metronome;
   const pacerMin = Math.floor(pacer.targetPaceSecPerKm / 60);
   const pacerSec = pacer.targetPaceSecPerKm % 60;
+  const voiceAvailable = caps.audioSupported || caps.speechSupported;
 
   const handleRestoreFile = (file: File) => {
     setBackupMsg(null);
@@ -136,29 +150,151 @@ export function FeedbackSettingsSheet({
                     />
                   </label>
 
-                  <label className="setting-item" htmlFor="toggle-voice">
-                    <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
-                        <i className="ri-mic-line" />
-                      </span>
-                      <div className="setting-copy">
-                        <div className="setting-title">{tr('Voice Coach', 'Panduan Suara (English)')}</div>
-                        <div className="setting-desc">
-                          {caps.speechSupported
-                            ? tr('Spoken pace splits, intervals, and pacer.', 'Suara bahasa Inggris untuk split 1 KM, interval & pacer.')
-                            : tr('Unsupported in this browser.', 'Tidak didukung browser ini.')}
+                  <div className="setting-item-block">
+                    <label className="setting-item" htmlFor="toggle-voice">
+                      <div className="setting-row-left">
+                        <span className="setting-icon-badge" aria-hidden="true">
+                          <i className="ri-mic-line" />
+                        </span>
+                        <div className="setting-copy">
+                          <div className="setting-title">{tr('Voice Coach (Neural ID/EN)', 'Voice Coach (Suara ID/EN)')}</div>
+                          <div className="setting-desc">
+                            {voiceAvailable
+                              ? tr('Offline female neural voice for splits, intervals, ETA & alerts.', 'Suara neural wanita offline untuk split, interval, ETA & peringatan.')
+                              : tr('Unsupported in this browser.', 'Tidak didukung browser ini.')}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <input
-                      id="toggle-voice"
-                      type="checkbox"
-                      className="switch-input"
-                      checked={voiceEnabled}
-                      disabled={!caps.speechSupported}
-                      onChange={(e) => void manager.updateFeedbackPreferences({ voiceEnabled: e.target.checked })}
-                    />
-                  </label>
+                      <input
+                        id="toggle-voice"
+                        type="checkbox"
+                        className="switch-input"
+                        checked={voiceEnabled}
+                        disabled={!voiceAvailable}
+                        onChange={(e) => void manager.updateFeedbackPreferences({ voiceEnabled: e.target.checked })}
+                      />
+                    </label>
+                    {voiceEnabled && voiceAvailable && (
+                      <div className="setting-inline-stack">
+                        <div className="setting-pill-row" role="group" aria-label="Voice Coach language">
+                          <span className="setting-inline-label">{tr('Voice', 'Suara')}</span>
+                          {(['auto', 'id', 'en'] as const).map((vl) => (
+                            <button
+                              key={vl}
+                              type="button"
+                              className="setting-pill-btn"
+                              aria-pressed={voiceLanguage === vl}
+                              onClick={() => void manager.updateFeedbackPreferences({ voiceLanguage: vl })}
+                            >
+                              {vl === 'auto' ? tr('Auto', 'Otomatis') : vl.toUpperCase()}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="setting-pill-row" role="group" aria-label="Audio Coach style">
+                          <span className="setting-inline-label">{tr('Style', 'Gaya')}</span>
+                          {(
+                            [
+                              ['chime_only', tr('Chime', 'Nada')],
+                              ['standard', tr('Coach', 'Coach')],
+                              ['race', tr('Race+ETA', 'Race+ETA')],
+                            ] as const
+                          ).map(([st, label]) => (
+                            <button
+                              key={st}
+                              type="button"
+                              className="setting-pill-btn"
+                              aria-pressed={coachStyle === st}
+                              onClick={() => void manager.updateFeedbackPreferences({ coachStyle: st })}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="setting-pill-row" role="group" aria-label="Split announcement interval">
+                          <span className="setting-inline-label">{tr('Split', 'Laporan')}</span>
+                          {([500, 1000, 2000] as const).map((dist) => (
+                            <button
+                              key={dist}
+                              type="button"
+                              className="setting-pill-btn"
+                              aria-pressed={splitCueMeters === dist}
+                              onClick={() => void manager.updateFeedbackPreferences({ splitCueMeters: dist })}
+                            >
+                              {dist === 500 ? '500m' : dist === 1000 ? '1 KM' : '2 KM'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="setting-item-block">
+                    <label className="setting-item" htmlFor="toggle-metronome">
+                      <div className="setting-row-left">
+                        <span className="setting-icon-badge" aria-hidden="true">
+                          <i className="ri-pulse-line" />
+                        </span>
+                        <div className="setting-copy">
+                          <div className="setting-title">{tr('Cadence Metronome', 'Metronom Kadensi (SPM)')}</div>
+                          <div className="setting-desc">
+                            {tr('Rhythmic tick to prevent overstriding & hold form.', 'Ketukan ritme langkah untuk menjaga postur & cegah overstriding.')}
+                          </div>
+                        </div>
+                      </div>
+                      <input
+                        id="toggle-metronome"
+                        type="checkbox"
+                        className="switch-input"
+                        checked={metronome.enabled}
+                        disabled={!caps.audioSupported}
+                        onChange={(e) => void manager.updateMetronome({ enabled: e.target.checked })}
+                      />
+                    </label>
+                    {metronome.enabled && caps.audioSupported && (
+                      <div className="setting-inline-stack">
+                        <div className="setting-pill-row" role="group" aria-label="Cadence SPM presets">
+                          <span className="setting-inline-label">SPM</span>
+                          {METRONOME_PRESET_SPMS.map((spm) => (
+                            <button
+                              key={spm}
+                              type="button"
+                              className="setting-pill-btn tabular-nums"
+                              aria-pressed={metronome.spm === spm}
+                              onClick={() => void manager.updateMetronome({ spm })}
+                            >
+                              {spm}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="setting-pill-row" role="group" aria-label="Metronome mode">
+                          <span className="setting-inline-label">{tr('Mode', 'Mode')}</span>
+                          <button
+                            type="button"
+                            className="setting-pill-btn"
+                            aria-pressed={metronome.mode === 'km_check'}
+                            onClick={() => void manager.updateMetronome({ mode: 'km_check' })}
+                          >
+                            {tr('20s / KM', '20d / KM')}
+                          </button>
+                          <button
+                            type="button"
+                            className="setting-pill-btn"
+                            aria-pressed={metronome.mode === 'continuous'}
+                            onClick={() => void manager.updateMetronome({ mode: 'continuous' })}
+                          >
+                            {tr('Always On', 'Terus')}
+                          </button>
+                          <button
+                            type="button"
+                            className="setting-pill-btn"
+                            onClick={() => manager.previewMetronome()}
+                          >
+                            <i className="ri-play-fill" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   <label className="setting-item" htmlFor="toggle-talk-test">
                     <div className="setting-row-left">
@@ -215,8 +351,170 @@ export function FeedbackSettingsSheet({
           {tab === 'workout' && (
             <>
               <div className="settings-group">
-                <p className="settings-group-label">{tr('Pacing & Fuel', 'Pacing & Nutrisi')}</p>
+                <p className="settings-group-label">{tr('Goal, Guardrail & Pacing', 'Target, Zona Pace & Pacer')}</p>
                 <div className="settings-card-group">
+                  <div className="setting-item-block">
+                    <div className="setting-item">
+                      <div className="setting-row-left">
+                        <span className="setting-icon-badge" aria-hidden="true">
+                          <i className="ri-flag-2-line" />
+                        </span>
+                        <div className="setting-copy">
+                          <div className="setting-title">{tr('Workout Goal & Halfway ETA', 'Target Lari, Halfway & ETA')}</div>
+                          <div className="setting-desc">
+                            {tr('Live finish predictor, 50% turnaround & final 200m kick.', 'Estimasi waktu finish, alarm putar balik 50% & 200m terakhir.')}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="setting-inline-stack">
+                      <div className="setting-pill-row" role="group" aria-label="Workout goal type">
+                        {(
+                          [
+                            ['none', tr('Off', 'Mati')],
+                            ['distance', tr('Distance', 'Jarak')],
+                            ['time', tr('Time', 'Waktu')],
+                          ] as const
+                        ).map(([gType, label]) => (
+                          <button
+                            key={gType}
+                            type="button"
+                            className="setting-pill-btn"
+                            aria-pressed={goal.type === gType}
+                            onClick={() => void manager.updateWorkoutGoal({ type: gType })}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {goal.type === 'distance' && (
+                        <div className="rw-input-pair setting-inline-controls">
+                          <span>{tr('Target (KM)', 'Target (KM)')}</span>
+                          <NumericStepperInput
+                            value={goal.targetDistanceKm}
+                            min={1}
+                            max={50}
+                            step={0.5}
+                            allowDecimal
+                            ariaLabel="Target distance km"
+                            compact
+                            onChange={(km) => void manager.updateWorkoutGoal({ targetDistanceKm: km })}
+                          />
+                        </div>
+                      )}
+                      {goal.type === 'time' && (
+                        <div className="rw-input-pair setting-inline-controls">
+                          <span>{tr('Target (Min)', 'Target (Mnt)')}</span>
+                          <NumericStepperInput
+                            value={goal.targetDurationMin}
+                            min={5}
+                            max={240}
+                            step={5}
+                            ariaLabel="Target duration minutes"
+                            compact
+                            onChange={(mins) => void manager.updateWorkoutGoal({ targetDurationMin: mins })}
+                          />
+                        </div>
+                      )}
+                      {goal.type !== 'none' && (
+                        <label className="setting-subtoggle" htmlFor="toggle-halfway">
+                          <span>{tr('Halfway (50%) Turnaround Alert', 'Alarm Putar Balik 50% (Halfway)')}</span>
+                          <input
+                            id="toggle-halfway"
+                            type="checkbox"
+                            className="switch-input"
+                            checked={goal.halfwayAlert}
+                            onChange={(e) => void manager.updateWorkoutGoal({ halfwayAlert: e.target.checked })}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="setting-item-block">
+                    <label className="setting-item" htmlFor="toggle-pace-guardrail">
+                      <div className="setting-row-left">
+                        <span className="setting-icon-badge" aria-hidden="true">
+                          <i className="ri-shield-check-line" />
+                        </span>
+                        <div className="setting-copy">
+                          <div className="setting-title">{tr('Pace Guardrail (Run Mode)', 'Zona Pace (Mode Run)')}</div>
+                          <div className="setting-desc">
+                            {guardrail.enabled
+                              ? `${formatPaceShort(guardrail.minPaceSecPerKm)} – ${formatPaceShort(guardrail.maxPaceSecPerKm)} /km`
+                              : tr('Voice alert if you run too fast or too slow.', 'Alarm suara jika lari terlalu cepat (anti-overpace) atau terlalu pelan.')}
+                          </div>
+                        </div>
+                      </div>
+                      <input
+                        id="toggle-pace-guardrail"
+                        type="checkbox"
+                        className="switch-input"
+                        checked={guardrail.enabled}
+                        onChange={(e) => void manager.updatePaceGuardrail({ enabled: e.target.checked })}
+                      />
+                    </label>
+                    {guardrail.enabled && (
+                      <div className="setting-inline-stack">
+                        <div className="setting-pill-row" role="group" aria-label="Pace guardrail presets">
+                          {Object.values(PACE_GUARDRAIL_PRESETS).map((pr) => (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              className="setting-pill-btn"
+                              aria-pressed={
+                                guardrail.minPaceSecPerKm === pr.minPaceSecPerKm &&
+                                guardrail.maxPaceSecPerKm === pr.maxPaceSecPerKm
+                              }
+                              onClick={() =>
+                                void manager.updatePaceGuardrail({
+                                  minPaceSecPerKm: pr.minPaceSecPerKm,
+                                  maxPaceSecPerKm: pr.maxPaceSecPerKm,
+                                })
+                              }
+                            >
+                              {pr.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="rw-time-inputs setting-inline-controls">
+                          <div className="rw-input-pair">
+                            <span>{tr('Fast', 'Cepat')}</span>
+                            <NumericStepperInput
+                              value={Math.floor(guardrail.minPaceSecPerKm / 60)}
+                              min={3}
+                              max={12}
+                              step={1}
+                              ariaLabel="Guardrail fastest pace minutes"
+                              compact
+                              onChange={(m) =>
+                                void manager.updatePaceGuardrail({
+                                  minPaceSecPerKm: m * 60 + (guardrail.minPaceSecPerKm % 60),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="rw-input-pair">
+                            <span>{tr('Slow', 'Pelan')}</span>
+                            <NumericStepperInput
+                              value={Math.floor(guardrail.maxPaceSecPerKm / 60)}
+                              min={4}
+                              max={14}
+                              step={1}
+                              ariaLabel="Guardrail slowest pace minutes"
+                              compact
+                              onChange={(m) =>
+                                void manager.updatePaceGuardrail({
+                                  maxPaceSecPerKm: m * 60 + (guardrail.maxPaceSecPerKm % 60),
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-virtual-pacer">
                       <div className="setting-row-left">
@@ -463,6 +761,44 @@ export function FeedbackSettingsSheet({
                       />
                     </div>
                     {backupMsg && <div className="setting-desc">{backupMsg}</div>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <p className="settings-group-label">{tr('GPS Engine 3.0 Diagnostics', 'Diagnostik GPS Engine 3.0')}</p>
+                <div className="settings-card-group">
+                  <div className="setting-item-block">
+                    <div className="setting-copy">
+                      <div className="setting-title">
+                        {snap.debugStats.signalState || 'NO_SIGNAL'} · {snap.debugStats.motionState || 'STATIONARY'}
+                      </div>
+                      <div className="setting-desc tabular-nums">
+                        Raw: {snap.debugStats.rawGpsPoints} · Accepted: {snap.debugStats.acceptedGpsPoints} · Filtered: {snap.debugStats.filteredGpsPoints} (acc {snap.debugStats.filterReasons.accuracy}, out {snap.debugStats.filterReasons.outlier}, drift {snap.debugStats.filterReasons.drift})
+                      </div>
+                    </div>
+                    <div className="dialog-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        disabled={(snap.debugStats.telemetryCount || 0) === 0}
+                        onClick={() => {
+                          const json = manager.exportRawGpsTelemetryJson();
+                          const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `paceline-gps-trace-${Date.now()}.json`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                      >
+                        <i className="ri-bug-line" aria-hidden="true" />
+                        <span>{tr('Export GPS Trace', 'Ekspor Log GPS')}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

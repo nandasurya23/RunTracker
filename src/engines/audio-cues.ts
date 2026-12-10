@@ -104,6 +104,22 @@ export function buildSpeechText(
           ? `Workout started. Walk, ${durText}.`
           : `Workout started. Run, ${durText}.`;
       }
+      if (
+        (payload.activityMode === ACTIVITY_MODES.INTERVAL ||
+          payload.activityMode === ACTIVITY_MODES.TEMPO) &&
+        payload.initialPhase
+      ) {
+        const durText = formatDurationSpeech(payload.durationSec || 180);
+        const phaseLabel =
+          payload.initialPhase === 'warmup'
+            ? 'Warm up'
+            : payload.initialPhase === 'tempo'
+              ? 'Tempo block'
+              : payload.initialPhase === 'work'
+                ? 'Interval 1, push hard'
+                : payload.initialPhase;
+        return `Workout started. ${phaseLabel}, ${durText}.`;
+      }
       if (payload.activityMode === ACTIVITY_MODES.WALK) {
         return 'Walk started.';
       }
@@ -137,10 +153,22 @@ export function buildSpeechText(
       return 'Resumed.';
     case WORKOUT_EVENTS.PHASE_WARMUP:
       return `Warm up, ${formatDurationSpeech(payload.durationSec || 180)}. Easy pace.`;
-    case WORKOUT_EVENTS.PHASE_WORK:
+    case WORKOUT_EVENTS.PHASE_WORK: {
+      if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
+        const distStr =
+          payload.distanceTargetMeters >= 1000 && payload.distanceTargetMeters % 1000 === 0
+            ? `${payload.distanceTargetMeters / 1000} kilometer${payload.distanceTargetMeters === 1000 ? '' : 's'}`
+            : `${Math.round(payload.distanceTargetMeters)} meters`;
+        return `Interval ${payload.round ?? 1}. Push hard for ${distStr}!`;
+      }
       return `Interval ${payload.round ?? 1}. Push hard for ${formatDurationSpeech(payload.durationSec || 60)}!`;
-    case WORKOUT_EVENTS.PHASE_RECOVERY:
+    }
+    case WORKOUT_EVENTS.PHASE_RECOVERY: {
+      if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
+        return `Recovery, ${Math.round(payload.distanceTargetMeters)} meters. Jog easy.`;
+      }
       return `Recovery, ${formatDurationSpeech(payload.durationSec || 60)}. Jog easy.`;
+    }
     case WORKOUT_EVENTS.PHASE_TEMPO:
       return `Tempo block, ${formatDurationSpeech(payload.durationSec || 900)}. Hold your target pace.`;
     case WORKOUT_EVENTS.TEMPO_PACE_ON:
@@ -162,12 +190,43 @@ export function buildSpeechText(
     }
     case WORKOUT_EVENTS.HYDRATION_REMINDER:
       return 'Hydration reminder. Take a sip of water.';
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_ON:
+      return 'Right on target pace. Keep it steady.';
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_FAST:
+      return 'Too fast. Ease back slightly to stay in your pace zone.';
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
+      return 'Too slow. Pick up your pace slightly.';
+    case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
+      return 'Halfway there. Time to turn around.';
+    case WORKOUT_EVENTS.FINAL_KICK:
+      return 'Two hundred meters left. Strong finish!';
+    case WORKOUT_EVENTS.GOAL_COMPLETED:
+      return payload.goalLabel
+        ? `Goal reached! ${payload.goalLabel} completed. Great work!`
+        : 'Goal reached! Great work!';
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
       const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
-      return paceText
+      let base = paceText
         ? `Kilometer ${km} completed. Pace, ${paceText}.`
         : `Kilometer ${km} completed.`;
+      if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
+        if (payload.splitDeltaSec <= -4) {
+          base += ` ${Math.abs(Math.round(payload.splitDeltaSec))} seconds faster than last kilometer.`;
+        } else if (payload.splitDeltaSec >= 4) {
+          base += ` ${Math.round(payload.splitDeltaSec)} seconds slower than last kilometer.`;
+        }
+      }
+      if (
+        typeof payload.etaFinishSec === 'number' &&
+        Number.isFinite(payload.etaFinishSec) &&
+        payload.etaFinishSec >= 60
+      ) {
+        const etaMins = Math.floor(payload.etaFinishSec / 60);
+        const etaSecs = Math.round(payload.etaFinishSec % 60);
+        base += ` Estimated finish, ${formatDurationSpeech(etaMins * 60 + etaSecs)}.`;
+      }
+      return base;
     }
     case WORKOUT_EVENTS.WORKOUT_PAUSED:
       return 'Workout paused.';
@@ -281,14 +340,20 @@ export function buildVisualNotice(
         eventType,
         tone: 'good',
         title: `Interval ${payload.round ?? 1} — FAST`,
-        detail: `Push hard for ${formatDurationSpeech(payload.durationSec || 60)}.`,
+        detail:
+          payload.distanceTargetMeters && payload.distanceTargetMeters > 0
+            ? `Push hard for ${Math.round(payload.distanceTargetMeters)} m.`
+            : `Push hard for ${formatDurationSpeech(payload.durationSec || 60)}.`,
       };
     case WORKOUT_EVENTS.PHASE_RECOVERY:
       return {
         eventType,
         tone: 'good',
         title: `Recovery ${payload.round ?? 1}`,
-        detail: `Easy jog for ${formatDurationSpeech(payload.durationSec || 60)}.`,
+        detail:
+          payload.distanceTargetMeters && payload.distanceTargetMeters > 0
+            ? `Easy jog for ${Math.round(payload.distanceTargetMeters)} m.`
+            : `Easy jog for ${formatDurationSpeech(payload.durationSec || 60)}.`,
       };
     case WORKOUT_EVENTS.PHASE_TEMPO:
       return {
@@ -330,6 +395,50 @@ export function buildVisualNotice(
         tone: 'good',
         title: 'Hydration & Fuel Check',
         detail: 'Take a sip of water or fuel up to stay strong.',
+      };
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_ON:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Pace Zone: On Target',
+        detail: 'Steady effort inside your target pace band.',
+      };
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_FAST:
+      return {
+        eventType,
+        tone: 'warning',
+        title: 'Pace Alert: Too Fast',
+        detail: 'Ease back slightly to stay inside your pace zone.',
+      };
+    case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
+      return {
+        eventType,
+        tone: 'warning',
+        title: 'Pace Alert: Too Slow',
+        detail: 'Pick up your pace gently toward your target band.',
+      };
+    case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Halfway Reached',
+        detail: '50% of your goal complete — time to turn around if out-and-back.',
+      };
+    case WORKOUT_EVENTS.FINAL_KICK:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Final 200m Kick!',
+        detail: 'Almost at your goal — finish strong!',
+      };
+    case WORKOUT_EVENTS.GOAL_COMPLETED:
+      return {
+        eventType,
+        tone: 'good',
+        title: 'Goal Reached!',
+        detail: payload.goalLabel
+          ? `${payload.goalLabel} completed. Great work!`
+          : 'Target workout goal completed!',
       };
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;

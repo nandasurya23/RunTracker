@@ -163,14 +163,15 @@ export class IntervalGuideEngine {
       if (elapsedMs < durMs) {
         const remainingMs = durMs - elapsedMs;
 
-        // 3-2-1 countdown ticks in the last ~3 seconds of a phase
-        if (remainingMs <= 3200 && remainingMs > 2050 && !this.announcedTicks.has(3)) {
+        // 3-2-1 countdown ticks in the last ~3 seconds of a phase (resilient to 1000ms UI ticks)
+        const remSec = Math.ceil(remainingMs / 1000);
+        if (remSec === 3 && remainingMs <= 3400 && !this.announcedTicks.has(3)) {
           this.announcedTicks.add(3);
           cues.push({ type: 'COUNTDOWN_TICK', step: 3 });
-        } else if (remainingMs <= 2050 && remainingMs > 1050 && !this.announcedTicks.has(2)) {
+        } else if (remSec === 2 && remainingMs <= 2400 && !this.announcedTicks.has(2)) {
           this.announcedTicks.add(2);
           cues.push({ type: 'COUNTDOWN_TICK', step: 2 });
-        } else if (remainingMs <= 1050 && remainingMs > 150 && !this.announcedTicks.has(1)) {
+        } else if (remSec === 1 && remainingMs <= 1400 && remainingMs > 100 && !this.announcedTicks.has(1)) {
           this.announcedTicks.add(1);
           cues.push({ type: 'COUNTDOWN_TICK', step: 1 });
         }

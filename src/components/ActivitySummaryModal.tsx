@@ -91,6 +91,19 @@ export function ActivitySummaryModal({
     setSaveError(null);
   }, [showSummary, activeId, activeMode]);
 
+  useEffect(() => {
+    if ((!shareOpen && !mapExpanded) || typeof window === 'undefined') return;
+    const onNestedEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (mapExpanded) setMapExpanded(false);
+      else if (shareOpen) setShareOpen(false);
+    };
+    window.addEventListener('keydown', onNestedEscape, true);
+    return () => window.removeEventListener('keydown', onNestedEscape, true);
+  }, [shareOpen, mapExpanded]);
+
   if (!showSummary) {
     return null;
   }
@@ -318,37 +331,42 @@ export function ActivitySummaryModal({
         </div>
 
         <div className="effort-section" hidden={!isFinished}>
-          <h2 className="section-heading">HOW DID IT FEEL? (TALK TEST — OPTIONAL)</h2>
+          <h2 className="section-heading">
+            {tr('HOW DID IT FEEL? (TALK TEST — OPTIONAL)', 'BAGAIMANA RASANYA? (TALK TEST — OPSIONAL)')}
+          </h2>
           <div className="effort-grid">
             <button
               type="button"
               className="effort-chip"
+              data-effort="easy"
               aria-pressed={effortRating === 'easy'}
               disabled={saving}
               onClick={() => manager.setEffortRating('easy')}
             >
-              <strong>Easy</strong>
-              <span>Full sentences</span>
+              <strong>{tr('Easy', 'Santai')}</strong>
+              <span>{tr('Full sentences', 'Bisa ngobrol lancar')}</span>
             </button>
             <button
               type="button"
               className="effort-chip"
+              data-effort="moderate"
               aria-pressed={effortRating === 'moderate'}
               disabled={saving}
               onClick={() => manager.setEffortRating('moderate')}
             >
-              <strong>Moderate</strong>
-              <span>Short phrases</span>
+              <strong>{tr('Moderate', 'Sedang')}</strong>
+              <span>{tr('Short phrases', 'Kalimat pendek')}</span>
             </button>
             <button
               type="button"
               className="effort-chip"
+              data-effort="hard"
               aria-pressed={effortRating === 'hard'}
               disabled={saving}
               onClick={() => manager.setEffortRating('hard')}
             >
-              <strong>Hard</strong>
-              <span>Few words</span>
+              <strong>{tr('Hard', 'Berat')}</strong>
+              <span>{tr('Few words', 'Terengah-engah')}</span>
             </button>
           </div>
         </div>

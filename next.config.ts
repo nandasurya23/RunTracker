@@ -31,7 +31,7 @@ const SECURITY_HEADERS = [
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   {
     key: 'Permissions-Policy',
-    value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()',
+    value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=()',
   },
 ];
 
@@ -51,7 +51,7 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/:icon(icon\\.svg|icon-192\\.png|icon-512\\.png|apple-touch-icon\\.png)',
-        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
       },
     ];
   },

@@ -100,9 +100,14 @@ export function renderSplitsTemplate(
     ctx.fillText(c.val, cx, topY + 356);
   });
 
-  // Main KM Splits Table (clean KM 1, KM 2, KM 3... -> Pace /km)
+  // Main KM Splits Table (strictly full 1 KM auto laps; exclude short manual laps)
   const validLaps = (data.laps || []).filter(
-    (l) => typeof l.splitPaceSecPerKm === 'number' && Number.isFinite(l.splitPaceSecPerKm) && l.splitPaceSecPerKm > 0
+    (l) =>
+      !l.isManual &&
+      (typeof l.lapDistanceMeters !== 'number' || l.lapDistanceMeters >= 995) &&
+      typeof l.splitPaceSecPerKm === 'number' &&
+      Number.isFinite(l.splitPaceSecPerKm) &&
+      l.splitPaceSecPerKm > 0
   );
 
   const panelY = topY + topH + 34;
@@ -151,7 +156,7 @@ export function renderSplitsTemplate(
 
     shown.forEach((lap, idx) => {
       const isFastest = lap.splitPaceSecPerKm === fastest;
-      const kmNum = lap.lapIndex ?? idx + 1;
+      const kmNum = lap.lapNumber ?? lap.lapIndex ?? idx + 1;
       const paceText = `${isFastest ? '★ ' : ''}${formatPaceShort(lap.splitPaceSecPerKm)} /km`;
 
       if (!useTwoCols) {

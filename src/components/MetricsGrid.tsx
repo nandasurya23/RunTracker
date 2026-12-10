@@ -124,6 +124,48 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             </strong>
           </div>
         )}
+        {hasSession && snap.paceGuardrailStatus && (
+          <div
+            className={`pacer-live-strip guardrail-${snap.paceGuardrailStatus.zone ?? 'idle'}`}
+          >
+            <span className="pacer-live-target tabular-nums">
+              <i className="ri-shield-check-line" aria-hidden="true" />
+              <span>
+                {formatPaceShort(snap.paceGuardrailStatus.minPaceSecPerKm)}–
+                {formatPaceShort(snap.paceGuardrailStatus.maxPaceSecPerKm)}/km
+              </span>
+            </span>
+            <strong className="pacer-live-delta">
+              {snap.paceGuardrailStatus.zone === 'on_pace'
+                ? tr('ON ZONE', 'PAS')
+                : snap.paceGuardrailStatus.zone === 'too_fast'
+                  ? tr('TOO FAST', 'KECEPATAN')
+                  : snap.paceGuardrailStatus.zone === 'too_slow'
+                    ? tr('TOO SLOW', 'TERLALU PELAN')
+                    : '--'}
+            </strong>
+          </div>
+        )}
+        {snap.workoutGoalStatus && (
+          <div className="pacer-live-strip goal-live-strip">
+            <span className="pacer-live-target tabular-nums">
+              <i className="ri-flag-2-line" aria-hidden="true" />
+              <span>
+                {tr('Goal', 'Target')} {snap.workoutGoalStatus.label} ·{' '}
+                {Math.round(snap.workoutGoalStatus.progressPct)}%
+              </span>
+            </span>
+            <strong className="pacer-live-delta tabular-nums">
+              {snap.workoutGoalStatus.goalReached
+                ? tr('DONE!', 'TERCAPAI!')
+                : snap.workoutGoalStatus.estimatedFinishSec !== null
+                  ? `ETA ${formatDuration(snap.workoutGoalStatus.estimatedFinishSec * 1000)}`
+                  : snap.workoutGoalStatus.remainingMs !== null
+                    ? `${formatDuration(snap.workoutGoalStatus.remainingMs)} ${tr('left', 'sisa')}`
+                    : `${((snap.workoutGoalStatus.remainingMeters ?? 0) / 1000).toFixed(2)} km`}
+            </strong>
+          </div>
+        )}
       </div>
 
       <div className="secondary-grid">

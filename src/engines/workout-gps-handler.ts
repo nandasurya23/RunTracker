@@ -1,6 +1,12 @@
-import { ACCURACY_LEVELS, GPS_ERROR_CODES, type GpsTrackProcessor } from './gps-engine';
+import {
+  ACCURACY_LEVELS,
+  GPS_ERROR_CODES,
+  calculateAveragePaceSecPerKm,
+  type GpsTrackProcessor,
+} from './gps-engine';
 import { ElevationGainTracker } from './gps-elevation';
 import { WORKOUT_EVENTS } from './audio-patterns';
+import { computeEstimatedFinishSec, type WorkoutGoalConfig } from './sportwatch-coach';
 import { AutoPauseDetector } from './workout-goals';
 import { appendPointToSegments } from './workout-helpers';
 import {
@@ -25,6 +31,7 @@ import {
 
 export interface GpsSessionHost {
   state: WorkoutState;
+  activityMode: string;
   config: GpsConfig;
   gpsSupported: boolean;
   gpsPermissionStatus: GpsPermissionStatus;
@@ -32,8 +39,11 @@ export interface GpsSessionHost {
   accuracyMeters: number | null;
   accuracyLevel: AccuracyLevel;
   lastGpsUpdateMs: number | null;
+  lastRawGpsCallbackMs: number | null;
   lastGpsNudgeMs: number;
   lastGpsRestartMs: number;
+  gpsRestartBackoffMs: number;
+  hiddenAtMs: number | null;
   userPosition: UserPosition | null;
   isOnline: boolean;
   sessionId: string | null;
@@ -52,6 +62,7 @@ export interface GpsSessionHost {
   trackProcessor: GpsTrackProcessor;
   audioManager: AudioManagerLike;
   uiPreferences: UiPreferences;
+  workoutGoal?: WorkoutGoalConfig;
   autoPause: AutoPauseDetector;
   elevationTracker: ElevationGainTracker;
   computeMovingTimeMs(nowMs?: number): number;
@@ -65,64 +76,105 @@ export interface GpsSessionHost {
   emit(): void;
 }
 
-export function bindWorkoutPlatformListeners(host: GpsSessionHost): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  window.addEventListener('online', () => {
+export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+
+  const onOnline = () => {
     host.isOnline = true;
     host.emit();
-  });
-  window.addEventListener('offline', () => {
+  };
+  const onOffline = () => {
     host.isOnline = false;
     host.emit();
-  });
-  document.addEventListener('visibilitychange', () => {
+  };
+  const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
+      host.hiddenAtMs = Date.now();
       if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
         void host.flushActiveSnapshot('visibility_hidden');
       }
     } else if (document.visibilityState === 'visible') {
+      const nowMs = Date.now();
+      const hiddenDurationMs = host.hiddenAtMs !== null ? nowMs - host.hiddenAtMs : 0;
+      host.hiddenAtMs = null;
+
       if (host.state === WORKOUT_STATES.RECORDING) {
         void host.acquireWakeLock();
       }
+      const silentMs =
+        host.lastRawGpsCallbackMs !== null ? nowMs - host.lastRawGpsCallbackMs : hiddenDurationMs;
       if (
         host.gpsSupported &&
         host.gpsPermissionStatus !== 'denied' &&
-        host.gpsPermissionStatus !== 'prompt'
+        host.gpsPermissionStatus !== 'prompt' &&
+        host.state !== WORKOUT_STATES.FINISHED &&
+        host.state !== WORKOUT_STATES.IDLE &&
+        (hiddenDurationMs >= 4000 || silentMs >= 8000)
       ) {
         host.gpsWatcher.restart?.();
         host.gpsWatcher.nudge?.();
       }
     }
-  });
-  window.addEventListener('pagehide', () => {
+  };
+  const onPageHide = () => {
     if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
       void host.flushActiveSnapshot('pagehide');
     }
-  });
-  window.addEventListener('beforeunload', (e: BeforeUnloadEvent) => {
+  };
+  const onBeforeUnload = (e: BeforeUnloadEvent) => {
     if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
       e.preventDefault();
       e.returnValue = '';
     }
-  });
+  };
+
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('beforeunload', onBeforeUnload);
+
+  return () => {
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('offline', onOffline);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('beforeunload', onBeforeUnload);
+  };
 }
 
 export function checkGpsWatchdog(host: GpsSessionHost, nowMs: number): void {
+  const shouldWatch =
+    host.state === WORKOUT_STATES.RECORDING ||
+    (host.state === WORKOUT_STATES.IDLE &&
+      (host.gpsPermissionStatus === 'acquiring' || host.gpsPermissionStatus === 'checking'));
+
   if (
+    !shouldWatch ||
     !host.gpsSupported ||
     host.gpsPermissionStatus === 'denied' ||
-    host.gpsPermissionStatus === 'prompt' ||
-    host.state === WORKOUT_STATES.FINISHED
+    host.gpsPermissionStatus === 'prompt'
   ) {
     return;
   }
-  const silentMs = host.lastGpsUpdateMs !== null ? nowMs - host.lastGpsUpdateMs : 0;
-  if (silentMs >= 12000 && nowMs - host.lastGpsRestartMs >= 12000) {
+
+  // Measure silence from ANY geolocation callback (including stationary duplicates)
+  // so standing still never triggers repeated GNSS cold-start thrashing.
+  const lastActivityMs = host.lastRawGpsCallbackMs ?? host.lastGpsUpdateMs;
+  const silentMs = lastActivityMs !== null ? nowMs - lastActivityMs : 0;
+
+  if (silentMs >= 12000 && host.state === WORKOUT_STATES.RECORDING) {
+    host.trackProcessor.markSignalLost();
+  }
+
+  const backoffMs = Math.max(15000, host.gpsRestartBackoffMs || 15000);
+  if (silentMs >= backoffMs && nowMs - host.lastGpsRestartMs >= backoffMs) {
     host.lastGpsRestartMs = nowMs;
+    host.gpsRestartBackoffMs = Math.min(60000, backoffMs * 2);
     host.gpsWatcher.restart?.();
     host.lastGpsNudgeMs = nowMs;
     host.gpsWatcher.nudge?.();
-  } else if (silentMs >= 6000 && nowMs - host.lastGpsNudgeMs >= 5000) {
+  } else if (silentMs >= 8000 && nowMs - host.lastGpsNudgeMs >= 8000) {
     host.lastGpsNudgeMs = nowMs;
     host.gpsWatcher.nudge?.();
   }
@@ -149,9 +201,11 @@ export function handleGpsError(host: GpsSessionHost, err: GpsErrorInfo): void {
 
 export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition): void {
   const nowMs = Date.now();
+  host.lastRawGpsCallbackMs = nowMs;
   host.gpsError = null;
   const isGoodEnough =
     Number.isFinite(rawPos.accuracy) &&
+    rawPos.accuracy > 0 &&
     rawPos.accuracy <= host.config.maxAcceptedAccuracyMeters;
 
   if (host.state === WORKOUT_STATES.IDLE) {
@@ -180,14 +234,15 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
     host.accuracyMeters = rawPos.accuracy;
     host.accuracyLevel = result.accuracyLevel ?? ACCURACY_LEVELS.UNAVAILABLE;
     host.lastGpsUpdateMs = nowMs;
+    host.gpsRestartBackoffMs = 15000;
     if (
       isGoodEnough ||
       rawPos.accuracy <= 65 ||
       (host.state === WORKOUT_STATES.IDLE && !host.userPosition)
     ) {
       host.userPosition = {
-        lat: rawPos.lat,
-        lng: rawPos.lng,
+        lat: result.accepted && result.point ? result.point.lat : rawPos.lat,
+        lng: result.accepted && result.point ? result.point.lng : rawPos.lng,
         accuracy: rawPos.accuracy,
         timestampMs: rawPos.timestampMs,
       };
@@ -196,6 +251,9 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   }
 
   if (result.accepted && isRecording && result.point) {
+    if (result.segmentBreak && result.point.segmentIndex > host.segmentIndex) {
+      host.segmentIndex = result.point.segmentIndex;
+    }
     const smoothedAlt = host.elevationTracker.update(
       rawPos.altitudeMeters,
       rawPos.altitudeAccuracyMeters
@@ -207,6 +265,8 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       phaseType: host.getCurrentPhaseType(),
       lat: result.point.lat,
       lng: result.point.lng,
+      rawLat: result.point.rawLat,
+      rawLng: result.point.rawLng,
       accuracy: result.point.accuracy,
       timestampMs: result.point.timestampMs,
       cumulativeDistanceMeters: result.point.cumulativeDistanceMeters,
@@ -224,30 +284,69 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
     if (result.newLaps && result.newLaps.length > 0) {
       host.lastLapBoundaryMovingMs =
         result.updatedBoundaryMovingMs ?? host.lastLapBoundaryMovingMs;
+      const prevAutoLaps = host.laps.filter((l) => !l.isManual);
       host.laps = [...host.laps, ...result.newLaps];
+      const splitCueMeters = host.audioManager.getPreferences().splitCueMeters ?? 1000;
+      const coachStyle = host.audioManager.getPreferences().coachStyle ?? 'standard';
+      const avgPaceNow = calculateAveragePaceSecPerKm(
+        movingTimeMs,
+        host.movingDistanceMeters,
+        host.config
+      );
+      const curPaceNow = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+
+      let prevLap = prevAutoLaps[prevAutoLaps.length - 1] ?? null;
       for (const lap of result.newLaps) {
-        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
-          lapNumber: lap.lapNumber,
-          splitPaceSecPerKm: lap.splitPaceSecPerKm,
-          splitPaceLabel: formatPaceShort(lap.splitPaceSecPerKm),
-        });
-        if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
+        const shouldAnnounce =
+          splitCueMeters !== 2000 || lap.lapNumber % 2 === 0;
+        const splitDeltaSec =
+          prevLap &&
+          prevLap.splitPaceSecPerKm > 0 &&
+          lap.splitPaceSecPerKm > 0
+            ? lap.splitPaceSecPerKm - prevLap.splitPaceSecPerKm
+            : null;
+        const etaFinishSec =
+          host.workoutGoal?.type === 'distance' && coachStyle !== 'chime_only'
+            ? computeEstimatedFinishSec(
+                host.workoutGoal.targetDistanceKm * 1000,
+                host.movingDistanceMeters,
+                movingTimeMs,
+                curPaceNow,
+                avgPaceNow
+              )
+            : null;
+        if (shouldAnnounce) {
+          const fb = host.audioManager.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
+            lapNumber: lap.lapNumber,
+            splitPaceSecPerKm: lap.splitPaceSecPerKm,
+            splitPaceLabel: formatPaceShort(lap.splitPaceSecPerKm),
+            splitDeltaSec: coachStyle === 'race' ? splitDeltaSec : null,
+            etaFinishSec,
+          });
+          if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
+        }
+        prevLap = lap;
       }
+      host.audioManager.triggerMetronomeKmCheck?.();
       void host.flushActiveSnapshot('auto_lap');
     }
   }
 
   if (result.reason !== 'invalid' && result.reason !== 'duplicate') {
+    const evalLat = result.accepted && result.point ? result.point.lat : rawPos.lat;
+    const evalLng = result.accepted && result.point ? result.point.lng : rawPos.lng;
     const autoAction = host.autoPause.evaluatePosition({
       enabled: Boolean(host.uiPreferences?.autoPauseEnabled),
       isRecording: host.state === WORKOUT_STATES.RECORDING,
       isPaused: host.state === WORKOUT_STATES.PAUSED,
       movingTimeMs,
       nowMs,
-      lat: rawPos.lat,
-      lng: rawPos.lng,
+      lat: evalLat,
+      lng: evalLng,
       accuracy: rawPos.accuracy,
       speedMps: rawPos.speedMps,
+      activityMode: host.activityMode,
+      motionState: result.motionState,
     });
     if (autoAction === 'auto_pause') {
       host.pauseWorkout(true);
@@ -269,7 +368,7 @@ export function seedSegmentAnchor(
   if (
     !host.userPosition ||
     host.lastGpsUpdateMs === null ||
-    nowMs - host.lastGpsUpdateMs > 5000 ||
+    nowMs - host.lastGpsUpdateMs > 3000 ||
     host.userPosition.accuracy > host.config.maxAcceptedAccuracyMeters
   ) {
     return;
@@ -287,6 +386,8 @@ export function seedSegmentAnchor(
     phaseType: host.getCurrentPhaseType(),
     lat: res.point.lat,
     lng: res.point.lng,
+    rawLat: res.point.rawLat,
+    rawLng: res.point.rawLng,
     accuracy: res.point.accuracy,
     timestampMs: res.point.timestampMs,
     cumulativeDistanceMeters: res.point.cumulativeDistanceMeters,

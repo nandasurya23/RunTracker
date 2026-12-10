@@ -19,6 +19,7 @@ interface HoldButtonProps {
   fillClassName?: string;
   onComplete: () => void;
   onShortTap?: () => void;
+  onKeyboardActivate?: () => void;
   children: React.ReactNode;
 }
 
@@ -28,6 +29,7 @@ function HoldButton({
   fillClassName = 'hold-progress-fill',
   onComplete,
   onShortTap,
+  onKeyboardActivate,
   children,
 }: HoldButtonProps) {
   const fillRef = useRef<HTMLSpanElement | null>(null);
@@ -102,6 +104,17 @@ function HoldButton({
     rafRef.current = requestAnimationFrame(tick);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (onKeyboardActivate) {
+        onKeyboardActivate();
+      } else {
+        onComplete();
+      }
+    }
+  };
+
   return (
     <button
       type="button"
@@ -109,6 +122,7 @@ function HoldButton({
       onPointerDown={handlePointerDown}
       onPointerUp={(e) => stopHold(e.pointerId, true)}
       onPointerCancel={(e) => stopHold(e.pointerId, false)}
+      onKeyDown={handleKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
       <span ref={fillRef} className={fillClassName} style={{ width: '0%' }} aria-hidden="true" />
@@ -139,17 +153,23 @@ function ActionControlsBase({
   const [countdownVal, setCountdownVal] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const cancelCountdown = useCallback(() => {
-    if (countdownTimerRef.current !== null) {
-      clearInterval(countdownTimerRef.current);
-      countdownTimerRef.current = null;
-    }
-    setCountdownVal(null);
-  }, []);
+  const cancelCountdown = useCallback(
+    (releaseLock = false) => {
+      if (countdownTimerRef.current !== null) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      setCountdownVal(null);
+      if (releaseLock) {
+        void manager.releaseWakeLock();
+      }
+    },
+    [manager]
+  );
 
   useEffect(() => {
     if (countdownVal !== null && snap.state !== WORKOUT_STATES.READY) {
-      cancelCountdown();
+      cancelCountdown(snap.state !== WORKOUT_STATES.RECORDING);
     }
   }, [snap.state, countdownVal, cancelCountdown]);
 
@@ -316,6 +336,7 @@ function ActionControlsBase({
             className="btn btn-danger-outline btn-minor hold-btn"
             onComplete={() => manager.finishWorkout()}
             onShortTap={showHoldHint}
+            onKeyboardActivate={onRequestPausedFinish}
           >
             <i className="ri-stop-circle-line" aria-hidden="true" />
             <span>{tr('HOLD', 'TAHAN')}</span>
@@ -376,7 +397,7 @@ function ActionControlsBase({
           <button
             type="button"
             className="btn btn-secondary btn-compact"
-            onClick={cancelCountdown}
+            onClick={() => cancelCountdown(true)}
           >
             {tr('Cancel', 'Batal')}
           </button>

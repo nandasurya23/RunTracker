@@ -43,15 +43,19 @@ const W = 1080;
 const H = 1920;
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
 
-function buildThirdMetric(data: StoryCardData): { label: string; val: string } {
+export function buildThirdMetric(data: StoryCardData): { label: string; val: string } {
   if (data.activityMode === 'walk' && typeof data.steps === 'number' && Number.isFinite(data.steps)) {
     return { label: 'STEPS', val: data.steps.toLocaleString('en-US') };
   }
   if (typeof data.bestLapPaceSecPerKm === 'number' && Number.isFinite(data.bestLapPaceSecPerKm)) {
-    return { label: 'BEST KM', val: formatPaceShort(data.bestLapPaceSecPerKm) };
+    return { label: 'BEST KM', val: `${formatPaceShort(data.bestLapPaceSecPerKm)}/km` };
   }
-  if (typeof data.elevationGainMeters === 'number' && Number.isFinite(data.elevationGainMeters)) {
-    return { label: 'ELEV GAIN', val: `+${data.elevationGainMeters} m` };
+  if (
+    typeof data.elevationGainMeters === 'number' &&
+    Number.isFinite(data.elevationGainMeters) &&
+    data.elevationGainMeters > 0
+  ) {
+    return { label: 'ELEV GAIN', val: `+${Math.round(data.elevationGainMeters)} m` };
   }
   return { label: 'MODE', val: getModeLabel(data.activityMode) };
 }

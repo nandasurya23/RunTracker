@@ -36,8 +36,8 @@ export function RunWalkSheet({ open, config, manager, onClose }: RunWalkSheetPro
   if (!open) return null;
 
   const handleApply = () => {
-    const runDurationSec = Math.max(10, runMin * 60 + runSec);
-    const walkDurationSec = Math.max(10, walkMin * 60 + walkSec);
+    const runDurationSec = Math.max(15, runMin * 60 + runSec);
+    const walkDurationSec = Math.max(15, walkMin * 60 + walkSec);
     const cooldownDurationSec = Math.max(0, coolMin * 60 + coolSec);
     void manager.updateRunWalkConfig({
       presetId: 'custom',

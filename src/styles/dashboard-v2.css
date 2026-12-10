@@ -495,5 +495,92 @@
   color: var(--color-accent-primary);
 }
 
+/* === Audio Coach V4 & Sportwatch Settings / HUD === */
+.setting-inline-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 12px;
+}
+
+.setting-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.setting-inline-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  min-width: 44px;
+}
+
+.setting-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.setting-pill-btn[aria-pressed='true'] {
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-primary);
+  color: var(--color-accent-primary);
+}
+
+.setting-subtoggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.runwalk-preset-row-scroll {
+  display: flex;
+  grid-template-columns: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+}
+
+.runwalk-preset-row-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.runwalk-preset-row-scroll .preset-pill {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+}
+
+.guardrail-on_pace .pacer-live-delta {
+  color: var(--color-accent-primary);
+}
+
+.guardrail-too_fast .pacer-live-delta {
+  color: var(--color-semantic-warning);
+}
+
+.guardrail-too_slow .pacer-live-delta {
+  color: var(--color-phase-walk);
+}
+
+.goal-live-strip .pacer-live-delta {
+  color: var(--color-accent-primary);
+}
+
 
 

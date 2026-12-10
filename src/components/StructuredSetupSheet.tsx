@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
+import { useI18n } from '@/lib/i18n';
 import type {
   ActivityMode,
   IntervalWorkoutConfig,
@@ -27,14 +28,18 @@ export function StructuredSetupSheet({
   manager,
   onClose,
 }: StructuredSetupSheetProps) {
+  const { tr } = useI18n();
   const isTempo = mode === ACTIVITY_MODES.TEMPO;
 
   // Interval state
+  const [ivUnit, setIvUnit] = useState<'time' | 'distance'>('time');
   const [ivWarmMin, setIvWarmMin] = useState(3);
   const [ivWorkMin, setIvWorkMin] = useState(1);
   const [ivWorkSec, setIvWorkSec] = useState(0);
   const [ivRecMin, setIvRecMin] = useState(1);
   const [ivRecSec, setIvRecSec] = useState(0);
+  const [ivWorkDist, setIvWorkDist] = useState(400);
+  const [ivRecDist, setIvRecDist] = useState(200);
   const [ivRounds, setIvRounds] = useState(8);
   const [ivCoolMin, setIvCoolMin] = useState(3);
 
@@ -54,11 +59,14 @@ export function StructuredSetupSheet({
       setTpPaceMin(Math.floor(tempoConfig.targetPaceSecPerKm / 60));
       setTpPaceSec(tempoConfig.targetPaceSecPerKm % 60);
     } else {
+      setIvUnit(intervalConfig.unit === 'distance' ? 'distance' : 'time');
       setIvWarmMin(Math.floor(intervalConfig.warmupDurationSec / 60));
       setIvWorkMin(Math.floor(intervalConfig.workDurationSec / 60));
       setIvWorkSec(intervalConfig.workDurationSec % 60);
       setIvRecMin(Math.floor(intervalConfig.recoveryDurationSec / 60));
       setIvRecSec(intervalConfig.recoveryDurationSec % 60);
+      setIvWorkDist(intervalConfig.workDistanceMeters ?? 400);
+      setIvRecDist(intervalConfig.recoveryDistanceMeters ?? 200);
       setIvRounds(intervalConfig.targetRounds);
       setIvCoolMin(Math.floor(intervalConfig.cooldownDurationSec / 60));
     }
@@ -76,9 +84,12 @@ export function StructuredSetupSheet({
       });
     } else {
       void manager.updateIntervalConfig({
+        unit: ivUnit,
         warmupDurationSec: ivWarmMin * 60,
         workDurationSec: Math.max(15, ivWorkMin * 60 + ivWorkSec),
         recoveryDurationSec: Math.max(15, ivRecMin * 60 + ivRecSec),
+        workDistanceMeters: Math.max(100, ivWorkDist),
+        recoveryDistanceMeters: Math.max(50, ivRecDist),
         targetRounds: Math.max(1, ivRounds),
         cooldownDurationSec: ivCoolMin * 60,
       });
@@ -97,14 +108,17 @@ export function StructuredSetupSheet({
       }}
     >
       <div className="bottom-sheet-card bottom-sheet-tall">
+        <div className="sheet-grabber" aria-hidden="true" />
         <div className="sheet-header">
           <h2 id="structured-sheet-title" className="sheet-title">
-            {isTempo ? 'Tempo Run Setup' : 'Interval Workout Setup'}
+            {isTempo
+              ? tr('Tempo Run Setup', 'Atur Tempo Run')
+              : tr('Interval Workout Setup', 'Atur Latihan Interval')}
           </h2>
           <button
             type="button"
             className="icon-btn"
-            aria-label="Close setup"
+            aria-label={tr('Close setup', 'Tutup pengaturan')}
             onClick={onClose}
           >
             <i className="ri-close-line" aria-hidden="true" />
@@ -115,31 +129,34 @@ export function StructuredSetupSheet({
           {isTempo ? (
             <>
               <div className="rw-field-card">
-                <div className="setting-title">Target Tempo Pace (/km)</div>
+                <div className="setting-title">{tr('Target Tempo Pace (/km)', 'Target Pace Tempo (/km)')}</div>
                 <div className="setting-desc">
-                  Live pace zone alert (±15s/km tolerance) during the Tempo block.
+                  {tr(
+                    'Live pace zone alert (±15s/km tolerance) during the Tempo block.',
+                    'Peringatan zona pace langsung (toleransi ±15d/km) selama blok Tempo.'
+                  )}
                 </div>
                 <div className="rw-time-inputs">
                   <div className="rw-input-pair">
-                    <span>Min</span>
+                    <span>{tr('Min', 'Mnt')}</span>
                     <NumericStepperInput
                       value={tpPaceMin}
                       min={3}
                       max={11}
                       step={1}
-                      ariaLabel="Target pace minutes"
+                      ariaLabel={tr('Target pace minutes', 'Menit target pace')}
                       compact
                       onChange={setTpPaceMin}
                     />
                   </div>
                   <div className="rw-input-pair">
-                    <span>Sec</span>
+                    <span>{tr('Sec', 'Dtk')}</span>
                     <NumericStepperInput
                       value={tpPaceSec}
                       min={0}
                       max={55}
                       step={5}
-                      ariaLabel="Target pace seconds"
+                      ariaLabel={tr('Target pace seconds', 'Detik target pace')}
                       compact
                       onChange={setTpPaceSec}
                     />
@@ -148,41 +165,41 @@ export function StructuredSetupSheet({
               </div>
 
               <div className="rw-field-card">
-                <div className="setting-title">Tempo Block (Min)</div>
+                <div className="setting-title">{tr('Tempo Block (Min)', 'Blok Tempo (Menit)')}</div>
                 <NumericStepperInput
                   value={tpDurMin}
                   min={5}
                   max={90}
                   step={5}
-                  ariaLabel="Tempo duration minutes"
+                  ariaLabel={tr('Tempo duration minutes', 'Durasi tempo dalam menit')}
                   compact
                   onChange={setTpDurMin}
                 />
               </div>
 
               <div className="rw-field-card">
-                <div className="setting-title">Warm-Up &amp; Cool-Down (Min)</div>
+                <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
                 <div className="rw-time-inputs">
                   <div className="rw-input-pair">
-                    <span>Warm</span>
+                    <span>{tr('Warm', 'Pemanasan')}</span>
                     <NumericStepperInput
                       value={tpWarmMin}
                       min={0}
                       max={30}
                       step={1}
-                      ariaLabel="Warm-up minutes"
+                      ariaLabel={tr('Warm-up minutes', 'Menit pemanasan')}
                       compact
                       onChange={setTpWarmMin}
                     />
                   </div>
                   <div className="rw-input-pair">
-                    <span>Cool</span>
+                    <span>{tr('Cool', 'Pendinginan')}</span>
                     <NumericStepperInput
                       value={tpCoolMin}
                       min={0}
                       max={30}
                       step={1}
-                      ariaLabel="Cool-down minutes"
+                      ariaLabel={tr('Cool-down minutes', 'Menit pendinginan')}
                       compact
                       onChange={setTpCoolMin}
                     />
@@ -193,101 +210,154 @@ export function StructuredSetupSheet({
           ) : (
             <>
               <div className="rw-field-card">
-                <div className="setting-title">Work (Fast)</div>
-                <div className="rw-time-inputs">
-                  <div className="rw-input-pair">
-                    <span>Min</span>
-                    <NumericStepperInput
-                      value={ivWorkMin}
-                      min={0}
-                      max={30}
-                      step={1}
-                      ariaLabel="Work minutes"
-                      compact
-                      onChange={setIvWorkMin}
-                    />
-                  </div>
-                  <div className="rw-input-pair">
-                    <span>Sec</span>
-                    <NumericStepperInput
-                      value={ivWorkSec}
-                      min={0}
-                      max={55}
-                      step={5}
-                      ariaLabel="Work seconds"
-                      compact
-                      onChange={setIvWorkSec}
-                    />
-                  </div>
+                <div className="setting-title">{tr('Interval Target Unit', 'Satuan Interval')}</div>
+                <div className="setting-pill-row" role="group" aria-label="Interval target unit">
+                  <button
+                    type="button"
+                    className="setting-pill-btn"
+                    aria-pressed={ivUnit === 'time'}
+                    onClick={() => setIvUnit('time')}
+                  >
+                    {tr('By Time (min:sec)', 'Waktu (mnt:dtk)')}
+                  </button>
+                  <button
+                    type="button"
+                    className="setting-pill-btn"
+                    aria-pressed={ivUnit === 'distance'}
+                    onClick={() => setIvUnit('distance')}
+                  >
+                    {tr('By Distance (meters)', 'Jarak (meter)')}
+                  </button>
                 </div>
               </div>
 
-              <div className="rw-field-card">
-                <div className="setting-title">Recovery (Easy)</div>
-                <div className="rw-time-inputs">
-                  <div className="rw-input-pair">
-                    <span>Min</span>
+              {ivUnit === 'distance' ? (
+                <>
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Work Distance (Meters)', 'Jarak Lari Cepat (Meter)')}</div>
                     <NumericStepperInput
-                      value={ivRecMin}
-                      min={0}
-                      max={30}
-                      step={1}
-                      ariaLabel="Recovery minutes"
+                      value={ivWorkDist}
+                      min={100}
+                      max={5000}
+                      step={100}
+                      ariaLabel={tr('Work distance meters', 'Jarak lari cepat dalam meter')}
                       compact
-                      onChange={setIvRecMin}
+                      onChange={setIvWorkDist}
                     />
                   </div>
-                  <div className="rw-input-pair">
-                    <span>Sec</span>
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Recovery Distance (Meters)', 'Jarak Pemulihan (Meter)')}</div>
                     <NumericStepperInput
-                      value={ivRecSec}
-                      min={0}
-                      max={55}
-                      step={5}
-                      ariaLabel="Recovery seconds"
+                      value={ivRecDist}
+                      min={50}
+                      max={2000}
+                      step={50}
+                      ariaLabel={tr('Recovery distance meters', 'Jarak pemulihan dalam meter')}
                       compact
-                      onChange={setIvRecSec}
+                      onChange={setIvRecDist}
                     />
                   </div>
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Work (Fast)', 'Lari Cepat (Work)')}</div>
+                    <div className="rw-time-inputs">
+                      <div className="rw-input-pair">
+                        <span>{tr('Min', 'Mnt')}</span>
+                        <NumericStepperInput
+                          value={ivWorkMin}
+                          min={0}
+                          max={30}
+                          step={1}
+                          ariaLabel={tr('Work minutes', 'Menit lari cepat')}
+                          compact
+                          onChange={setIvWorkMin}
+                        />
+                      </div>
+                      <div className="rw-input-pair">
+                        <span>{tr('Sec', 'Dtk')}</span>
+                        <NumericStepperInput
+                          value={ivWorkSec}
+                          min={0}
+                          max={55}
+                          step={5}
+                          ariaLabel={tr('Work seconds', 'Detik lari cepat')}
+                          compact
+                          onChange={setIvWorkSec}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rw-field-card">
+                    <div className="setting-title">{tr('Recovery (Easy)', 'Pemulihan (Santai)')}</div>
+                    <div className="rw-time-inputs">
+                      <div className="rw-input-pair">
+                        <span>{tr('Min', 'Mnt')}</span>
+                        <NumericStepperInput
+                          value={ivRecMin}
+                          min={0}
+                          max={30}
+                          step={1}
+                          ariaLabel={tr('Recovery minutes', 'Menit pemulihan')}
+                          compact
+                          onChange={setIvRecMin}
+                        />
+                      </div>
+                      <div className="rw-input-pair">
+                        <span>{tr('Sec', 'Dtk')}</span>
+                        <NumericStepperInput
+                          value={ivRecSec}
+                          min={0}
+                          max={55}
+                          step={5}
+                          ariaLabel={tr('Recovery seconds', 'Detik pemulihan')}
+                          compact
+                          onChange={setIvRecSec}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="rw-field-card">
-                <div className="setting-title">Rounds</div>
+                <div className="setting-title">{tr('Rounds', 'Jumlah Ronde')}</div>
                 <NumericStepperInput
                   value={ivRounds}
                   min={1}
                   max={30}
                   step={1}
-                  ariaLabel="Interval rounds"
+                  ariaLabel={tr('Interval rounds', 'Ronde interval')}
                   compact
                   onChange={setIvRounds}
                 />
               </div>
 
               <div className="rw-field-card">
-                <div className="setting-title">Warm-Up &amp; Cool-Down (Min)</div>
+                <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
                 <div className="rw-time-inputs">
                   <div className="rw-input-pair">
-                    <span>Warm</span>
+                    <span>{tr('Warm', 'Pemanasan')}</span>
                     <NumericStepperInput
                       value={ivWarmMin}
                       min={0}
                       max={30}
                       step={1}
-                      ariaLabel="Warm-up minutes"
+                      ariaLabel={tr('Warm-up minutes', 'Menit pemanasan')}
                       compact
                       onChange={setIvWarmMin}
                     />
                   </div>
                   <div className="rw-input-pair">
-                    <span>Cool</span>
+                    <span>{tr('Cool', 'Pendinginan')}</span>
                     <NumericStepperInput
                       value={ivCoolMin}
                       min={0}
                       max={30}
                       step={1}
-                      ariaLabel="Cool-down minutes"
+                      ariaLabel={tr('Cool-down minutes', 'Menit pendinginan')}
                       compact
                       onChange={setIvCoolMin}
                     />
@@ -299,7 +369,7 @@ export function StructuredSetupSheet({
         </div>
 
         <button type="button" className="btn btn-primary btn-compact" onClick={handleApply}>
-          Apply Setup
+          {tr('Apply Setup', 'Terapkan Pengaturan')}
         </button>
       </div>
     </div>

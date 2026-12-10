@@ -70,6 +70,32 @@ describe('audio-manager', () => {
     ).toBe(
       'Workout finished. Total distance, 5.20 kilometers. Average pace, 6 minutes per kilometer.'
     );
+
+    // V2/V3 structured workout, pacer, lap, and hydration speech cues
+    expect(buildSpeechText(WORKOUT_EVENTS.PHASE_WARMUP, { durationSec: 180 })).toBe(
+      'Warm up, 3 minutes. Easy pace.'
+    );
+    expect(buildSpeechText(WORKOUT_EVENTS.PHASE_WORK, { round: 4, durationSec: 60 })).toBe(
+      'Interval 4. Push hard for 1 minute!'
+    );
+    expect(buildSpeechText(WORKOUT_EVENTS.PHASE_RECOVERY, { round: 4, durationSec: 60 })).toBe(
+      'Recovery, 1 minute. Jog easy.'
+    );
+    expect(buildSpeechText(WORKOUT_EVENTS.PHASE_TEMPO, { durationSec: 1200 })).toBe(
+      'Tempo block, 20 minutes. Hold your target pace.'
+    );
+    expect(buildSpeechText(WORKOUT_EVENTS.TEMPO_PACE_FAST)).toBe(
+      'Slightly too fast. Ease back to target pace.'
+    );
+    expect(buildSpeechText(WORKOUT_EVENTS.TEMPO_PACE_SLOW)).toBe(
+      'Slightly behind target pace. Pick it up gently.'
+    );
+    expect(
+      buildSpeechText(WORKOUT_EVENTS.PACER_UPDATE, { pacerStatus: 'ahead', pacerDeltaMeters: 35 })
+    ).toBe('Pacer update. 35 meters ahead of target.');
+    expect(buildSpeechText(WORKOUT_EVENTS.HYDRATION_REMINDER)).toBe(
+      'Hydration reminder. Take a sip of water.'
+    );
   });
 
   it('filters out novelty voices and prefers natural local English voices', () => {

@@ -8,7 +8,12 @@
  *   4. preferences          (keyPath: 'key')
  */
 
-import { calculateHaversineMeters, isValidRawPosition } from './gps-engine';
+import {
+  calculateHaversineMeters,
+  computeInterpolatedLaps,
+  isValidRawPosition,
+  type LapSplit,
+} from './gps-engine';
 import {
   ACTIVITY_MODES,
   DEFAULT_RUN_WALK_CONFIG,
@@ -73,6 +78,8 @@ export interface StoredTrackPoint {
   accuracy: number;
   timestampMs: number;
   cumulativeDistanceMeters: number;
+  movingTimeMs?: number;
+  altitudeMeters?: number | null;
   phaseType?: string;
 }
 
@@ -124,6 +131,7 @@ export interface ActiveSessionRecord {
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalState?: unknown | null;
+  structuredState?: unknown | null;
   revision?: number;
 }
 
@@ -225,22 +233,54 @@ export function isValidTrackPoint(pt: unknown): pt is StoredTrackPoint {
 }
 
 /**
- * Replays valid points to recompute distance & segment consistency if snapshot metadata lagged behind.
+ * Replays valid points to recompute distance, segments, and 1 KM auto laps
+ * deterministically if snapshot metadata lagged behind.
  */
 export function replayDistanceAndSegments(points: StoredTrackPoint[]): {
   sortedPoints: StoredTrackPoint[];
   replayedDistanceMeters: number;
   maxSegmentIndex: number;
+  replayedAutoLaps: LapSplit[];
+  replayedLapBoundaryMovingMs: number;
 } {
   const sorted = [...points].sort((a, b) => a.seq - b.seq);
   let totalDist = 0;
   let prev: StoredTrackPoint | null = null;
   let maxSeg = 0;
+  const replayedAutoLaps: LapSplit[] = [];
+  let lapBoundaryMovingMs = 0;
+  let hasMovingTime = false;
 
   for (const pt of sorted) {
     if (pt.segmentIndex > maxSeg) maxSeg = pt.segmentIndex;
+    const prevDist = totalDist;
     if (prev && prev.segmentIndex === pt.segmentIndex) {
       totalDist += calculateHaversineMeters(prev.lat, prev.lng, pt.lat, pt.lng);
+      const prevMoving =
+        typeof prev.movingTimeMs === 'number' && Number.isFinite(prev.movingTimeMs)
+          ? prev.movingTimeMs
+          : null;
+      const curMoving =
+        typeof pt.movingTimeMs === 'number' && Number.isFinite(pt.movingTimeMs)
+          ? pt.movingTimeMs
+          : null;
+      if (prevMoving !== null && curMoving !== null && curMoving >= prevMoving) {
+        hasMovingTime = true;
+        const lapRes = computeInterpolatedLaps({
+          prevDistMeters: prevDist,
+          newDistMeters: totalDist,
+          prevMovingMs: prevMoving,
+          newMovingMs: curMoving,
+          prevTimestampMs: prev.timestampMs,
+          newTimestampMs: pt.timestampMs,
+          existingLaps: replayedAutoLaps,
+          lastLapBoundaryMovingMs: lapBoundaryMovingMs,
+        });
+        if (lapRes.newLaps.length > 0) {
+          replayedAutoLaps.push(...lapRes.newLaps);
+          lapBoundaryMovingMs = lapRes.updatedBoundaryMovingMs;
+        }
+      }
     }
     pt.cumulativeDistanceMeters = totalDist;
     prev = pt;
@@ -250,6 +290,8 @@ export function replayDistanceAndSegments(points: StoredTrackPoint[]): {
     sortedPoints: sorted,
     replayedDistanceMeters: totalDist,
     maxSegmentIndex: maxSeg,
+    replayedAutoLaps: hasMovingTime ? replayedAutoLaps : [],
+    replayedLapBoundaryMovingMs: hasMovingTime ? lapBoundaryMovingMs : 0,
   };
 }
 

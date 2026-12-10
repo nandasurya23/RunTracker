@@ -51,6 +51,7 @@ export function buildSegmentsFromPoints(points: TrackPoint[]): RouteSegment[] {
       timestampMs: pt.timestampMs,
       cumulativeDistanceMeters: pt.cumulativeDistanceMeters,
       phaseType: pt.phaseType || INTERVAL_PHASES.RUN,
+      altitudeMeters: pt.altitudeMeters ?? null,
     });
   }
   return Array.from(segMap.entries())
@@ -130,7 +131,11 @@ export function dispatchStructuredCues(
               : cue.phase === INTERVAL_PHASES.TEMPO
                 ? WORKOUT_EVENTS.PHASE_TEMPO
                 : WORKOUT_EVENTS.PHASE_COOLDOWN;
-      const fb = audioManager.dispatch(ev, { round: cue.round, durationSec: cue.durationSec });
+      const fb = audioManager.dispatch(ev, {
+        round: cue.round,
+        durationSec: cue.durationSec,
+        distanceTargetMeters: cue.distanceTargetMeters,
+      });
       if (fb.visualNotice) showBanner(fb.visualNotice, 4000);
     } else if (cue.type === 'TEMPO_PACE_CHECK') {
       const ev =
@@ -152,10 +157,27 @@ export type TransitionHost = SessionOpsHost & GpsSessionHost;
 
 export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
   if (host.state !== WORKOUT_STATES.RECORDING) {
-    host.emit();
+    if (host.state === WORKOUT_STATES.PAUSED) {
+      host.emit();
+    }
     return;
   }
   const movingMs = host.computeMovingTimeMs(nowMs);
+  if (host.uiPreferences?.autoPauseEnabled) {
+    const tickPause = host.autoPause.evaluateTick({
+      enabled: true,
+      isRecording: true,
+      movingTimeMs: movingMs,
+      nowMs,
+      lastConfirmedMoveMs: host.trackProcessor.lastAcceptedWallClockMs ?? host.lastActiveSegmentStartMs,
+      lastKnownLat: host.userPosition?.lat ?? null,
+      lastKnownLng: host.userPosition?.lng ?? null,
+    });
+    if (tickPause === 'auto_pause') {
+      host.pauseWorkout(true);
+      return;
+    }
+  }
   if (host.activityMode === ACTIVITY_MODES.RUN_WALK) {
     const { cues, phaseChanged } = host.intervalGuide.update(movingMs, host.movingDistanceMeters);
     if (cues.length > 0 || phaseChanged) {
@@ -223,6 +245,53 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
     }
   }
+  // Sportwatch V4: Pace Guardrail (Easy / Race Pace Band in Run mode)
+  if (host.activityMode === ACTIVITY_MODES.RUN && host.paceGuardrail.enabled) {
+    const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+    const guardRes = host.paceGuardrailTracker.evaluate(host.paceGuardrail, movingMs, curPace);
+    if (guardRes.alert === 'too_fast') {
+      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+    } else if (guardRes.alert === 'too_slow') {
+      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW);
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+    }
+  }
+  // Sportwatch V4: Goal Coach (Halfway Turnaround, Final 200m Kick, Goal Reached)
+  if (host.workoutGoal.type !== 'none') {
+    const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+    const avgPace = calculateAveragePaceSecPerKm(movingMs, host.movingDistanceMeters, host.config);
+    const goalRes = host.goalCoachTracker.evaluate(
+      host.workoutGoal,
+      movingMs,
+      host.movingDistanceMeters,
+      curPace,
+      avgPace
+    );
+    for (const cue of goalRes.cues) {
+      const ev =
+        cue === 'HALFWAY_TURNAROUND'
+          ? WORKOUT_EVENTS.HALFWAY_TURNAROUND
+          : cue === 'FINAL_KICK'
+            ? WORKOUT_EVENTS.FINAL_KICK
+            : WORKOUT_EVENTS.GOAL_COMPLETED;
+      const fb = host.audioManager.dispatch(ev, { goalLabel: goalRes.snapshot?.label ?? null });
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
+    }
+  }
+  // Audio Coach V4: 500m half-kilometer check-ins when splitCueMeters === 500
+  const splitCueMeters = host.audioManager.getPreferences().splitCueMeters ?? 1000;
+  if (splitCueMeters === 500 && host.movingDistanceMeters >= 500) {
+    const halfIdx = Math.floor(host.movingDistanceMeters / 500);
+    if (halfIdx > host.lastSplitCueIndex) {
+      host.lastSplitCueIndex = halfIdx;
+      // Odd half-km indices (500m, 1500m, 2500m...) trigger live status audio; even ones are covered by 1 KM Auto Lap
+      if (halfIdx % 2 === 1) {
+        runAnnounceLiveStatus(host);
+        return;
+      }
+    }
+  }
   host.emit();
 }
 
@@ -230,14 +299,16 @@ export function runRecordManualLap(host: TransitionHost): boolean {
   if (host.state !== WORKOUT_STATES.RECORDING) return false;
   const nowMs = Date.now();
   const movingMs = host.computeMovingTimeMs(nowMs);
-  const splitDurationMs = Math.max(1000, movingMs - host.lastLapBoundaryMovingMs);
-  const prevDist =
-    host.laps.length > 0 ? host.laps[host.laps.length - 1].targetDistanceMeters : 0;
+  const manualLaps = host.laps.filter((l) => l.isManual);
+  const prevManual = manualLaps[manualLaps.length - 1];
+  const prevBoundaryMs = prevManual ? prevManual.cumulativeMovingTimeMs : 0;
+  const prevDist = prevManual ? prevManual.targetDistanceMeters : 0;
+  const splitDurationMs = Math.max(1000, movingMs - prevBoundaryMs);
   const lapDistanceMeters = Math.max(0, host.movingDistanceMeters - prevDist);
   const splitPaceSecPerKm =
     lapDistanceMeters >= 15 ? splitDurationMs / 1000 / (lapDistanceMeters / 1000) : 0;
 
-  const lapNumber = host.laps.length + 1;
+  const lapNumber = manualLaps.length + 1;
   host.laps = [
     ...host.laps,
     {
@@ -251,7 +322,6 @@ export function runRecordManualLap(host: TransitionHost): boolean {
       isManual: true,
     },
   ];
-  host.lastLapBoundaryMovingMs = movingMs;
   host.dirtySnapshot = true;
 
   const totalSec = Math.round(splitPaceSecPerKm);
@@ -282,26 +352,30 @@ export function runStartWorkout(host: TransitionHost): boolean {
   host.state = WORKOUT_STATES.RECORDING;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.startCounting(0);
+  let structuredInitial: { phase: string; durationSec: number; distanceTargetMeters?: number } | null = null;
   if (host.activityMode === ACTIVITY_MODES.INTERVAL) {
     host.structuredGuide.configureInterval(host.intervalConfig);
-    host.structuredGuide.start(0, 0);
+    structuredInitial = host.structuredGuide.start(0, 0);
   } else if (host.activityMode === ACTIVITY_MODES.TEMPO) {
     host.structuredGuide.configureTempo(host.tempoConfig);
-    host.structuredGuide.start(0, 0);
+    structuredInitial = host.structuredGuide.start(0, 0);
   }
   const initial =
     host.activityMode === ACTIVITY_MODES.RUN_WALK
       ? (host.intervalGuide.configure(host.runWalkConfig), host.intervalGuide.start(0, 0))
-      : null;
+      : structuredInitial;
   seedSegmentAnchor(host, 0, nowMs);
   host.startGpsWatcher();
   host.startTimers();
   void host.wakeLock.acquire();
+  void host.storageManager.requestPersistentStorage?.();
   const fb = host.audioManager.dispatch(WORKOUT_EVENTS.WORKOUT_STARTED, {
     activityMode: host.activityMode,
     initialPhase: initial?.phase,
     durationSec: initial?.durationSec,
+    distanceTargetMeters: structuredInitial?.distanceTargetMeters,
   });
+  host.audioManager.startMetronomeContinuous?.();
   if (fb.visualNotice) host.showBanner(fb.visualNotice, 3500);
   void host.flushActiveSnapshot('start');
   host.emit();
@@ -320,6 +394,7 @@ export function runPauseWorkout(host: TransitionHost, isAuto = false): boolean {
   host.state = WORKOUT_STATES.PAUSED;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
+  host.audioManager.stopMetronome?.();
   const fb = host.audioManager.dispatch(
     isAuto ? WORKOUT_EVENTS.AUTO_PAUSED : WORKOUT_EVENTS.WORKOUT_PAUSED
   );
@@ -350,6 +425,7 @@ export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean 
   const fb = host.audioManager.dispatch(
     isAuto ? WORKOUT_EVENTS.AUTO_RESUMED : WORKOUT_EVENTS.WORKOUT_RESUMED
   );
+  host.audioManager.startMetronomeContinuous?.();
   if (fb.visualNotice) host.showBanner(fb.visualNotice, 3000);
   void host.flushActiveSnapshot(isAuto ? 'auto_resume' : 'resume');
   host.emit();
@@ -368,10 +444,13 @@ export function runFinishWorkout(host: TransitionHost): boolean {
     host.lastPausedAtMs = null;
   }
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
+  host.audioManager.stopMetronome?.();
   host.finishedAtMs = nowMs;
   host.state = WORKOUT_STATES.FINISHED;
   host.dirtySnapshot = true;
   host.stopTimers();
+  host.stopGpsWatchdog();
+  host.gpsWatcher.stop();
   void host.wakeLock.release();
   const finalMovingMs = host.computeMovingTimeMs(nowMs);
   if (host.activityMode === ACTIVITY_MODES.RUN_WALK) {

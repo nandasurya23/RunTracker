@@ -53,7 +53,13 @@ export interface StoryCardData {
   effortRating?: EffortRating;
   elevationGainMeters?: number | null;
   bestLapPaceSecPerKm?: number | null;
-  laps?: ReadonlyArray<{ lapIndex?: number; splitPaceSecPerKm: number }>;
+  laps?: ReadonlyArray<{
+    lapNumber?: number;
+    lapIndex?: number;
+    lapDistanceMeters?: number;
+    isManual?: boolean;
+    splitPaceSecPerKm: number;
+  }>;
   segments: ReadonlyArray<RouteSegment>;
 }
 

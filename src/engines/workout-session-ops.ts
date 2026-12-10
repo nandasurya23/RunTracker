@@ -22,6 +22,16 @@ import {
   normalizeHydrationConfig, normalizeVirtualPacerConfig,
   type HydrationAlertConfig, type VirtualPacerConfig,
 } from './virtual-pacer';
+import {
+  DEFAULT_METRONOME_CONFIG, normalizeMetronomeConfig, type CadenceMetronomeConfig,
+} from './cadence-metronome';
+import {
+  DEFAULT_PACE_GUARDRAIL, DEFAULT_WORKOUT_GOAL,
+  GoalCoachTracker, PaceGuardrailTracker,
+  computeWorkoutGoalSnapshot, evaluatePaceGuardrailZone,
+  normalizePaceGuardrailConfig, normalizeWorkoutGoalConfig,
+  type PaceGuardrailConfig, type WorkoutGoalConfig,
+} from './sportwatch-coach';
 import { WORKOUT_STATES } from './workout-types';
 import type {
   AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
@@ -41,8 +51,14 @@ export interface SessionOpsHost {
   tempoConfig: TempoWorkoutConfig;
   virtualPacer: VirtualPacerConfig;
   hydrationAlert: HydrationAlertConfig;
+  paceGuardrail: PaceGuardrailConfig;
+  workoutGoal: WorkoutGoalConfig;
+  metronome: CadenceMetronomeConfig;
+  paceGuardrailTracker: PaceGuardrailTracker;
+  goalCoachTracker: GoalCoachTracker;
   lastPacerCheckIndex: number;
   lastHydrationCheckIndex: number;
+  lastSplitCueIndex: number;
   structuredGuide: StructuredWorkoutEngine;
   elevationTracker: ElevationGainTracker;
   autoPause: AutoPauseDetector;
@@ -63,6 +79,7 @@ export interface SessionOpsHost {
   isDiscarding: boolean;
   isRecovering: boolean;
   platformListenersBound: boolean;
+  unbindPlatformListeners?: (() => void) | null;
   userMutatedBeforeInit: boolean;
   uiPreferences: UiPreferences;
   sessionId: string | null;
@@ -148,6 +165,19 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
     );
     host.virtualPacer = normalizeVirtualPacerConfig(prefs.virtualPacer as Partial<VirtualPacerConfig> | undefined, DEFAULT_VIRTUAL_PACER);
     host.hydrationAlert = normalizeHydrationConfig(prefs.hydrationAlert as Partial<HydrationAlertConfig> | undefined, DEFAULT_HYDRATION_ALERT);
+    host.paceGuardrail = normalizePaceGuardrailConfig(
+      prefs.paceGuardrail as Partial<PaceGuardrailConfig> | undefined,
+      DEFAULT_PACE_GUARDRAIL
+    );
+    host.workoutGoal = normalizeWorkoutGoalConfig(
+      prefs.workoutGoal as Partial<WorkoutGoalConfig> | undefined,
+      DEFAULT_WORKOUT_GOAL
+    );
+    host.metronome = normalizeMetronomeConfig(
+      prefs.metronome as Partial<CadenceMetronomeConfig> | undefined,
+      DEFAULT_METRONOME_CONFIG
+    );
+    host.audioManager.setMetronomeConfig?.(host.metronome);
     host.intervalGuide.configure(host.runWalkConfig);
     host.config = getGpsConfigForMode(host.activityMode);
     host.trackProcessor.setConfig(host.config);
@@ -177,7 +207,7 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
 
   if (!host.platformListenersBound) {
     host.platformListenersBound = true;
-    bindWorkoutPlatformListeners(host as unknown as GpsSessionHost);
+    host.unbindPlatformListeners = bindWorkoutPlatformListeners(host as unknown as GpsSessionHost);
   }
   host.emit();
 
@@ -198,12 +228,13 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
   ) {
     return;
   }
+  const flushSessionId = host.sessionId;
   const batch = host.bufferedPoints.splice(0, host.bufferedPoints.length);
   host.dirtySnapshot = false;
   host.revision += 1;
   const record = createActiveSessionRecord({
     activityMode: host.activityMode,
-    sessionId: host.sessionId,
+    sessionId: flushSessionId,
     state: host.state,
     startedAtMs: host.startedAtMs,
     finishedAtMs: host.finishedAtMs,
@@ -222,10 +253,11 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     effortRating: host.effortRating,
     runWalkConfig: host.runWalkConfig,
     intervalState: host.intervalGuide.serialize() as unknown as Record<string, unknown>,
+    structuredState: host.structuredGuide.serialize() as unknown as Record<string, unknown>,
     revision: host.revision,
   });
   const res = await host.storageManager.saveActiveSnapshot(record, batch);
-  if (!res.ok && batch.length > 0) {
+  if (!res.ok && batch.length > 0 && host.sessionId === flushSessionId) {
     host.bufferedPoints.unshift(...batch);
     host.dirtySnapshot = true;
   }
@@ -271,6 +303,9 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
         host.gpsPermissionStatus === 'granted' && host.gpsSupported
           ? WORKOUT_STATES.READY
           : WORKOUT_STATES.IDLE;
+      if (host.state === WORKOUT_STATES.READY) {
+        host.startGpsWatcher();
+      }
       host.showBanner(
         {
           eventType: 'SAVED',
@@ -303,6 +338,9 @@ export async function runDiscardActivity(host: SessionOpsHost): Promise<void> {
       host.gpsPermissionStatus === 'granted' && host.gpsSupported
         ? WORKOUT_STATES.READY
         : WORKOUT_STATES.IDLE;
+    if (host.state === WORKOUT_STATES.READY) {
+      host.startGpsWatcher();
+    }
     host.emit();
   } finally {
     host.isDiscarding = false;
@@ -326,6 +364,9 @@ export async function runRecoverSession(
         host.gpsPermissionStatus === 'granted' && host.gpsSupported
           ? WORKOUT_STATES.READY
           : WORKOUT_STATES.IDLE;
+      if (host.state === WORKOUT_STATES.READY) {
+        host.startGpsWatcher();
+      }
       host.emit();
       return;
     }
@@ -346,14 +387,28 @@ export async function runRecoverSession(
       host.stepCounter.initPassiveProbe();
       host.stepCounter.steps = h.recoveredSteps;
       if (h.stepSensorConfirmed) {
-        host.stepCounter.sensorConfirmed = true;
-        host.stepCounter.status = STEP_SENSOR_STATUS.ACTIVE;
+        if (host.stepCounter.requiresPermission) {
+          // On iOS 13+, page reload drops DeviceMotion permission grant; keep recovered steps but prompt re-permission honestly
+          host.stepCounter.sensorConfirmed = false;
+          host.stepCounter.status = STEP_SENSOR_STATUS.PROMPT;
+        } else {
+          host.stepCounter.sensorConfirmed = true;
+          host.stepCounter.status = STEP_SENSOR_STATUS.ACTIVE;
+        }
       }
     }
     if (host.activityMode === ACTIVITY_MODES.RUN_WALK && h.intervalState) {
       host.intervalGuide.restore(h.intervalState);
       host.intervalSplits = [...host.intervalGuide.intervalSplits];
       host.phaseSummary = computePhaseSummaryFromSplits(host.intervalGuide.intervalSplits);
+    }
+    if (
+      (host.activityMode === ACTIVITY_MODES.INTERVAL ||
+        host.activityMode === ACTIVITY_MODES.TEMPO) &&
+      h.structuredState
+    ) {
+      host.structuredGuide.restore(h.structuredState);
+      host.intervalSplits = [...host.structuredGuide.splits];
     }
 
     host.sessionId = h.sessionId;
@@ -374,6 +429,7 @@ export async function runRecoverSession(
     host.routeVersion += 1;
     host.positionVersion += 1;
     host.pointSeq = h.pointSeq;
+    host.elevationTracker.restore(h.elevationGainMeters);
     host.trackProcessor.restoreFromPoints(h.trackPoints);
 
     if (action === 'save_last' || recovery.session.status === WORKOUT_STATES.FINISHED) {
@@ -414,9 +470,37 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
       ? host.intervalGuide.getSnapshot(movingTimeMs, host.movingDistanceMeters)
       : null;
   const currentPaceSecPerKm = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, isRecording);
+  const averagePaceSecPerKm = calculateAveragePaceSecPerKm(
+    movingTimeMs,
+    host.movingDistanceMeters,
+    host.config
+  );
   const structuredSnap =
     host.activityMode === ACTIVITY_MODES.INTERVAL || host.activityMode === ACTIVITY_MODES.TEMPO
-      ? host.structuredGuide.getSnapshot(movingTimeMs, currentPaceSecPerKm)
+      ? host.structuredGuide.getSnapshot(
+          movingTimeMs,
+          currentPaceSecPerKm,
+          host.movingDistanceMeters
+        )
+      : null;
+  const hasActiveRun =
+    host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED;
+  const paceGuardrailStatus =
+    hasActiveRun && host.paceGuardrail.enabled && host.activityMode === ACTIVITY_MODES.RUN
+      ? {
+          ...host.paceGuardrail,
+          zone: evaluatePaceGuardrailZone(host.paceGuardrail, currentPaceSecPerKm),
+        }
+      : null;
+  const workoutGoalStatus =
+    host.workoutGoal.type !== 'none'
+      ? computeWorkoutGoalSnapshot(
+          host.workoutGoal,
+          movingTimeMs,
+          host.movingDistanceMeters,
+          currentPaceSecPerKm,
+          averagePaceSecPerKm
+        )
       : null;
 
   return {
@@ -428,8 +512,13 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     tempoConfig: host.tempoConfig,
     virtualPacer: host.virtualPacer,
     hydrationAlert: host.hydrationAlert,
+    paceGuardrail: host.paceGuardrail,
+    paceGuardrailStatus,
+    workoutGoal: host.workoutGoal,
+    workoutGoalStatus,
+    metronome: host.metronome,
     virtualPacerStatus:
-      host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED
+      hasActiveRun
         ? computeVirtualPacerSnapshot(host.virtualPacer, movingTimeMs, host.movingDistanceMeters)
         : null,
     structuredGuide: structuredSnap,
@@ -443,6 +532,9 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
       host.gpsPermissionStatus !== 'denied' &&
       host.lastGpsUpdateMs !== null &&
       nowMs - host.lastGpsUpdateMs > 15000,
+    gpsSignalState: host.trackProcessor.signalState,
+    motionState: host.trackProcessor.motionState,
+    preciseLocationSuspectedOff: host.trackProcessor.preciseLocationSuspectedOff,
     accuracyMeters: host.accuracyMeters,
     accuracyLevel: host.accuracyLevel,
     lastGpsUpdateMs: host.lastGpsUpdateMs,
@@ -460,7 +552,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     movingTimeMs,
     elapsedTimeMs,
     currentPaceSecPerKm,
-    averagePaceSecPerKm: calculateAveragePaceSecPerKm(movingTimeMs, host.movingDistanceMeters, host.config),
+    averagePaceSecPerKm,
     laps: host.laps,
     intervalGuide: intervalSnap,
     intervalSplits: host.state === WORKOUT_STATES.FINISHED ? host.intervalSplits : intervalSnap?.intervalSplits || structuredSnap?.splits || [],

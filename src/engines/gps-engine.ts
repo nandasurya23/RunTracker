@@ -7,6 +7,17 @@ import {
 } from './gps-math';
 import { GpsKalmanFilter } from './gps-kalman';
 import { RollingPaceEstimator } from './gps-pace';
+import {
+  GPS_SIGNAL_STATES,
+  MOTION_STATES,
+  GpsSignalStateMachine,
+  MotionStateMachine,
+  RawTelemetryBuffer,
+  TimestampNormalizer,
+  type GpsSignalState,
+  type MotionState,
+  type RawTelemetryEntry,
+} from './gps-state';
 
 interface RawPointRef {
   lat: number;
@@ -16,16 +27,23 @@ interface RawPointRef {
 }
 
 export * from './gps-math';
+export * from './gps-state';
 export { GpsKalmanFilter } from './gps-kalman';
 export { GpsWatcher } from './gps-watcher';
 
 export class GpsTrackProcessor {
   config: GpsConfig;
   kalmanFilter: GpsKalmanFilter;
+  timestampNormalizer = new TimestampNormalizer();
+  signalMachine = new GpsSignalStateMachine();
+  motionMachine = new MotionStateMachine();
+  telemetryBuffer = new RawTelemetryBuffer();
+
   prevAcceptedPoint: TrackPoint | null = null;
   lastAcceptedPoint: TrackPoint | null = null;
   prevAcceptedRawPoint: RawPointRef | null = null;
   lastAcceptedRawPoint: RawPointRef | null = null;
+  lastAcceptedSpeedMps: number | null = null;
   consecutiveOutliers: RawPointRef[] = [];
   lastRawTimestampMs: number | null = null;
   lastRawCoordsKey: string | null = null;
@@ -53,9 +71,22 @@ export class GpsTrackProcessor {
     this.reset();
   }
 
+  get signalState(): GpsSignalState {
+    return this.signalMachine.state;
+  }
+
+  get motionState(): MotionState {
+    return this.motionMachine.state;
+  }
+
+  get preciseLocationSuspectedOff(): boolean {
+    return this.signalMachine.preciseLocationSuspectedOff;
+  }
+
   setConfig(nextConfig: Partial<GpsConfig> = {}): void {
     this.config = { ...DEFAULT_GPS_CONFIG, ...nextConfig };
     this.kalmanFilter?.setProcessNoise(this.config.kalmanProcessNoiseMps);
+    this.kalmanFilter?.setMinAccuracy(this.config.kalmanMinAccuracyMeters);
   }
 
   reset(): void {
@@ -63,8 +94,13 @@ export class GpsTrackProcessor {
     this.lastAcceptedPoint = null;
     this.prevAcceptedRawPoint = null;
     this.lastAcceptedRawPoint = null;
+    this.lastAcceptedSpeedMps = null;
     this.consecutiveOutliers = [];
     this.kalmanFilter?.reset();
+    this.timestampNormalizer.reset();
+    this.signalMachine.reset();
+    this.motionMachine.reset();
+    this.telemetryBuffer.reset();
     this.lastRawTimestampMs = null;
     this.lastRawCoordsKey = null;
     this.paceEstimator.reset();
@@ -84,19 +120,29 @@ export class GpsTrackProcessor {
   }
 
   /**
-   * Starts a fresh route segment on Resume so movement while Paused never draws
-   * a straight line or adds distance.
+   * Starts a fresh route segment on Resume or Gap Recovery so movement while Paused/Lost
+   * never draws a straight teleport line or adds phantom distance.
    */
   startNewSegment(): void {
     this.prevAcceptedPoint = null;
     this.lastAcceptedPoint = null;
     this.prevAcceptedRawPoint = null;
     this.lastAcceptedRawPoint = null;
+    this.lastAcceptedSpeedMps = null;
     this.consecutiveOutliers = [];
     this.kalmanFilter?.reset();
+    this.motionMachine.reset();
     this.paceEstimator.reset();
     this.lastAcceptedMoveTsMs = null;
     this.lastAcceptedWallClockMs = null;
+  }
+
+  markSignalLost(): void {
+    this.signalMachine.markLost();
+  }
+
+  getRawTelemetry(): ReadonlyArray<RawTelemetryEntry> {
+    return this.telemetryBuffer.getAll();
   }
 
   /**
@@ -124,6 +170,8 @@ export class GpsTrackProcessor {
       this.lastAcceptedPoint = {
         lat: validPt.lat,
         lng: validPt.lng,
+        rawLat: validPt.rawLat,
+        rawLng: validPt.rawLng,
         accuracy: validPt.accuracy,
         timestampMs: validPt.timestampMs,
         cumulativeDistanceMeters: validPt.cumulativeDistanceMeters,
@@ -131,8 +179,8 @@ export class GpsTrackProcessor {
         segmentIndex: validPt.segmentIndex,
       };
       this.lastAcceptedRawPoint = {
-        lat: validPt.lat,
-        lng: validPt.lng,
+        lat: validPt.rawLat ?? validPt.lat,
+        lng: validPt.rawLng ?? validPt.lng,
         accuracy: validPt.accuracy,
         timestampMs: validPt.timestampMs,
       };
@@ -142,6 +190,7 @@ export class GpsTrackProcessor {
         validPt.cumulativeDistanceMeters || 0
       );
       this.lastRawTimestampMs = validPt.timestampMs;
+      this.timestampNormalizer.seed(validPt.timestampMs);
       this.lastAcceptedMoveTsMs = validPt.timestampMs;
       this.paceEstimator.pushAnchor(validPt.timestampMs, validPt.cumulativeDistanceMeters);
     }
@@ -173,10 +222,92 @@ export class GpsTrackProcessor {
     }
 
     const { segmentIndex = 0, movingTimeMs = 0, receivedAtMs } = context;
+    const anchorTsMs =
+      typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs)
+        ? Math.max(rawPos.timestampMs, receivedAtMs)
+        : rawPos.timestampMs;
+
     const anchorPoint: TrackPoint = {
       segmentIndex,
       lat: rawPos.lat,
       lng: rawPos.lng,
+      rawLat: rawPos.lat,
+      rawLng: rawPos.lng,
+      accuracy: rawPos.accuracy,
+      timestampMs: anchorTsMs,
+      cumulativeDistanceMeters: this.totalDistanceMeters,
+      movingTimeMs,
+    };
+
+    this.prevAcceptedPoint = null;
+    this.lastAcceptedPoint = anchorPoint;
+    this.prevAcceptedRawPoint = null;
+    this.lastAcceptedRawPoint = {
+      lat: rawPos.lat,
+      lng: rawPos.lng,
+      accuracy: rawPos.accuracy,
+      timestampMs: anchorTsMs,
+    };
+    this.lastAcceptedSpeedMps = null;
+    this.kalmanFilter.seed(rawPos.lat, rawPos.lng, rawPos.accuracy, anchorTsMs);
+    this.motionMachine.onAnchor(anchorTsMs);
+    this.signalMachine.onFix(
+      rawPos.accuracy,
+      this.config.goodAccuracyMaxMeters,
+      this.config.fairAccuracyMaxMeters,
+      this.config.maxAcceptedAccuracyMeters,
+      this.config.softAccuracyMaxMeters,
+      true
+    );
+    this.lastAcceptedMoveTsMs = anchorTsMs;
+    this.lastAcceptedWallClockMs = anchorTsMs;
+    this.lastRawCoordsKey = `${rawPos.lat.toFixed(7)},${rawPos.lng.toFixed(7)},${rawPos.timestampMs}`;
+    this.lastRawTimestampMs =
+      this.lastRawTimestampMs !== null
+        ? Math.max(this.lastRawTimestampMs, rawPos.timestampMs)
+        : rawPos.timestampMs;
+    this.timestampNormalizer.seed(rawPos.timestampMs, receivedAtMs);
+    this.rawCount += 1;
+    this.acceptedCount += 1;
+    this.paceEstimator.pushAnchor(anchorTsMs, this.totalDistanceMeters);
+
+    this.telemetryBuffer.push(rawPos, {
+      receivedAtMs: anchorTsMs,
+      outcome: 'anchor',
+      deltaMeters: 0,
+      rawSpeedMps: 0,
+      mahalanobis: 0,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+    });
+
+    return {
+      accepted: true,
+      isAnchor: true,
+      accuracyLevel: classifyAccuracy(rawPos.accuracy, this.config),
+      point: anchorPoint,
+      deltaMeters: 0,
+      newLaps: [],
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+    };
+  }
+
+  #commitAnchor(
+    rawPos: RawPosition,
+    segmentIndex: number,
+    movingTimeMs: number,
+    wallClockMs: number,
+    accuracyLevel: AccuracyLevel,
+    lastLapBoundaryMovingMs: number,
+    segmentBreak: boolean
+  ): GpsProcessResult {
+    const anchorPoint: TrackPoint = {
+      segmentIndex,
+      lat: rawPos.lat,
+      lng: rawPos.lng,
+      rawLat: rawPos.lat,
+      rawLng: rawPos.lng,
       accuracy: rawPos.accuracy,
       timestampMs: rawPos.timestampMs,
       cumulativeDistanceMeters: this.totalDistanceMeters,
@@ -192,28 +323,38 @@ export class GpsTrackProcessor {
       accuracy: rawPos.accuracy,
       timestampMs: rawPos.timestampMs,
     };
+    this.lastAcceptedSpeedMps = null;
+    this.consecutiveOutliers = [];
     this.kalmanFilter.seed(rawPos.lat, rawPos.lng, rawPos.accuracy, rawPos.timestampMs);
-    this.lastAcceptedMoveTsMs = rawPos.timestampMs;
-    this.lastAcceptedWallClockMs =
-      typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs)
-        ? receivedAtMs
-        : rawPos.timestampMs;
-    this.lastRawCoordsKey = `${rawPos.lat.toFixed(7)},${rawPos.lng.toFixed(7)},${rawPos.timestampMs}`;
-    this.lastRawTimestampMs =
-      this.lastRawTimestampMs !== null
-        ? Math.max(this.lastRawTimestampMs, rawPos.timestampMs)
-        : rawPos.timestampMs;
-    this.rawCount += 1;
-    this.acceptedCount += 1;
+    this.motionMachine.onAnchor(rawPos.timestampMs);
+    this.paceEstimator.reset();
     this.paceEstimator.pushAnchor(rawPos.timestampMs, this.totalDistanceMeters);
+    this.lastAcceptedMoveTsMs = rawPos.timestampMs;
+    this.lastAcceptedWallClockMs = wallClockMs;
+    this.acceptedCount += 1;
+
+    this.telemetryBuffer.push(rawPos, {
+      receivedAtMs: wallClockMs,
+      outcome: segmentBreak ? 'gap_reanchor' : 'anchor',
+      reason: segmentBreak ? 'segment_break_reanchor' : undefined,
+      deltaMeters: 0,
+      rawSpeedMps: 0,
+      mahalanobis: 0,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+    });
 
     return {
       accepted: true,
       isAnchor: true,
-      accuracyLevel: classifyAccuracy(rawPos.accuracy, this.config),
+      segmentBreak,
+      accuracyLevel,
       point: anchorPoint,
       deltaMeters: 0,
       newLaps: [],
+      updatedBoundaryMovingMs: lastLapBoundaryMovingMs,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
     };
   }
 
@@ -221,9 +362,22 @@ export class GpsTrackProcessor {
     reason: string,
     accuracyLevel: AccuracyLevel,
     lastLapBoundaryMovingMs: number,
+    wallClockMs: number,
     rawPos?: RawPosition,
-    includeCoords = true
+    includeCoords = true,
+    rawSpeedMps: number | null = null,
+    mahalanobis: number | null = null
   ): GpsProcessResult {
+    this.telemetryBuffer.push(rawPos, {
+      receivedAtMs: wallClockMs,
+      outcome: 'rejected',
+      reason,
+      deltaMeters: 0,
+      rawSpeedMps,
+      mahalanobis,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+    });
     return {
       accepted: false,
       reason,
@@ -233,11 +387,14 @@ export class GpsTrackProcessor {
       deltaMeters: 0,
       newLaps: [],
       updatedBoundaryMovingMs: lastLapBoundaryMovingMs,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+      ...(mahalanobis !== null ? { mahalanobis } : {}),
     };
   }
 
   /**
-   * Processes one raw GPS fix through the filtering pipeline.
+   * Processes one raw GPS fix through the GPS Engine 3.0 filtering pipeline.
    * Does not compute distance when isRecording === false.
    */
   processPosition(rawPos: RawPosition, context: GpsProcessContext): GpsProcessResult {
@@ -252,88 +409,78 @@ export class GpsTrackProcessor {
     const wallClockMs =
       typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs)
         ? receivedAtMs
-        : rawPos?.timestampMs;
+        : rawPos?.timestampMs ?? Date.now();
 
     if (!isValidRawPosition(rawPos)) {
       this.rawCount += 1;
       this.filteredCount += 1;
       this.filterReasons.invalid += 1;
-      return this.#rejected('invalid', ACCURACY_LEVELS.UNAVAILABLE, lastLapBoundaryMovingMs);
+      return this.#rejected('invalid', ACCURACY_LEVELS.UNAVAILABLE, lastLapBoundaryMovingMs, wallClockMs);
     }
 
     const coordsKey = `${rawPos.lat.toFixed(7)},${rawPos.lng.toFixed(7)},${rawPos.timestampMs}`;
+    const normTs = this.timestampNormalizer.normalize(rawPos.timestampMs, receivedAtMs);
     if (
       coordsKey === this.lastRawCoordsKey ||
+      normTs.isBackwardOrDuplicate ||
+      normTs.isStaleCache ||
       (this.lastRawTimestampMs !== null && rawPos.timestampMs <= this.lastRawTimestampMs)
     ) {
       this.rawCount += 1;
       this.filteredCount += 1;
       this.filterReasons.duplicate += 1;
       return this.#rejected(
-        'duplicate',
+        normTs.isStaleCache ? 'stale_cache' : 'duplicate',
         classifyAccuracy(rawPos.accuracy, this.config),
         lastLapBoundaryMovingMs,
+        wallClockMs,
         rawPos,
         false
       );
     }
 
+    const prevRawTsMs = this.lastRawTimestampMs;
     this.rawCount += 1;
     this.lastRawCoordsKey = coordsKey;
     this.lastRawTimestampMs = rawPos.timestampMs;
 
     const accuracyLevel = classifyAccuracy(rawPos.accuracy, this.config);
+    this.signalMachine.onFix(
+      rawPos.accuracy,
+      this.config.goodAccuracyMaxMeters,
+      this.config.fairAccuracyMaxMeters,
+      this.config.maxAcceptedAccuracyMeters,
+      this.config.softAccuracyMaxMeters,
+      isRecording
+    );
 
-    // Reject overly imprecise fixes; allow soft 50m tier mid-recording (Kalman down-weights R=acc²)
-    const accCap = isRecording && this.lastAcceptedPoint
-      ? Math.max(this.config.maxAcceptedAccuracyMeters, 50)
-      : this.config.maxAcceptedAccuracyMeters;
+    // Reject overly imprecise fixes; mid-recording soft tier is truly down-weighted by ENU Kalman R=acc^2
+    const accCap =
+      isRecording && this.lastAcceptedPoint
+        ? Math.max(this.config.maxAcceptedAccuracyMeters, this.config.softAccuracyMaxMeters)
+        : this.config.maxAcceptedAccuracyMeters;
     if (rawPos.accuracy > accCap) {
       this.filteredCount += 1;
       this.filterReasons.accuracy += 1;
-      return this.#rejected('accuracy', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      return this.#rejected('accuracy', accuracyLevel, lastLapBoundaryMovingMs, wallClockMs, rawPos);
     }
 
     // Outside active RECORDING (e.g. READY or PAUSED), keep marker & accuracy live without recording distance
     if (!isRecording) {
-      return this.#rejected('not_recording', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      return this.#rejected('not_recording', accuracyLevel, lastLapBoundaryMovingMs, wallClockMs, rawPos);
     }
 
     // First valid point in active segment becomes the anchor with 0 distance delta
     if (!this.lastAcceptedPoint) {
-      const anchorPoint: TrackPoint = {
+      return this.#commitAnchor(
+        rawPos,
         segmentIndex,
-        lat: rawPos.lat,
-        lng: rawPos.lng,
-        accuracy: rawPos.accuracy,
-        timestampMs: rawPos.timestampMs,
-        cumulativeDistanceMeters: this.totalDistanceMeters,
         movingTimeMs,
-      };
-      this.prevAcceptedPoint = null;
-      this.lastAcceptedPoint = anchorPoint;
-      this.prevAcceptedRawPoint = null;
-      this.lastAcceptedRawPoint = {
-        lat: rawPos.lat,
-        lng: rawPos.lng,
-        accuracy: rawPos.accuracy,
-        timestampMs: rawPos.timestampMs,
-      };
-      this.kalmanFilter.seed(rawPos.lat, rawPos.lng, rawPos.accuracy, rawPos.timestampMs);
-      this.lastAcceptedMoveTsMs = rawPos.timestampMs;
-      this.lastAcceptedWallClockMs = wallClockMs;
-      this.acceptedCount += 1;
-      this.paceEstimator.pushAnchor(rawPos.timestampMs, this.totalDistanceMeters);
-
-      return {
-        accepted: true,
-        isAnchor: true,
+        wallClockMs,
         accuracyLevel,
-        point: anchorPoint,
-        deltaMeters: 0,
-        newLaps: [],
-        updatedBoundaryMovingMs: lastLapBoundaryMovingMs,
-      };
+        lastLapBoundaryMovingMs,
+        false
+      );
     }
 
     const refRawPoint = this.lastAcceptedRawPoint || this.lastAcceptedPoint;
@@ -341,31 +488,91 @@ export class GpsTrackProcessor {
     if (deltaTimeMs < this.config.minDeltaTimeMs) {
       this.filteredCount += 1;
       this.filterReasons.duplicate += 1;
-      return this.#rejected('min_delta_time', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      return this.#rejected(
+        'min_delta_time',
+        accuracyLevel,
+        lastLapBoundaryMovingMs,
+        wallClockMs,
+        rawPos
+      );
     }
 
+    const dtSec = deltaTimeMs / 1000;
     const rawDeltaMeters = calculateHaversineMeters(
       refRawPoint.lat,
       refRawPoint.lng,
       rawPos.lat,
       rawPos.lng
     );
-    const rawSpeedMps = rawDeltaMeters / (deltaTimeMs / 1000);
+    const rawSpeedMps = rawDeltaMeters / dtSec;
 
-    // Reject isolated teleport spikes; break deadlock if 3 consistent fixes confirm genuine motion
-    if (rawSpeedMps > this.config.maxHumanSpeedMps) {
-      this.consecutiveOutliers.push({ lat: rawPos.lat, lng: rawPos.lng, accuracy: rawPos.accuracy, timestampMs: rawPos.timestampMs });
+    // Signal loss / background gap recovery: measure gap since last RAW fix (not frozen stationary anchor!)
+    const rawGapMs = prevRawTsMs !== null ? rawPos.timestampMs - prevRawTsMs : 0;
+    if (
+      rawGapMs > this.config.maxSignalGapMs &&
+      (rawDeltaMeters > 25 || rawGapMs > 20000)
+    ) {
+      this.signalMachine.markRecovering();
+      return this.#commitAnchor(
+        rawPos,
+        segmentIndex + 1,
+        movingTimeMs,
+        wallClockMs,
+        accuracyLevel,
+        lastLapBoundaryMovingMs,
+        true
+      );
+    }
+
+    // Reject impossible speed spikes OR physically impossible acceleration bursts
+    // (compare rawSpeed against previous rawSpeed only above high-speed threshold so normal lateral jitter isn't misclassified as teleport)
+    const accelMps2 =
+      this.lastAcceptedSpeedMps !== null && dtSec > 0 && dtSec <= 3
+        ? (rawSpeedMps - this.lastAcceptedSpeedMps) / dtSec
+        : 0;
+    const isSpeedOutlier =
+      rawSpeedMps > this.config.maxHumanSpeedMps ||
+      (this.lastAcceptedSpeedMps !== null &&
+        rawSpeedMps > this.config.maxHumanSpeedMps * 0.85 &&
+        accelMps2 > this.config.maxAccelerationMps2);
+
+    if (isSpeedOutlier) {
+      this.consecutiveOutliers.push({
+        lat: rawPos.lat,
+        lng: rawPos.lng,
+        accuracy: rawPos.accuracy,
+        timestampMs: rawPos.timestampMs,
+      });
       if (this.consecutiveOutliers.length > 3) this.consecutiveOutliers.shift();
-      if (!isConsistentOutlierSequence(this.consecutiveOutliers)) {
+
+      if (!isConsistentOutlierSequence(this.consecutiveOutliers, this.config.maxHumanSpeedMps)) {
         this.filteredCount += 1;
         this.filterReasons.outlier += 1;
-        return this.#rejected('outlier', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+        return this.#rejected(
+          'outlier',
+          accuracyLevel,
+          lastLapBoundaryMovingMs,
+          wallClockMs,
+          rawPos,
+          true,
+          rawSpeedMps
+        );
       }
-      this.consecutiveOutliers = [];
-      this.kalmanFilter.seed(rawPos.lat, rawPos.lng, rawPos.accuracy, rawPos.timestampMs);
-    } else {
-      this.consecutiveOutliers = [];
+
+      // 3 mutually consistent fixes confirm genuine relocation (e.g. post-tunnel / stuck multipath).
+      // Break deadlock cleanly via a NEW segment anchor with 0 teleport distance!
+      this.signalMachine.markRecovering();
+      return this.#commitAnchor(
+        rawPos,
+        segmentIndex + 1,
+        movingTimeMs,
+        wallClockMs,
+        accuracyLevel,
+        lastLapBoundaryMovingMs,
+        true
+      );
     }
+    this.consecutiveOutliers = [];
 
     // Reject sudden short-window ~180° backtrack spikes with degraded accuracy (handheld bounce)
     if (
@@ -386,32 +593,77 @@ export class GpsTrackProcessor {
         if (cosAngle < this.config.backtrackCosThreshold) {
           this.filteredCount += 1;
           this.filterReasons.drift += 1;
-          return this.#rejected('drift', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+          return this.#rejected(
+            'drift',
+            accuracyLevel,
+            lastLapBoundaryMovingMs,
+            wallClockMs,
+            rawPos,
+            true,
+            rawSpeedMps
+          );
         }
       }
     }
 
-    // Suppress stationary GPS drift using raw displacement before Kalman smoothing
-    const adaptiveMinDisp = calculateAdaptiveMinDisplacement(rawPos.accuracy, this.config);
+    // Hysteresis stationary drift suppression:
+    // - Stricter radius when STATIONARY (blocks urban jitter)
+    // - Tighter continuation radius when already MOVING (preserves slow jogs & track curves)
+    const stationaryDisp = calculateAdaptiveMinDisplacement(rawPos.accuracy, this.config);
+    const movingDisp = Math.max(
+      this.config.movingMinDisplacementMeters,
+      Math.min(rawPos.accuracy * 0.14, 3.2)
+    );
+    const effectiveMinDisp = this.motionMachine.isMoving() ? movingDisp : stationaryDisp;
+
     if (
-      rawDeltaMeters < adaptiveMinDisp ||
+      rawDeltaMeters < effectiveMinDisp ||
       rawSpeedMps < this.config.stationarySpeedThresholdMps
     ) {
-      if (this.paceEstimator.updateFromDeviceSpeed(rawPos.speedMps ?? null, this.config)) {
-        this.lastAcceptedWallClockMs = wallClockMs;
-      }
+      this.motionMachine.onStationarySample(rawPos.timestampMs);
+      // Only decay pace if Doppler confirms stopping; NEVER refresh wall-clock to keep phantom pace alive
+      this.paceEstimator.decayOnStationary(rawPos.speedMps ?? null, this.config);
       this.filteredCount += 1;
       this.filterReasons.drift += 1;
-      return this.#rejected('drift', accuracyLevel, lastLapBoundaryMovingMs, rawPos);
+      return this.#rejected(
+        'drift',
+        accuracyLevel,
+        lastLapBoundaryMovingMs,
+        wallClockMs,
+        rawPos,
+        true,
+        rawSpeedMps
+      );
     }
 
-    // Smooth coordinate via damped-velocity 2D Kalman filter once genuine movement is confirmed
+    // Preview true accuracy-aware 2D ENU Kalman update and check Mahalanobis innovation
     const kalmanPreview = this.kalmanFilter.preview(
       rawPos.lat,
       rawPos.lng,
       rawPos.accuracy,
       rawPos.timestampMs
     );
+    const mahalanobis = kalmanPreview.mahalanobis ?? 0;
+    if (
+      this.acceptedCount >= 3 &&
+      dtSec <= 4 &&
+      mahalanobis > this.config.mahalanobisOutlierThreshold &&
+      rawPos.accuracy > this.config.goodAccuracyMaxMeters
+    ) {
+      this.filteredCount += 1;
+      this.filterReasons.outlier += 1;
+      return this.#rejected(
+        'outlier',
+        accuracyLevel,
+        lastLapBoundaryMovingMs,
+        wallClockMs,
+        rawPos,
+        true,
+        rawSpeedMps,
+        mahalanobis
+      );
+    }
+
     this.kalmanFilter.commit(kalmanPreview);
     const deltaMeters = calculateHaversineMeters(
       this.lastAcceptedPoint.lat,
@@ -428,6 +680,8 @@ export class GpsTrackProcessor {
       segmentIndex,
       lat: kalmanPreview.lat,
       lng: kalmanPreview.lng,
+      rawLat: rawPos.lat,
+      rawLng: rawPos.lng,
       accuracy: rawPos.accuracy,
       timestampMs: rawPos.timestampMs,
       cumulativeDistanceMeters: newDistMeters,
@@ -456,28 +710,51 @@ export class GpsTrackProcessor {
       accuracy: rawPos.accuracy,
       timestampMs: rawPos.timestampMs,
     };
+    this.lastAcceptedSpeedMps = rawSpeedMps;
     this.lastAcceptedMoveTsMs = rawPos.timestampMs;
     this.lastAcceptedWallClockMs = wallClockMs;
     this.acceptedCount += 1;
+    this.motionMachine.onAcceptedMove(
+      rawPos.timestampMs,
+      rawSpeedMps,
+      this.config.stationarySpeedThresholdMps
+    );
+
     if (deltaTimeMs > this.config.currentPaceStaleTimeoutMs) {
-      // Reset stale pre-stop EMA pace when resuming stride after a long pause/stop
-      this.paceEstimator.smoothedSpeedMps = null;
+      // Clear stale pre-stop pace window AND EMA when resuming stride after a long stop
+      this.paceEstimator.reset();
+      this.paceEstimator.pushAnchor(this.prevAcceptedPoint.timestampMs, prevDistMeters);
     }
     this.paceEstimator.update(
       rawPos.timestampMs,
       newDistMeters,
       this.config,
-      rawPos.speedMps ?? null
+      rawPos.speedMps ?? null,
+      rawPos.accuracy
     );
+
+    this.telemetryBuffer.push(rawPos, {
+      receivedAtMs: wallClockMs,
+      outcome: 'accepted',
+      deltaMeters,
+      rawSpeedMps,
+      mahalanobis,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+    });
 
     return {
       accepted: true,
       isAnchor: false,
+      segmentBreak: false,
       accuracyLevel,
       point: acceptedPoint,
       deltaMeters,
       newLaps: lapResult.newLaps,
       updatedBoundaryMovingMs: lapResult.updatedBoundaryMovingMs,
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+      mahalanobis,
     };
   }
 
@@ -487,7 +764,10 @@ export class GpsTrackProcessor {
       acceptedGpsPoints: this.acceptedCount,
       filteredGpsPoints: this.filteredCount,
       filterReasons: { ...this.filterReasons },
+      signalState: this.signalMachine.state,
+      motionState: this.motionMachine.state,
+      preciseLocationSuspectedOff: this.signalMachine.preciseLocationSuspectedOff,
+      telemetryCount: this.telemetryBuffer.size,
     };
   }
 }
-

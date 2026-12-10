@@ -25,6 +25,15 @@ import {
   type HydrationAlertConfig, type VirtualPacerConfig,
 } from './virtual-pacer';
 import {
+  DEFAULT_METRONOME_CONFIG, normalizeMetronomeConfig, type CadenceMetronomeConfig,
+} from './cadence-metronome';
+import {
+  DEFAULT_PACE_GUARDRAIL, DEFAULT_WORKOUT_GOAL,
+  GoalCoachTracker, PaceGuardrailTracker,
+  normalizePaceGuardrailConfig, normalizeWorkoutGoalConfig,
+  type PaceGuardrailConfig, type WorkoutGoalConfig,
+} from './sportwatch-coach';
+import {
   dispatchIntervalCues, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
   runRecordManualLap, runResumeWorkout, runStartWorkout, runWorkoutTick, type TransitionHost,
 } from './workout-helpers';
@@ -62,8 +71,14 @@ export class WorkoutManager {
   tempoConfig: TempoWorkoutConfig = { ...DEFAULT_TEMPO_CONFIG };
   virtualPacer: VirtualPacerConfig = { ...DEFAULT_VIRTUAL_PACER };
   hydrationAlert: HydrationAlertConfig = { ...DEFAULT_HYDRATION_ALERT };
+  paceGuardrail: PaceGuardrailConfig = { ...DEFAULT_PACE_GUARDRAIL };
+  workoutGoal: WorkoutGoalConfig = { ...DEFAULT_WORKOUT_GOAL };
+  metronome: CadenceMetronomeConfig = { ...DEFAULT_METRONOME_CONFIG };
+  paceGuardrailTracker = new PaceGuardrailTracker();
+  goalCoachTracker = new GoalCoachTracker();
   lastPacerCheckIndex = 0;
   lastHydrationCheckIndex = 0;
+  lastSplitCueIndex = 0;
   structuredGuide = new StructuredWorkoutEngine();
   elevationTracker = new ElevationGainTracker();
   autoPause = new AutoPauseDetector();
@@ -81,8 +96,11 @@ export class WorkoutManager {
   accuracyMeters: number | null = null;
   accuracyLevel: AccuracyLevel = ACCURACY_LEVELS.UNAVAILABLE;
   lastGpsUpdateMs: number | null = null;
+  lastRawGpsCallbackMs: number | null = null;
   lastGpsNudgeMs = 0;
   lastGpsRestartMs = 0;
+  gpsRestartBackoffMs = 15000;
+  hiddenAtMs: number | null = null;
   userPosition: UserPosition | null = null;
   isOnline: boolean;
   bannerNotice: BannerNotice | null = null;
@@ -93,6 +111,7 @@ export class WorkoutManager {
   isDiscarding = false;
   isRecovering = false;
   platformListenersBound = false;
+  unbindPlatformListeners: (() => void) | null = null;
   userMutatedBeforeInit = false;
   uiPreferences: UiPreferences = {
     countdownEnabled: false,
@@ -130,7 +149,7 @@ export class WorkoutManager {
   constructor(options: WorkoutManagerOptions = {}) {
     this.config = { ...DEFAULT_GPS_CONFIG, ...(options.config || {}) };
     this.autoSaveIntervalMs = options.autoSaveIntervalMs || 5000;
-    this.uiTickIntervalMs = options.uiTickIntervalMs || 500;
+    this.uiTickIntervalMs = options.uiTickIntervalMs || 1000;
     this.gpsWatcher = options.gpsWatcher || new GpsWatcher(this.config);
     this.trackProcessor = new GpsTrackProcessor(this.config);
     this.audioManager =
@@ -141,8 +160,8 @@ export class WorkoutManager {
       options.stepCounter ||
       new StepCounterEngine({
         onStep: () => {
+          // Mark dirty without full-snapshot React re-render on every footstep (1 Hz UI tick refreshes display)
           this.dirtySnapshot = true;
-          this.emit();
         },
         onStatusChange: () => this.emit(),
       });
@@ -173,6 +192,7 @@ export class WorkoutManager {
     this.lastBreathCheckIndex = 0;
     this.lastPacerCheckIndex = 0;
     this.lastHydrationCheckIndex = 0;
+    this.lastSplitCueIndex = 0;
     this.effortRating = null;
     this.dirtySnapshot = false;
     this.trackPoints = [];
@@ -184,6 +204,9 @@ export class WorkoutManager {
     this.intervalGuide.reset();
     this.structuredGuide.reset();
     this.elevationTracker.reset();
+    this.paceGuardrailTracker.reset();
+    this.goalCoachTracker.reset();
+    this.audioManager.stopMetronome?.();
     this.stepCounter.stopAndReset();
     this.autoPause.reset();
   }
@@ -248,6 +271,10 @@ export class WorkoutManager {
 
   acquireWakeLock(): Promise<void> {
     return this.wakeLock.acquire();
+  }
+
+  releaseWakeLock(): Promise<void> {
+    return this.wakeLock.release();
   }
 
   init(): Promise<void> {
@@ -443,6 +470,32 @@ export class WorkoutManager {
     this.hydrationAlert = normalizeHydrationConfig(partial, this.hydrationAlert);
     await this.updatePreferences({ hydrationAlert: this.hydrationAlert });
   }
+  async updatePaceGuardrail(partial: Partial<PaceGuardrailConfig>): Promise<void> {
+    this.paceGuardrail = normalizePaceGuardrailConfig(partial, this.paceGuardrail);
+    await this.updatePreferences({ paceGuardrail: this.paceGuardrail });
+  }
+  async updateWorkoutGoal(partial: Partial<WorkoutGoalConfig>): Promise<void> {
+    this.workoutGoal = normalizeWorkoutGoalConfig(partial, this.workoutGoal);
+    this.goalCoachTracker.reset();
+    await this.updatePreferences({ workoutGoal: this.workoutGoal });
+  }
+  async updateMetronome(partial: Partial<CadenceMetronomeConfig>): Promise<void> {
+    this.metronome = normalizeMetronomeConfig(partial, this.metronome);
+    this.audioManager.setMetronomeConfig?.(this.metronome);
+    if (this.state === WORKOUT_STATES.RECORDING) {
+      if (this.metronome.enabled && this.metronome.mode === 'continuous') {
+        this.audioManager.startMetronomeContinuous?.();
+      } else {
+        this.audioManager.stopMetronome?.();
+      }
+    }
+    await this.updatePreferences({ metronome: this.metronome });
+  }
+  previewMetronome(): void {
+    this.audioManager.unlockAudio();
+    this.audioManager.setMetronomeConfig?.({ ...this.metronome, enabled: true });
+    this.audioManager.triggerMetronomeKmCheck?.();
+  }
   async restoreActivitiesFromBackup(records: ReadonlyArray<SavedActivityRecord>): Promise<number> {
     const count = (await this.storageManager.importCompletedActivities?.(records)) ?? 0;
     if (count > 0) {
@@ -475,9 +528,48 @@ export class WorkoutManager {
       tempoConfig: this.tempoConfig,
       virtualPacer: this.virtualPacer,
       hydrationAlert: this.hydrationAlert,
+      paceGuardrail: this.paceGuardrail,
+      workoutGoal: this.workoutGoal,
+      metronome: this.metronome,
     });
   }
 
   async updateFeedbackPreferences(partial: PreferencesPatch): Promise<void> { return this.updatePreferences(partial); }
   getSnapshot(): WorkoutSnapshot { return buildWorkoutSnapshot(this as unknown as SessionOpsHost); }
+
+  exportRawGpsTelemetryJson(): string {
+    return JSON.stringify(
+      {
+        engineVersion: '3.0',
+        exportedAt: new Date().toISOString(),
+        sessionId: this.sessionId,
+        activityMode: this.activityMode,
+        config: this.config,
+        stats: this.trackProcessor.getDebugStats(),
+        movingDistanceMeters: this.movingDistanceMeters,
+        entries: this.trackProcessor.getRawTelemetry(),
+      },
+      null,
+      2
+    );
+  }
+
+  destroy(): void {
+    this.stopTimers();
+    this.stopGpsWatchdog();
+    if (this.bannerTimerId !== null) {
+      clearTimeout(this.bannerTimerId);
+      this.bannerTimerId = null;
+    }
+    this.gpsWatcher.stop();
+    this.audioManager.stopMetronome?.();
+    this.stepCounter.destroy?.();
+    void this.wakeLock.release();
+    if (this.unbindPlatformListeners) {
+      this.unbindPlatformListeners();
+      this.unbindPlatformListeners = null;
+      this.platformListenersBound = false;
+    }
+    this.listeners.clear();
+  }
 }
