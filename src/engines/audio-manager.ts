@@ -26,6 +26,7 @@ import {
 import {
   VoicePackPlayer,
   buildEventClipIds,
+  buildLiveStatusClipIds,
   type VoicePackLang,
 } from './audio-voice-pack';
 import {
@@ -532,7 +533,24 @@ export class AudioHapticManager {
     const { speech, detail } = buildLiveStatusSpeech(input);
     const audioPlayed = this.#playAudioCue(WORKOUT_EVENTS.WORKOUT_RESUMED);
     const voiceDelayMs = audioPlayed ? getAudioCueDurationMs(WORKOUT_EVENTS.WORKOUT_RESUMED) + 120 : 0;
-    const voiceSpoken = this.#speakTextDirect(speech, voiceDelayMs);
+    let voiceSpoken = false;
+    if (this.preferences.voiceEnabled && this.preferences.coachStyle !== 'chime_only') {
+      const clips = buildLiveStatusClipIds(input);
+      const ctx = this.#ensureAudioContext();
+      if (ctx && clips.length > 0) {
+        const lang = this.resolveVoicePackLang();
+        void this.voicePack
+          .playSequence(ctx, lang, clips, voiceDelayMs, true)
+          .then((ok) => {
+            if (!ok && speech) {
+              this.#speakTextDirect(speech, 0);
+            }
+          });
+        voiceSpoken = true;
+      } else {
+        voiceSpoken = this.#speakTextDirect(speech, voiceDelayMs);
+      }
+    }
     this.triggerHapticPulse(30);
     return {
       audioPlayed,

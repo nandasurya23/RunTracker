@@ -12,6 +12,7 @@ import {
   formatDistanceKm,
   formatDuration,
   formatPaceShort,
+  formatPaceStabilized,
   formatSpeedKmh,
   getModeLabel,
 } from '@/lib/formatters';
@@ -30,7 +31,6 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
   const isFocusMetrics = Boolean(snap.uiPreferences?.focusMetricsMode);
   const isWalkMode = snap.activityMode === ACTIVITY_MODES.WALK;
   const smoothDistanceMeters = useSmoothNumber(snap.movingDistanceMeters, 320) ?? 0;
-  const smoothCurrentPace = useSmoothNumber(snap.currentPaceSecPerKm, 360);
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -183,7 +183,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
           </div>
           <div className="metric-value-row">
             <span className="metric-primary tabular-nums">
-              {formatPaceShort(smoothCurrentPace)}
+              {formatPaceStabilized(snap.currentPaceSecPerKm, 5)}
             </span>
             <span className="metric-unit">/km</span>
           </div>

@@ -177,6 +177,23 @@ export function ActivitySummaryModal({
     });
   };
 
+  const handleExportBetaLog = () => {
+    const json = manager.exportRawGpsTelemetryJson();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date(startedAtMs || Date.now())
+      .toISOString()
+      .replace(/[:.]/g, '-')
+      .slice(0, 19);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `paceline-beta-log-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const renderKey = `${isFinished ? 'finish' : 'history'}:${activeId}:${snap.routeVersion}:${snap.isOnline}:${isDaylight}`;
 
   return (
@@ -223,6 +240,18 @@ export function ActivitySummaryModal({
             <i className="ri-download-2-line" aria-hidden="true" />
             <span>GPX</span>
           </button>
+          {isFinished && (
+            <button
+              type="button"
+              className="chip-btn"
+              aria-label="Download Beta GPS diagnostic log"
+              title={tr('Download GPS Telemetry Log (Beta Feedback)', 'Unduh Log GPS (Laporan Beta)')}
+              onClick={handleExportBetaLog}
+            >
+              <i className="ri-bug-line" aria-hidden="true" />
+              <span>Log</span>
+            </button>
+          )}
         </div>
       </div>
 

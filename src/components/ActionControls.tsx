@@ -12,6 +12,7 @@ import { useI18n } from '@/lib/i18n';
 
 const HOLD_FINISH_MS = 1500;
 const HOLD_UNLOCK_MS = 1000;
+const PWA_TIP_DISMISSED_KEY = 'paceline_pwa_screen_tip_v1';
 
 interface HoldButtonProps {
   durationMs: number;
@@ -148,7 +149,28 @@ function ActionControlsBase({
 }: ActionControlsProps) {
   const { tr } = useI18n();
   const [holdHintVisible, setHoldHintVisible] = useState(false);
+  const [pwaTipVisible, setPwaTipVisible] = useState(false);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (window.localStorage.getItem(PWA_TIP_DISMISSED_KEY) !== '1') {
+        setPwaTipVisible(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const dismissPwaTip = useCallback(() => {
+    setPwaTipVisible(false);
+    try {
+      window.localStorage.setItem(PWA_TIP_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const [countdownVal, setCountdownVal] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -227,12 +249,18 @@ function ActionControlsBase({
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const canStart = snap.state === WORKOUT_STATES.READY && countdownVal === null;
+  const gpsAccSuffix =
+    snap.state === WORKOUT_STATES.READY &&
+    typeof snap.accuracyMeters === 'number' &&
+    Number.isFinite(snap.accuracyMeters)
+      ? ` • GPS ±${Math.round(snap.accuracyMeters)}m`
+      : '';
   const startLabel =
     snap.state === WORKOUT_STATES.IDLE
       ? snap.gpsPermissionStatus === 'acquiring'
         ? tr('ACQUIRING GPS...', 'MENCARI GPS...')
         : tr('WAITING FOR GPS', 'MENUNGGU GPS')
-      : tr('START', 'MULAI');
+      : `${tr('START', 'MULAI')}${gpsAccSuffix}`;
 
   return (
     <>
@@ -294,6 +322,35 @@ function ActionControlsBase({
       </section>
 
       <footer className="action-controls">
+        {isPreRun && pwaTipVisible && (
+          <div
+            className="lock-awake-hint"
+            style={{ justifyContent: 'space-between', marginBottom: 6 }}
+          >
+            <span>
+              <i className="ri-information-line" aria-hidden="true" />{' '}
+              {tr(
+                'Beta tip: Keep screen awake (use in-app Lock) so browser GPS stays active.',
+                'Tips Beta: Biarkan layar menyala (pakai Kunci Layar di app) agar GPS tidak berhenti.'
+              )}
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss tip"
+              onClick={dismissPwaTip}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'inherit',
+                cursor: 'pointer',
+                padding: '0 4px',
+                fontSize: 15,
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
         <div className="hold-hint-toast" hidden={!holdHintVisible}>
           {tr('Hold finish button for 1.5 seconds to end workout.', 'Tahan tombol selesai 1,5 detik untuk mengakhiri latihan.')}
         </div>
@@ -417,6 +474,7 @@ export const ActionControls = memo(ActionControlsBase, (prev, next) => {
     a.state === b.state &&
     a.activityMode === b.activityMode &&
     a.gpsPermissionStatus === b.gpsPermissionStatus &&
+    a.accuracyMeters === b.accuracyMeters &&
     a.stepSensor?.status === b.stepSensor?.status &&
     Boolean(a.uiPreferences?.countdownEnabled) === Boolean(b.uiPreferences?.countdownEnabled) &&
     a.feedbackPreferences.audioEnabled === b.feedbackPreferences.audioEnabled &&
