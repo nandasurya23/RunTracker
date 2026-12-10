@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseGpxRouteXml } from '@/engines/gpx-importer';
+import { buildGpxXml } from '@/engines/gpx-exporter';
 
 describe('gpx-importer', () => {
   it('parses GPX 1.1 <trkpt> tracks and computes accurate Haversine route distance', () => {
@@ -37,7 +38,7 @@ describe('gpx-importer', () => {
     expect(parseGpxRouteXml('<gpx><trk><trkseg><trkpt lat="999" lon="106"/></trkseg></trk></gpx>').ok).toBe(false);
   });
 
-  it('downsamples huge GPX files (> 2500 pts) while preserving first and last coordinates', () => {
+  it('downsamples huge GPX files (> 2500 pts) via RDP while preserving first and last coordinates', () => {
     const pts = Array.from(
       { length: 3200 },
       (_, i) => `<trkpt lat="${(-6.2 + i * 0.00001).toFixed(6)}" lon="106.800000"/>`
@@ -45,9 +46,9 @@ describe('gpx-importer', () => {
     const res = parseGpxRouteXml(`<gpx><trk><trkseg>${pts}</trkseg></trk></gpx>`, 'huge.gpx');
     expect(res.ok).toBe(true);
     expect(res.route?.rawPointCount).toBe(3200);
-    expect(res.route?.points.length).toBe(2500);
+    expect(res.route!.points.length).toBeLessThanOrEqual(2500);
     expect(res.route?.points[0].lat).toBeCloseTo(-6.2, 5);
-    expect(res.route?.points[2499].lat).toBeCloseTo(-6.2 + 3199 * 0.00001, 5);
+    expect(res.route?.points[res.route!.points.length - 1].lat).toBeCloseTo(-6.2 + 3199 * 0.00001, 5);
   });
 
   it('blocks unsafe DOCTYPE/ENTITY XML declarations and sanitizes route names', () => {
@@ -59,5 +60,55 @@ describe('gpx-importer', () => {
     expect(res.ok).toBe(true);
     expect(res.route?.name).not.toContain('<');
     expect(res.route?.name).not.toContain('>');
+  });
+
+  it('V3 GPX 1.1 export includes <type>, xsi:schemaLocation, monotonic timestamps, and round-trips multi-segment + elevation', () => {
+    const baseTs = 1_700_200_000_000;
+    const walkXml = buildGpxXml({
+      id: 'walk-1',
+      activityMode: 'walk',
+      startedAtMs: baseTs,
+      distanceMeters: 222,
+      segments: [
+        {
+          segmentIndex: 0,
+          points: [
+            { lat: -6.2, lng: 106.8, timestampMs: baseTs, altitudeMeters: 10 },
+            // Out-of-order / duplicate timestamp must be enforced strictly monotonic
+            { lat: -6.201, lng: 106.8, timestampMs: baseTs, altitudeMeters: 18 },
+          ],
+        },
+        {
+          segmentIndex: 1,
+          points: [
+            { lat: -6.205, lng: 106.8, timestampMs: baseTs + 60000, altitudeMeters: 20 },
+            { lat: -6.206, lng: 106.8, timestampMs: baseTs + 70000, altitudeMeters: 26 },
+          ],
+        },
+      ],
+    });
+
+    expect(walkXml).toContain('<type>walking</type>');
+    expect(walkXml).toContain('xsi:schemaLocation="http://www.topografix.com/GPX/1/1');
+
+    const imported = parseGpxRouteXml(walkXml);
+    expect(imported.ok).toBe(true);
+    expect(imported.route?.segments).toHaveLength(2);
+    expect(imported.route?.elevationGainMeters).toBe(14); // (18-10) + (26-20) = 14m
+    const seg0 = imported.route!.segments![0];
+    expect(seg0[1].timestampMs!).toBeGreaterThan(seg0[0].timestampMs!);
+
+    // Corrupted +50km single-point spike and duplicate coords are filtered cleanly
+    const noisyGpx = `<gpx version="1.1"><trk><trkseg>
+      <trkpt lat="-6.2000" lon="106.8000"/>
+      <trkpt lat="-6.2000" lon="106.8000"/>
+      <trkpt lat="-6.7000" lon="106.8000"/>
+      <trkpt lat="-6.2010" lon="106.8000"/>
+    </trkseg></trk></gpx>`;
+    const cleaned = parseGpxRouteXml(noisyGpx);
+    expect(cleaned.ok).toBe(true);
+    expect(cleaned.route?.rawPointCount).toBe(2);
+    expect(cleaned.route?.distanceMeters).toBeGreaterThan(95);
+    expect(cleaned.route?.distanceMeters).toBeLessThan(130);
   });
 });

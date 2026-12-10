@@ -12,6 +12,7 @@ import {
   formatDistanceKm,
   formatDuration,
   formatPaceShort,
+  formatSpeedKmh,
   getModeLabel,
 } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
@@ -174,6 +175,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             <span className="metric-label">
               <i className="ri-speed-up-line" aria-hidden="true" /> {tr('CURRENT PACE', 'PACE SAAT INI')}
             </span>
+            {isWalkMode && snap.currentSpeedKmh !== null && snap.currentSpeedKmh !== undefined && (
+              <span className="metric-subhint tabular-nums">
+                {formatSpeedKmh(snap.currentSpeedKmh)} km/h
+              </span>
+            )}
           </div>
           <div className="metric-value-row">
             <span className="metric-primary tabular-nums">
@@ -188,6 +194,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             <span className="metric-label">
               <i className="ri-dashboard-3-line" aria-hidden="true" /> {tr('AVG PACE', 'PACE RATA-RATA')}
             </span>
+            {isWalkMode && snap.averageSpeedKmh !== null && snap.averageSpeedKmh !== undefined && (
+              <span className="metric-subhint tabular-nums">
+                {formatSpeedKmh(snap.averageSpeedKmh)} km/h
+              </span>
+            )}
           </div>
           <div className="metric-value-row">
             <span className="metric-secondary tabular-nums">

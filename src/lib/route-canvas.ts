@@ -22,6 +22,7 @@ interface TileCacheEntry {
 export interface RouteRenderArgs {
   segments: ReadonlyArray<RouteSegment>;
   guideRoute?: ReadonlyArray<GuideRoutePoint> | null;
+  guideSegments?: ReadonlyArray<ReadonlyArray<GuideRoutePoint>> | null;
   userPosition: UserPosition | null;
   isOnline: boolean;
   fitBounds: boolean;
@@ -199,6 +200,7 @@ export class RouteCanvasRenderer {
     const {
       segments = [],
       guideRoute = null,
+      guideSegments = null,
       userPosition = null,
       isOnline = true,
       fitBounds = false,
@@ -311,26 +313,35 @@ export class RouteCanvasRenderer {
       this.attributionEl.textContent = drewAnyTile ? '© OSM' : 'Offline Grid';
     }
 
-    // Draw imported GPX Route Guide (dashed breadcrumb line underneath live GPS track)
-    if (guideRoute && guideRoute.length >= 2) {
-      const guideScreen = simplifyScreenPointsRDP(
-        guideRoute.map((pt) => {
-          const wp = projectToWorldPx(pt.lat, pt.lng, activeZoom);
-          return { x: wp.x + offsetX, y: wp.y + offsetY };
-        }),
-        2.0
-      );
-      if (guideScreen.length >= 2) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.setLineDash([8, 7]);
-        ctx.lineWidth = 3.5;
-        ctx.strokeStyle = isDaylight ? 'rgba(15, 23, 42, 0.5)' : 'rgba(248, 250, 252, 0.62)';
-        traceSmoothPath(ctx, guideScreen);
-        ctx.stroke();
-        ctx.restore();
+    // Draw imported GPX Route Guide (dashed breadcrumb line per <trkseg> underneath live GPS track)
+    const activeGuideSegs: ReadonlyArray<ReadonlyArray<GuideRoutePoint>> =
+      guideSegments && guideSegments.length > 0
+        ? guideSegments
+        : guideRoute && guideRoute.length >= 2
+          ? [guideRoute]
+          : [];
+    if (activeGuideSegs.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([8, 7]);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = isDaylight ? 'rgba(15, 23, 42, 0.5)' : 'rgba(248, 250, 252, 0.62)';
+      for (const gSeg of activeGuideSegs) {
+        if (gSeg.length < 2) continue;
+        const guideScreen = simplifyScreenPointsRDP(
+          gSeg.map((pt) => {
+            const wp = projectToWorldPx(pt.lat, pt.lng, activeZoom);
+            return { x: wp.x + offsetX, y: wp.y + offsetY };
+          }),
+          2.0
+        );
+        if (guideScreen.length >= 2) {
+          traceSmoothPath(ctx, guideScreen);
+          ctx.stroke();
+        }
       }
+      ctx.restore();
     }
 
     const getPhaseStroke = (phaseType: string | undefined): string => {

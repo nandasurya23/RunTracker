@@ -33,6 +33,12 @@ function RouteMapViewBase({
   const attrRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rendererRef = useRef<RouteCanvasRenderer | null>(null);
+  const dragRef = useRef<{ active: boolean; pointerId: number | null; lastX: number; lastY: number }>({
+    active: false,
+    pointerId: null,
+    lastX: 0,
+    lastY: 0,
+  });
   const [expanded, setExpanded] = useState(false);
 
   const isDaylight = Boolean(snap.uiPreferences?.daylightMode);
@@ -66,6 +72,7 @@ function RouteMapViewBase({
       renderer.render({
         segments: snap.segments,
         guideRoute: guideRoute?.points ?? null,
+        guideSegments: guideRoute?.segments ?? null,
         userPosition: snap.userPosition,
         isOnline: snap.isOnline,
         fitBounds: isPreRun && Boolean(guideRoute && guideRoute.points.length > 1),
@@ -131,7 +138,40 @@ function RouteMapViewBase({
       className={`map-section${expanded ? ' expanded' : ''}`}
       aria-label="GPS Route Map"
     >
-      <canvas ref={canvasRef} className="route-canvas" />
+      <canvas
+        ref={canvasRef}
+        className="route-canvas"
+        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          dragRef.current = { active: true, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore capture failures on synthetic events
+          }
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+          const dx = e.clientX - dragRef.current.lastX;
+          const dy = e.clientY - dragRef.current.lastY;
+          dragRef.current.lastX = e.clientX;
+          dragRef.current.lastY = e.clientY;
+          if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+            rendererRef.current?.panByPixels(dx, dy);
+          }
+        }}
+        onPointerUp={(e) => {
+          if (dragRef.current.pointerId === e.pointerId) {
+            dragRef.current.active = false;
+            dragRef.current.pointerId = null;
+          }
+        }}
+        onPointerCancel={() => {
+          dragRef.current.active = false;
+          dragRef.current.pointerId = null;
+        }}
+      />
 
       <div className="map-hud-pills">
         <span className="pill pill-warning pill-compact" hidden={snap.isOnline}>

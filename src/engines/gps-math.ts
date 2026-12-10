@@ -49,6 +49,7 @@ export interface GpsConfig {
   backtrackMaxDeltaTimeMs: number;
   backtrackCosThreshold: number;
   currentPaceWindowSeconds: number;
+  currentPaceTargetSpanSeconds?: number;
   minPaceWindowDistanceMeters: number;
   currentPaceEmaAlpha: number;
   currentPaceStaleTimeoutMs: number;
@@ -193,6 +194,7 @@ export const DEFAULT_GPS_CONFIG: Readonly<GpsConfig> = Object.freeze({
   backtrackMaxDeltaTimeMs: 2500,
   backtrackCosThreshold: -0.7,
   currentPaceWindowSeconds: 10,
+  currentPaceTargetSpanSeconds: 4,
   minPaceWindowDistanceMeters: 5,
   currentPaceEmaAlpha: 0.30,
   currentPaceStaleTimeoutMs: 8000,
@@ -213,6 +215,7 @@ export function getGpsConfigForMode(mode: string = 'run'): GpsConfig {
       movingMinDisplacementMeters: 1.3,
       stationaryAccuracyMultiplier: 0.18,
       maxAdaptiveDriftMeters: 6.0,
+      currentPaceTargetSpanSeconds: 5,
       minPaceWindowDistanceMeters: 4,
       stationarySpeedThresholdMps: 0.35,
       maxHumanSpeedMps: 4.5,
@@ -325,6 +328,45 @@ export function calculateAveragePaceSecPerKm(
   const movingSeconds = movingTimeMs / 1000;
   const movingKm = movingDistanceMeters / 1000;
   return movingSeconds / movingKm;
+}
+
+/**
+ * Calculates Elapsed Pace = Elapsed Time / Moving Distance (sec per km).
+ * Includes paused time for full-session comparison against Moving Average Pace.
+ */
+export function calculateElapsedPaceSecPerKm(
+  elapsedTimeMs: number,
+  movingDistanceMeters: number,
+  config: Readonly<GpsConfig> = DEFAULT_GPS_CONFIG
+): number | null {
+  if (
+    !Number.isFinite(elapsedTimeMs) ||
+    !Number.isFinite(movingDistanceMeters) ||
+    elapsedTimeMs <= 0 ||
+    movingDistanceMeters < config.minDistanceForAvgPaceMeters
+  ) {
+    return null;
+  }
+  return elapsedTimeMs / 1000 / (movingDistanceMeters / 1000);
+}
+
+/**
+ * Calculates speed in km/h from distance (m) and duration (ms).
+ */
+export function calculateSpeedKmh(
+  distanceMeters: number,
+  durationMs: number,
+  minDistanceMeters = 15
+): number | null {
+  if (
+    !Number.isFinite(distanceMeters) ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0 ||
+    distanceMeters < minDistanceMeters
+  ) {
+    return null;
+  }
+  return (distanceMeters / (durationMs / 1000)) * 3.6;
 }
 
 export interface ComputeInterpolatedLapsParams {

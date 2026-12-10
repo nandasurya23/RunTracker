@@ -1,4 +1,9 @@
-import { calculateAveragePaceSecPerKm, getGpsConfigForMode } from './gps-math';
+import {
+  calculateAveragePaceSecPerKm,
+  calculateElapsedPaceSecPerKm,
+  calculateSpeedKmh,
+  getGpsConfigForMode,
+} from './gps-math';
 import {
   ACTIVITY_MODES,
   DEFAULT_RUN_WALK_CONFIG,
@@ -102,6 +107,7 @@ export interface CompletedRecordInputs {
   movingTimeMs: number;
   elapsedTimeMs: number;
   movingDistanceMeters: number;
+  maxSpeedKmh?: number | null;
   config: GpsConfig;
   stepCounter: StepCounterLike;
   laps: LapRecord[];
@@ -121,6 +127,16 @@ export function createCompletedActivityRecord(
     inputs.movingDistanceMeters,
     inputs.config
   );
+  const elapsedPaceSecPerKm = calculateElapsedPaceSecPerKm(
+    inputs.elapsedTimeMs,
+    inputs.movingDistanceMeters,
+    inputs.config
+  );
+  const averageSpeedKmh = calculateSpeedKmh(
+    inputs.movingDistanceMeters,
+    inputs.movingTimeMs,
+    inputs.config.minDistanceForAvgPaceMeters
+  );
   const stepSnap = inputs.stepCounter.getSnapshot();
 
   return {
@@ -134,6 +150,9 @@ export function createCompletedActivityRecord(
     elapsedTimeMs: inputs.elapsedTimeMs,
     distanceMeters: inputs.movingDistanceMeters,
     averagePaceSecPerKm,
+    elapsedPaceSecPerKm,
+    averageSpeedKmh,
+    maxSpeedKmh: inputs.maxSpeedKmh ?? null,
     steps:
       inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.sensorConfirmed
         ? stepSnap.steps

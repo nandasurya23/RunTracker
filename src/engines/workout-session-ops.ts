@@ -1,5 +1,10 @@
 import {
-  GPS_ERROR_CODES, calculateAveragePaceSecPerKm, getGpsConfigForMode, type GpsTrackProcessor,
+  GPS_ERROR_CODES,
+  calculateAveragePaceSecPerKm,
+  calculateElapsedPaceSecPerKm,
+  calculateSpeedKmh,
+  getGpsConfigForMode,
+  type GpsTrackProcessor,
 } from './gps-engine';
 import {
   ACTIVITY_MODES, DEFAULT_RUN_WALK_CONFIG, computePhaseSummaryFromSplits, normalizeRunWalkConfig,
@@ -284,6 +289,7 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       movingTimeMs: host.computeMovingTimeMs(endTs),
       elapsedTimeMs: host.computeElapsedTimeMs(endTs),
       movingDistanceMeters: host.movingDistanceMeters,
+      maxSpeedKmh: host.trackProcessor.getMaxSpeedKmh(),
       config: host.config,
       stepCounter: host.stepCounter,
       laps: host.laps,
@@ -475,6 +481,18 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     host.movingDistanceMeters,
     host.config
   );
+  const elapsedPaceSecPerKm = calculateElapsedPaceSecPerKm(
+    elapsedTimeMs,
+    host.movingDistanceMeters,
+    host.config
+  );
+  const currentSpeedKmh = host.trackProcessor.getCurrentSpeedKmh(nowMs, isRecording);
+  const averageSpeedKmh = calculateSpeedKmh(
+    host.movingDistanceMeters,
+    movingTimeMs,
+    host.config.minDistanceForAvgPaceMeters
+  );
+  const maxSpeedKmh = host.trackProcessor.getMaxSpeedKmh();
   const structuredSnap =
     host.activityMode === ACTIVITY_MODES.INTERVAL || host.activityMode === ACTIVITY_MODES.TEMPO
       ? host.structuredGuide.getSnapshot(
@@ -553,6 +571,10 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     elapsedTimeMs,
     currentPaceSecPerKm,
     averagePaceSecPerKm,
+    elapsedPaceSecPerKm,
+    currentSpeedKmh,
+    averageSpeedKmh,
+    maxSpeedKmh,
     laps: host.laps,
     intervalGuide: intervalSnap,
     intervalSplits: host.state === WORKOUT_STATES.FINISHED ? host.intervalSplits : intervalSnap?.intervalSplits || structuredSnap?.splits || [],

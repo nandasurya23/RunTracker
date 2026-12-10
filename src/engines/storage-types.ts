@@ -35,6 +35,20 @@ import {
   type HydrationAlertConfig,
   type VirtualPacerConfig,
 } from './virtual-pacer';
+import {
+  DEFAULT_METRONOME_CONFIG,
+  normalizeMetronomeConfig,
+  type CadenceMetronomeConfig,
+} from './cadence-metronome';
+import {
+  DEFAULT_PACE_GUARDRAIL,
+  DEFAULT_WORKOUT_GOAL,
+  normalizePaceGuardrailConfig,
+  normalizeWorkoutGoalConfig,
+  type PaceGuardrailConfig,
+  type WorkoutGoalConfig,
+} from './sportwatch-coach';
+import type { AudioCoachStyle, VoiceCoachLanguage } from './audio-patterns';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -75,10 +89,13 @@ export interface StoredTrackPoint {
   segmentIndex: number;
   lat: number;
   lng: number;
+  rawLat?: number;
+  rawLng?: number;
   accuracy: number;
   timestampMs: number;
   cumulativeDistanceMeters: number;
   movingTimeMs?: number;
+  speedMps?: number | null;
   altitudeMeters?: number | null;
   phaseType?: string;
 }
@@ -95,9 +112,12 @@ export interface StoredRunWalkConfig {
 export interface StoredRoutePoint {
   lat: number;
   lng: number;
+  rawLat?: number;
+  rawLng?: number;
   accuracy?: number;
   timestampMs?: number;
   cumulativeDistanceMeters?: number;
+  speedMps?: number | null;
   phaseType?: string;
   altitudeMeters?: number | null;
 }
@@ -161,6 +181,9 @@ export interface CompletedActivity {
   elapsedTimeMs?: number;
   distanceMeters: number;
   averagePaceSecPerKm?: number | null;
+  elapsedPaceSecPerKm?: number | null;
+  averageSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
   steps?: number | null;
   stepSource?: string;
   laps?: unknown[];
@@ -177,6 +200,9 @@ export interface UserPreferencesRecord {
   audioEnabled: boolean;
   voiceEnabled: boolean;
   hapticEnabled: boolean;
+  voiceLanguage: VoiceCoachLanguage;
+  coachStyle: AudioCoachStyle;
+  splitCueMeters: 500 | 1000 | 2000;
   countdownEnabled: boolean;
   daylightMode: boolean;
   focusMetricsMode: boolean;
@@ -189,6 +215,9 @@ export interface UserPreferencesRecord {
   tempoConfig: TempoWorkoutConfig;
   virtualPacer: VirtualPacerConfig;
   hydrationAlert: HydrationAlertConfig;
+  paceGuardrail: PaceGuardrailConfig;
+  workoutGoal: WorkoutGoalConfig;
+  metronome: CadenceMetronomeConfig;
   updatedAtMs: number;
 }
 
@@ -301,6 +330,9 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     audioEnabled: true,
     voiceEnabled: true,
     hapticEnabled: true,
+    voiceLanguage: 'auto',
+    coachStyle: 'standard',
+    splitCueMeters: 1000,
     countdownEnabled: false,
     daylightMode: false,
     focusMetricsMode: false,
@@ -313,6 +345,9 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     tempoConfig: { ...DEFAULT_TEMPO_CONFIG },
     virtualPacer: { ...DEFAULT_VIRTUAL_PACER },
     hydrationAlert: { ...DEFAULT_HYDRATION_ALERT },
+    paceGuardrail: { ...DEFAULT_PACE_GUARDRAIL },
+    workoutGoal: { ...DEFAULT_WORKOUT_GOAL },
+    metronome: { ...DEFAULT_METRONOME_CONFIG },
     updatedAtMs: Date.now(),
   };
 }
@@ -323,11 +358,28 @@ export function normalizeStoredPreferences(
   const defaults = createDefaultPreferences();
   if (!saved) return defaults;
   const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
+  const voiceLanguage: VoiceCoachLanguage =
+    saved.voiceLanguage === 'auto' || saved.voiceLanguage === 'id' || saved.voiceLanguage === 'en'
+      ? saved.voiceLanguage
+      : 'auto';
+  const coachStyle: AudioCoachStyle =
+    saved.coachStyle === 'chime_only' ||
+    saved.coachStyle === 'standard' ||
+    saved.coachStyle === 'race'
+      ? saved.coachStyle
+      : 'standard';
+  const splitCueMeters: 500 | 1000 | 2000 =
+    saved.splitCueMeters === 500 || saved.splitCueMeters === 1000 || saved.splitCueMeters === 2000
+      ? saved.splitCueMeters
+      : 1000;
   return {
     key: 'feedback_prefs',
     audioEnabled: typeof saved.audioEnabled === 'boolean' ? saved.audioEnabled : true,
     voiceEnabled: typeof saved.voiceEnabled === 'boolean' ? saved.voiceEnabled : true,
     hapticEnabled: typeof saved.hapticEnabled === 'boolean' ? saved.hapticEnabled : true,
+    voiceLanguage,
+    coachStyle,
+    splitCueMeters,
     countdownEnabled: typeof saved.countdownEnabled === 'boolean' ? saved.countdownEnabled : false,
     daylightMode: typeof saved.daylightMode === 'boolean' ? saved.daylightMode : false,
     focusMetricsMode: typeof saved.focusMetricsMode === 'boolean' ? saved.focusMetricsMode : false,
@@ -343,6 +395,9 @@ export function normalizeStoredPreferences(
     tempoConfig: normalizeTempoConfig(saved.tempoConfig, DEFAULT_TEMPO_CONFIG),
     virtualPacer: normalizeVirtualPacerConfig(saved.virtualPacer, DEFAULT_VIRTUAL_PACER),
     hydrationAlert: normalizeHydrationConfig(saved.hydrationAlert, DEFAULT_HYDRATION_ALERT),
+    paceGuardrail: normalizePaceGuardrailConfig(saved.paceGuardrail, DEFAULT_PACE_GUARDRAIL),
+    workoutGoal: normalizeWorkoutGoalConfig(saved.workoutGoal, DEFAULT_WORKOUT_GOAL),
+    metronome: normalizeMetronomeConfig(saved.metronome, DEFAULT_METRONOME_CONFIG),
     updatedAtMs: saved.updatedAtMs || Date.now(),
   };
 }

@@ -103,7 +103,7 @@ export class GpsTrackProcessor {
     this.telemetryBuffer.reset();
     this.lastRawTimestampMs = null;
     this.lastRawCoordsKey = null;
-    this.paceEstimator.reset();
+    this.paceEstimator.resetAll();
     this.lastAcceptedMoveTsMs = null;
     this.lastAcceptedWallClockMs = null;
     this.totalDistanceMeters = 0;
@@ -208,6 +208,28 @@ export class GpsTrackProcessor {
       referenceTsMs,
       this.config.currentPaceStaleTimeoutMs
     );
+  }
+
+  /**
+   * Returns smoothed Current Speed (km/h) for display/walking analytics, or null when paused/stale.
+   */
+  getCurrentSpeedKmh(nowMs: number, isRecording: boolean): number | null {
+    const referenceTsMs = this.lastAcceptedWallClockMs ?? this.lastAcceptedMoveTsMs;
+    const speedMps = this.paceEstimator.getCurrentSpeedMps(
+      nowMs,
+      isRecording,
+      referenceTsMs,
+      this.config.currentPaceStaleTimeoutMs
+    );
+    return speedMps !== null ? speedMps * 3.6 : null;
+  }
+
+  /**
+   * Returns spike-immune session Max Speed (km/h) derived from smoothed rolling windows.
+   */
+  getMaxSpeedKmh(): number | null {
+    const maxMps = this.paceEstimator.getMaxSpeedMps();
+    return maxMps !== null ? maxMps * 3.6 : null;
   }
 
   /**
@@ -621,8 +643,12 @@ export class GpsTrackProcessor {
       rawSpeedMps < this.config.stationarySpeedThresholdMps
     ) {
       this.motionMachine.onStationarySample(rawPos.timestampMs);
-      // Only decay pace if Doppler confirms stopping; NEVER refresh wall-clock to keep phantom pace alive
-      this.paceEstimator.decayOnStationary(rawPos.speedMps ?? null, this.config);
+      // Decay pace when Doppler confirms stopping or motion state confirms stationary/stopping
+      this.paceEstimator.decayOnStationary(
+        rawPos.speedMps ?? null,
+        this.config,
+        this.motionMachine.state
+      );
       this.filteredCount += 1;
       this.filterReasons.drift += 1;
       return this.#rejected(
@@ -637,7 +663,7 @@ export class GpsTrackProcessor {
     }
 
     // Preview true accuracy-aware 2D ENU Kalman update and check Mahalanobis innovation
-    const kalmanPreview = this.kalmanFilter.preview(
+    let kalmanPreview = this.kalmanFilter.preview(
       rawPos.lat,
       rawPos.lng,
       rawPos.accuracy,
@@ -661,6 +687,20 @@ export class GpsTrackProcessor {
         true,
         rawSpeedMps,
         mahalanobis
+      );
+    }
+
+    // Innovation-Adaptive Q: when a valid physical turn or acceleration produces
+    // moderate innovation (1.6 < mahalanobis <= threshold), temporarily scale process noise
+    // so the CV Kalman filter tracks sharp corners without cutting distance.
+    if (this.acceptedCount >= 3 && dtSec <= 4 && mahalanobis > 1.6) {
+      const adaptiveScale = Math.min(2.6, 1.0 + (mahalanobis - 1.6) * 0.65);
+      kalmanPreview = this.kalmanFilter.preview(
+        rawPos.lat,
+        rawPos.lng,
+        rawPos.accuracy,
+        rawPos.timestampMs,
+        adaptiveScale
       );
     }
 
