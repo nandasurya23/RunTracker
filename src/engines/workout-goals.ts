@@ -41,6 +41,7 @@ export class AutoPauseDetector {
   stillSinceMs: number | null = null;
   pauseAnchor: { lat: number; lng: number } | null = null;
   lastSample: { lat: number; lng: number; timestampMs: number } | null = null;
+  wakeGraceUntilMs = 0;
   private resumeConfirmCount = 0;
 
   reset(): void {
@@ -48,7 +49,17 @@ export class AutoPauseDetector {
     this.stillSinceMs = null;
     this.pauseAnchor = null;
     this.lastSample = null;
+    this.wakeGraceUntilMs = 0;
     this.resumeConfirmCount = 0;
+  }
+
+  /**
+   * Grants a brief grace window after returning from background/screen-lock so
+   * the restarted GPS watcher can deliver a fresh fix before timer-based auto-pause fires.
+   */
+  onForegroundResume(nowMs: number, graceMs = 8000): void {
+    this.stillSinceMs = null;
+    this.wakeGraceUntilMs = Math.max(this.wakeGraceUntilMs, nowMs + graceMs);
   }
 
   onManualPause(): void {
@@ -71,6 +82,7 @@ export class AutoPauseDetector {
    */
   evaluateTick(input: AutoPauseTickInput): AutoPauseAction {
     if (!input.enabled || !input.isRecording) return null;
+    if (input.nowMs < this.wakeGraceUntilMs) return null;
     if (input.movingTimeMs < AUTO_PAUSE_MIN_ACTIVE_MS) {
       this.stillSinceMs = null;
       return null;

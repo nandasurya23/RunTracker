@@ -128,9 +128,12 @@ export interface UiPreferences {
 export interface RoutePoint {
   lat: number;
   lng: number;
+  rawLat?: number;
+  rawLng?: number;
   accuracy: number;
   timestampMs: number;
   cumulativeDistanceMeters: number;
+  speedMps?: number | null;
   phaseType: string;
   altitudeMeters?: number | null;
 }
@@ -145,8 +148,6 @@ export interface TrackPoint extends RoutePoint {
   seq: number;
   segmentIndex: number;
   movingTimeMs: number;
-  rawLat?: number;
-  rawLng?: number;
 }
 
 export type LapRecord = LapSplit;
@@ -169,6 +170,9 @@ export interface SavedActivityRecord {
   elapsedTimeMs: number;
   distanceMeters: number;
   averagePaceSecPerKm: number | null;
+  elapsedPaceSecPerKm?: number | null;
+  averageSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
   steps: number | null;
   stepSource: string;
   laps: LapRecord[];
@@ -277,6 +281,10 @@ export interface WorkoutSnapshot {
   elapsedTimeMs: number;
   currentPaceSecPerKm: number | null;
   averagePaceSecPerKm: number | null;
+  elapsedPaceSecPerKm?: number | null;
+  currentSpeedKmh?: number | null;
+  averageSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
   laps: LapRecord[];
   intervalGuide: IntervalGuideSnapshot | null;
   intervalSplits: IntervalSplit[];

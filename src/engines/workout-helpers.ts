@@ -28,9 +28,12 @@ export function appendPointToSegments(
   targetSeg.points.push({
     lat: pt.lat,
     lng: pt.lng,
+    ...(typeof pt.rawLat === 'number' && Number.isFinite(pt.rawLat) ? { rawLat: pt.rawLat } : {}),
+    ...(typeof pt.rawLng === 'number' && Number.isFinite(pt.rawLng) ? { rawLng: pt.rawLng } : {}),
     accuracy: pt.accuracy,
     timestampMs: pt.timestampMs,
     cumulativeDistanceMeters: pt.cumulativeDistanceMeters,
+    ...(typeof pt.speedMps === 'number' && Number.isFinite(pt.speedMps) ? { speedMps: pt.speedMps } : {}),
     phaseType: pt.phaseType || INTERVAL_PHASES.RUN,
     altitudeMeters: pt.altitudeMeters ?? null,
   });
@@ -47,9 +50,12 @@ export function buildSegmentsFromPoints(points: TrackPoint[]): RouteSegment[] {
     segPts.push({
       lat: pt.lat,
       lng: pt.lng,
+      ...(typeof pt.rawLat === 'number' && Number.isFinite(pt.rawLat) ? { rawLat: pt.rawLat } : {}),
+      ...(typeof pt.rawLng === 'number' && Number.isFinite(pt.rawLng) ? { rawLng: pt.rawLng } : {}),
       accuracy: pt.accuracy,
       timestampMs: pt.timestampMs,
       cumulativeDistanceMeters: pt.cumulativeDistanceMeters,
+      ...(typeof pt.speedMps === 'number' && Number.isFinite(pt.speedMps) ? { speedMps: pt.speedMps } : {}),
       phaseType: pt.phaseType || INTERVAL_PHASES.RUN,
       altitudeMeters: pt.altitudeMeters ?? null,
     });

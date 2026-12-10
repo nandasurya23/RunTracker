@@ -24,18 +24,18 @@ import {
   RecoveryDialog,
   type ConfirmModalConfig,
 } from '@/components/DialogsAndOverlays';
+import { ActivitySummaryModal } from '@/components/ActivitySummaryModal';
+import { LapListDrawer } from '@/components/LapListDrawer';
 
 const AUTO_LOCK_IDLE_MS = 15000;
 const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
 const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
 
 const WelcomeGuideModal = dynamic(() => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal), { ssr: false });
-const LapListDrawer = dynamic(() => import('@/components/LapListDrawer').then((m) => m.LapListDrawer), { ssr: false });
 const FeedbackSettingsSheet = dynamic(() => import('@/components/FeedbackSettingsSheet').then((m) => m.FeedbackSettingsSheet), { ssr: false });
 const RunWalkSheet = dynamic(() => import('@/components/RunWalkSheet').then((m) => m.RunWalkSheet), { ssr: false });
 const StructuredSetupSheet = dynamic(() => import('@/components/StructuredSetupSheet').then((m) => m.StructuredSetupSheet), { ssr: false });
 const SavedHistorySheet = dynamic(() => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet), { ssr: false });
-const ActivitySummaryModal = dynamic(() => import('@/components/ActivitySummaryModal').then((m) => m.ActivitySummaryModal), { ssr: false });
 const RouteBuilderModal = dynamic(() => import('@/components/RouteBuilderModal').then((m) => m.RouteBuilderModal), { ssr: false });
 
 function computeWarningMessage(snap: WorkoutSnapshot, tr: (en: string, id: string) => string): string | null {

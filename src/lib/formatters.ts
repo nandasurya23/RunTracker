@@ -25,6 +25,22 @@ export function formatDistanceKm(meters: number | null | undefined): string {
   return (meters / 1000).toFixed(2);
 }
 
+export function formatSpeedKmh(speedKmh: number | null | undefined): string {
+  if (typeof speedKmh !== 'number' || !Number.isFinite(speedKmh) || speedKmh <= 0) return '--';
+  return speedKmh.toFixed(1);
+}
+
+export function formatPaceStabilized(
+  secPerKm: number | null | undefined,
+  stepSec = 5
+): string {
+  if (typeof secPerKm !== 'number' || !Number.isFinite(secPerKm) || secPerKm <= 0) {
+    return formatPaceShort(null);
+  }
+  const rounded = stepSec > 1 ? Math.round(secPerKm / stepSec) * stepSec : Math.round(secPerKm);
+  return formatPaceShort(rounded);
+}
+
 export function formatDateTime(ms: number | null | undefined): string {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return '-';
   try {

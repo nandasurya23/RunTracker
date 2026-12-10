@@ -12,7 +12,7 @@ import {
 } from '@/engines/gps-engine';
 import { AutoPauseDetector } from '@/engines/workout-goals';
 import { buildSegmentsFromPoints } from '@/engines/workout-helpers';
-import { buildGpxXml, replayDistanceAndSegments } from '@/engines/storage-manager';
+import { buildGpxXml, normalizeStoredPreferences, replayDistanceAndSegments } from '@/engines/storage-manager';
 import { findBestLap, DEFAULT_INTERVAL_CONFIG, StructuredWorkoutEngine } from '@/engines/structured-guide';
 import { IntervalGuideEngine } from '@/engines/interval-guide';
 import { parseGpxRouteXml } from '@/engines/gpx-importer';
@@ -541,5 +541,98 @@ describe('GPS Engine 3.0 — Accuracy, Outliers, State Machines & Data Integrity
       durationSec: 180,
     });
     expect(tempoSpeech).toContain('Warm up');
+  });
+
+  it('V1 regression: preserves V4 preferences, rawLat/rawLng/speedMps in segments, Auto-Pause wake grace, and pace decay without Doppler', () => {
+    // 1. Preferences round-trip preserves all V4 settings
+    const prefs = normalizeStoredPreferences({
+      voiceLanguage: 'id',
+      coachStyle: 'race',
+      splitCueMeters: 500,
+      paceGuardrail: { enabled: true, minPaceSecPerKm: 270, maxPaceSecPerKm: 315 },
+      workoutGoal: { type: 'distance', targetDistanceKm: 10, targetDurationMin: 50, halfwayAlert: true },
+      metronome: { enabled: true, spm: 180, mode: 'km_check', checkDurationSec: 12 },
+    });
+    expect(prefs.voiceLanguage).toBe('id');
+    expect(prefs.coachStyle).toBe('race');
+    expect(prefs.splitCueMeters).toBe(500);
+    expect(prefs.paceGuardrail.enabled).toBe(true);
+    expect(prefs.paceGuardrail.minPaceSecPerKm).toBe(270);
+    expect(prefs.workoutGoal.type).toBe('distance');
+    expect(prefs.workoutGoal.targetDistanceKm).toBe(10);
+    expect(prefs.metronome.enabled).toBe(true);
+    expect(prefs.metronome.spm).toBe(180);
+
+    // 2. Raw GPS coordinates & speedMps preserved in buildSegmentsFromPoints
+    const segs = buildSegmentsFromPoints([
+      {
+        sessionId: 's-raw',
+        seq: 0,
+        segmentIndex: 0,
+        lat: BASE_LAT,
+        lng: BASE_LNG,
+        rawLat: BASE_LAT + 0.00001,
+        rawLng: BASE_LNG - 0.00001,
+        accuracy: 6,
+        timestampMs: TS0,
+        cumulativeDistanceMeters: 0,
+        movingTimeMs: 0,
+        speedMps: 3.2,
+        phaseType: 'run',
+        altitudeMeters: 12,
+      },
+    ]);
+    expect(segs[0].points[0].rawLat).toBeCloseTo(BASE_LAT + 0.00001, 7);
+    expect(segs[0].points[0].rawLng).toBeCloseTo(BASE_LNG - 0.00001, 7);
+    expect(segs[0].points[0].speedMps).toBe(3.2);
+
+    // 3. Auto-Pause wake-up grace prevents false auto-pause right after returning from background
+    const detector = new AutoPauseDetector();
+    detector.onForegroundResume(TS0 + 30000, 8000);
+    const duringGrace = detector.evaluateTick({
+      enabled: true,
+      isRecording: true,
+      movingTimeMs: 30000,
+      nowMs: TS0 + 32000,
+      lastConfirmedMoveMs: TS0 + 15000, // 17s silent while screen locked
+      lastKnownLat: BASE_LAT,
+      lastKnownLng: BASE_LNG,
+    });
+    expect(duringGrace).toBeNull();
+    const afterGrace = detector.evaluateTick({
+      enabled: true,
+      isRecording: true,
+      movingTimeMs: 39000,
+      nowMs: TS0 + 39000,
+      lastConfirmedMoveMs: TS0 + 15000,
+      lastKnownLat: BASE_LAT,
+      lastKnownLng: BASE_LNG,
+    });
+    expect(afterGrace).toBe('auto_pause');
+
+    // 4. Current Pace decays to null promptly on stop even when coords.speed is null
+    const proc = new GpsTrackProcessor(getGpsConfigForMode('run'));
+    for (let s = 0; s <= 8; s += 1) {
+      const ts = TS0 + s * 1000;
+      proc.processPosition(
+        { lat: BASE_LAT + (s * 3.2) / M_PER_DEG, lng: BASE_LNG, accuracy: 6, timestampMs: ts, speedMps: null },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: ts }
+      );
+    }
+    const paceMoving = proc.getCurrentPaceSecPerKm(TS0 + 8000, true);
+    expect(paceMoving).not.toBeNull();
+
+    // Stop completely for 4 seconds (no Doppler speedMps)
+    const stoppedLat = BASE_LAT + (8 * 3.2) / M_PER_DEG;
+    for (let s = 9; s <= 12; s += 1) {
+      const ts = TS0 + s * 1000;
+      proc.processPosition(
+        { lat: stoppedLat, lng: BASE_LNG, accuracy: 6, timestampMs: ts, speedMps: null },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: ts }
+      );
+    }
+    expect(proc.motionState).toBe(MOTION_STATES.STATIONARY);
+    // Must clear to null by 4s (instead of staying frozen for 8s stale timeout!)
+    expect(proc.getCurrentPaceSecPerKm(TS0 + 12000, true)).toBeNull();
   });
 });

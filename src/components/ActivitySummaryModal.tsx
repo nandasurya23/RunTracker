@@ -24,6 +24,7 @@ import {
   formatDistanceKm,
   formatDuration,
   formatPaceShort,
+  formatSpeedKmh,
   getEffortLabel,
   getModeLabel,
 } from '@/lib/formatters';
@@ -116,6 +117,15 @@ export function ActivitySummaryModal({
     : detailActivity!.averagePaceSecPerKm;
   const movingTimeMs = isFinished ? snap.movingTimeMs : detailActivity!.movingTimeMs;
   const elapsedTimeMs = isFinished ? snap.elapsedTimeMs : detailActivity!.elapsedTimeMs;
+  const averageSpeedKmh = isFinished
+    ? (snap.averageSpeedKmh ?? null)
+    : (detailActivity!.averageSpeedKmh ??
+      (distanceMeters >= 15 && movingTimeMs > 0
+        ? (distanceMeters / (movingTimeMs / 1000)) * 3.6
+        : null));
+  const maxSpeedKmh = isFinished
+    ? (snap.maxSpeedKmh ?? null)
+    : (detailActivity!.maxSpeedKmh ?? null);
   const steps = isFinished
     ? snap.activityMode === ACTIVITY_MODES.WALK && snap.stepSensor?.sensorConfirmed
       ? snap.steps
@@ -310,6 +320,22 @@ export function ActivitySummaryModal({
               {typeof elevationGainMeters === 'number' && <span className="metric-unit">m</span>}
             </div>
           </div>
+          <div className="metric-card">
+            <span className="metric-label">{tr('AVG SPEED', 'KEC. RATA-RATA')}</span>
+            <div className="metric-value-row">
+              <span className="metric-secondary tabular-nums">{formatSpeedKmh(averageSpeedKmh)}</span>
+              {averageSpeedKmh !== null && <span className="metric-unit">km/h</span>}
+            </div>
+          </div>
+          {maxSpeedKmh !== null && (
+            <div className="metric-card">
+              <span className="metric-label">{tr('MAX SPEED', 'KEC. MAKS')}</span>
+              <div className="metric-value-row">
+                <span className="metric-secondary tabular-nums">{formatSpeedKmh(maxSpeedKmh)}</span>
+                <span className="metric-unit">km/h</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="walk-steps-card" hidden={activeMode !== ACTIVITY_MODES.WALK}>

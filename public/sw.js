@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v7';
+const CACHE_NAME = 'paceline-v8';
 
 const APP_SHELL_URLS = [
   '/',
@@ -125,7 +125,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached || caches.match('/'));
+        .catch(() => cached || Response.error());
 
       if (cached) {
         event.waitUntil(networkFetch);

@@ -31,6 +31,7 @@ export class RollingPaceEstimator {
   windowPoints: PaceWindowPoint[] = [];
   speedSamples: number[] = [];
   smoothedSpeedMps: number | null = null;
+  maxSpeedMps: number | null = null;
   private consecutiveDivergentCount = 0;
 
   reset(): void {
@@ -38,6 +39,11 @@ export class RollingPaceEstimator {
     this.speedSamples = [];
     this.smoothedSpeedMps = null;
     this.consecutiveDivergentCount = 0;
+  }
+
+  resetAll(): void {
+    this.reset();
+    this.maxSpeedMps = null;
   }
 
   pushAnchor(timestampMs: number, cumulativeDistanceMeters: number): void {
@@ -52,24 +58,40 @@ export class RollingPaceEstimator {
   }
 
   /**
-   * Decays smoothed speed promptly ONLY when device Doppler speed confirms
-   * deceleration/stopping. Never fabricates moving pace on stationary drift points.
+   * Decays smoothed speed promptly when device Doppler confirms stopping OR when
+   * motion state confirms stopping/stationary without Doppler speed (prevents 8s frozen pace).
+   * Never fabricates moving pace on stationary drift points.
    */
-  decayOnStationary(deviceSpeedMps: number | null, config: GpsConfig): void {
-    if (
-      typeof deviceSpeedMps !== 'number' ||
-      !Number.isFinite(deviceSpeedMps) ||
-      deviceSpeedMps < 0 ||
-      deviceSpeedMps >= config.stationarySpeedThresholdMps
-    ) {
+  decayOnStationary(
+    deviceSpeedMps: number | null,
+    config: GpsConfig,
+    motionState?: string
+  ): void {
+    const hasDoppler =
+      typeof deviceSpeedMps === 'number' &&
+      Number.isFinite(deviceSpeedMps) &&
+      deviceSpeedMps >= 0;
+
+    if (hasDoppler) {
+      if (deviceSpeedMps >= config.stationarySpeedThresholdMps) {
+        return;
+      }
+      if (this.smoothedSpeedMps !== null) {
+        this.smoothedSpeedMps = 0.45 * deviceSpeedMps + 0.55 * this.smoothedSpeedMps;
+        if (this.smoothedSpeedMps < config.stationarySpeedThresholdMps) {
+          this.smoothedSpeedMps = null;
+          this.speedSamples = [];
+        }
+      }
       return;
     }
-    if (this.smoothedSpeedMps !== null) {
-      this.smoothedSpeedMps = 0.45 * deviceSpeedMps + 0.55 * this.smoothedSpeedMps;
-      if (this.smoothedSpeedMps < config.stationarySpeedThresholdMps) {
-        this.smoothedSpeedMps = null;
-        this.speedSamples = [];
-      }
+
+    // Fallback clear when device/browser does not expose coords.speed (null):
+    // Wait until MotionStateMachine confirms STATIONARY (3 consecutive slow samples / ~3-4s)
+    // so slow walking with occasional 1-2s drift rejects never loses live pace.
+    if (this.smoothedSpeedMps !== null && motionState === 'STATIONARY') {
+      this.smoothedSpeedMps = null;
+      this.speedSamples = [];
     }
   }
 
@@ -105,9 +127,9 @@ export class RollingPaceEstimator {
     const baseAlpha = config.currentPaceEmaAlpha;
     const alpha =
       this.consecutiveDivergentCount >= 2
-        ? Math.max(baseAlpha, 0.56)
+        ? Math.max(baseAlpha, 0.68)
         : this.consecutiveDivergentCount >= 1
-          ? Math.max(baseAlpha, 0.42)
+          ? Math.max(baseAlpha, 0.48)
           : baseAlpha;
 
     this.smoothedSpeedMps = alpha * medSpeed + (1 - alpha) * this.smoothedSpeedMps;
@@ -144,7 +166,8 @@ export class RollingPaceEstimator {
     let preferredSpeedMps: number | null = null;
     let fallbackSpeedMps: number | null = null;
 
-    // Prefer a 4-7s sub-span for stability; fall back to >= 2.0s during initial lock-on
+    // Prefer a 5-7s sub-span (mode-calibrated) for stability; fall back to >= 2.0s during initial lock-on
+    const targetSpanSec = config.currentPaceTargetSpanSeconds ?? 5.0;
     for (let i = this.windowPoints.length - 2; i >= 0; i -= 1) {
       const candidate = this.windowPoints[i];
       const spanDist = newest.cumulativeDistanceMeters - candidate.cumulativeDistanceMeters;
@@ -157,7 +180,7 @@ export class RollingPaceEstimator {
       if (fallbackSpeedMps === null && (spanSec >= 2.0 || i === 0)) {
         fallbackSpeedMps = speed;
       }
-      if (spanSec >= 3.0) {
+      if (spanSec >= targetSpanSec) {
         preferredSpeedMps = speed;
         break;
       }
@@ -181,9 +204,22 @@ export class RollingPaceEstimator {
     }
 
     this.#pushSmoothedSpeed(combinedSpeed, config);
+
+    // Record max speed strictly from multi-point smoothed speed with good/fair accuracy (spike-immune)
+    if (
+      this.smoothedSpeedMps !== null &&
+      this.windowPoints.length >= 3 &&
+      (accuracyMeters === null || accuracyMeters <= 20) &&
+      this.smoothedSpeedMps <= config.maxHumanSpeedMps
+    ) {
+      this.maxSpeedMps =
+        this.maxSpeedMps === null
+          ? this.smoothedSpeedMps
+          : Math.max(this.maxSpeedMps, this.smoothedSpeedMps);
+    }
   }
 
-  getCurrentPaceSecPerKm(
+  getCurrentSpeedMps(
     nowMs: number,
     isRecording: boolean,
     referenceTsMs: number | null,
@@ -198,6 +234,22 @@ export class RollingPaceEstimator {
     ) {
       return null;
     }
-    return 1000 / this.smoothedSpeedMps;
+    return this.smoothedSpeedMps;
+  }
+
+  getMaxSpeedMps(): number | null {
+    return this.maxSpeedMps !== null && Number.isFinite(this.maxSpeedMps) && this.maxSpeedMps > 0
+      ? this.maxSpeedMps
+      : null;
+  }
+
+  getCurrentPaceSecPerKm(
+    nowMs: number,
+    isRecording: boolean,
+    referenceTsMs: number | null,
+    staleTimeoutMs: number
+  ): number | null {
+    const speedMps = this.getCurrentSpeedMps(nowMs, isRecording, referenceTsMs, staleTimeoutMs);
+    return speedMps !== null ? 1000 / speedMps : null;
   }
 }

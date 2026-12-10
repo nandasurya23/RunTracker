@@ -100,6 +100,9 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
 
       if (host.state === WORKOUT_STATES.RECORDING) {
         void host.acquireWakeLock();
+        if (hiddenDurationMs >= 4000) {
+          host.autoPause.onForegroundResume(nowMs);
+        }
       }
       const silentMs =
         host.lastRawGpsCallbackMs !== null ? nowMs - host.lastRawGpsCallbackMs : hiddenDurationMs;
@@ -271,6 +274,7 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       timestampMs: result.point.timestampMs,
       cumulativeDistanceMeters: result.point.cumulativeDistanceMeters,
       movingTimeMs: result.point.movingTimeMs,
+      speedMps: rawPos.speedMps ?? null,
       altitudeMeters: smoothedAlt,
     };
     host.pointSeq += 1;
