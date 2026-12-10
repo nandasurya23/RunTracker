@@ -314,6 +314,7 @@ export class StorageManager {
           [STORES.COMPLETED_ACTIVITIES, STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
           'readwrite'
         );
+        const txDone = promisifyTransaction(tx);
         const completedStore = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
         const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
         const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
@@ -322,12 +323,15 @@ export class StorageManager {
         activeStore.delete('current');
 
         const index = pointsStore.index('by_session');
-        const keys = await promisifyRequest<IDBValidKey[]>(index.getAllKeys(activityRecord.id));
-        for (const key of keys) {
-          pointsStore.delete(key);
-        }
+        const keysReq = index.getAllKeys(activityRecord.id);
+        keysReq.onsuccess = () => {
+          const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+          for (const key of keys) {
+            pointsStore.delete(key);
+          }
+        };
 
-        await promisifyTransaction(tx);
+        await txDone;
         this.status = STORAGE_STATUS.SAVED;
         this.lastSavedAtMs = Date.now();
         this.lastError = null;
@@ -351,30 +355,38 @@ export class StorageManager {
           [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
           'readwrite'
         );
+        const txDone = promisifyTransaction(tx);
         const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
         const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
 
-        let targetSessionId = sessionId;
-        if (!targetSessionId) {
-          const existing = await promisifyRequest<ActiveSessionRecord | undefined>(
-            activeStore.get('current')
-          );
-          targetSessionId = existing?.sessionId || null;
-        }
-
-        activeStore.delete('current');
-
-        if (targetSessionId) {
-          const index = pointsStore.index('by_session');
-          const keys = await promisifyRequest<IDBValidKey[]>(index.getAllKeys(targetSessionId));
-          for (const key of keys) {
-            pointsStore.delete(key);
+        const deleteSessionPoints = (targetId: string | null) => {
+          if (targetId) {
+            const index = pointsStore.index('by_session');
+            const keysReq = index.getAllKeys(targetId);
+            keysReq.onsuccess = () => {
+              const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+              for (const key of keys) {
+                pointsStore.delete(key);
+              }
+            };
+          } else {
+            pointsStore.clear();
           }
+        };
+
+        if (sessionId) {
+          activeStore.delete('current');
+          deleteSessionPoints(sessionId);
         } else {
-          pointsStore.clear();
+          const getReq = activeStore.get('current');
+          getReq.onsuccess = () => {
+            const existing = getReq.result as ActiveSessionRecord | undefined;
+            activeStore.delete('current');
+            deleteSessionPoints(existing?.sessionId || null);
+          };
         }
 
-        await promisifyTransaction(tx);
+        await txDone;
         this.status = STORAGE_STATUS.IDLE;
         this.lastError = null;
         return true;

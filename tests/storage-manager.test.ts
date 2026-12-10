@@ -34,4 +34,59 @@ describe('storage-manager', () => {
     expect(status.status).toBe(STORAGE_STATUS.UNAVAILABLE);
     expect(await sm.listCompletedActivities()).toEqual([]);
   });
+
+  it('saves and discards Co-Pilot (0-point) sessions without missing IndexedDB tx.oncomplete', async () => {
+    const sm = new StorageManager();
+    const putRecords: unknown[] = [];
+
+    // Mock an IndexedDB transaction that auto-commits synchronously when getAllKeys completes with []
+    const mockDb = {
+      transaction: () => {
+        const tx: Record<string, unknown> = {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            put: (rec: unknown) => {
+              putRecords.push(rec);
+            },
+            delete: () => {},
+            clear: () => {},
+            index: () => ({
+              getAllKeys: () => {
+                const req: Record<string, unknown> = { result: [], onsuccess: null };
+                queueMicrotask(() => {
+                  (req.onsuccess as (() => void) | null)?.();
+                  // Immediately fire tx.oncomplete right after the last request completes (real browser IDB behavior)
+                  (tx.oncomplete as (() => void) | null)?.();
+                });
+                return req;
+              },
+            }),
+          }),
+        };
+        return tx;
+      },
+    };
+
+    // Inject mock DB to test transaction completion timing directly
+    (sm as unknown as { db: unknown; available: boolean }).db = mockDb;
+    (sm as unknown as { db: unknown; available: boolean }).available = true;
+
+    const saveRes = await sm.saveCompletedActivity({
+      id: 'copilot_1',
+      activityMode: 'run_walk',
+      startedAtMs: 1000,
+      finishedAtMs: 61000,
+      movingTimeMs: 60000,
+      elapsedTimeMs: 60000,
+      distanceMeters: 0,
+      segments: [],
+    });
+    expect(saveRes.ok).toBe(true);
+    expect(putRecords).toHaveLength(1);
+
+    const discardRes = await sm.discardActiveSession('copilot_1');
+    expect(discardRes).toBe(true);
+  });
 });
