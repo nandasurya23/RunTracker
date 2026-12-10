@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WORKOUT_EVENTS } from '@/engines/audio-patterns';
 import {
+  buildDistanceMetersClipIds,
   buildDurationClipIds,
   buildEventClipIds,
   buildNumberClipIds,
@@ -12,7 +13,9 @@ import { normalizeMetronomeConfig } from '@/engines/cadence-metronome';
 import {
   GoalCoachTracker,
   PaceGuardrailTracker,
+  calibratePaceZonesFrom5k,
   computeEstimatedFinishSec,
+  computeStrategyTargetPaceForKm,
   normalizePaceGuardrailConfig,
   normalizeWorkoutGoalConfig,
 } from '@/engines/sportwatch-coach';
@@ -27,8 +30,11 @@ describe('Audio Coach V4 Voice Pack', () => {
     expect(buildNumberClipIds(0)).toEqual(['num_0']);
     expect(buildNumberClipIds(15)).toEqual(['num_15']);
     expect(buildNumberClipIds(24)).toEqual(['num_20', 'num_4']);
+    expect(buildNumberClipIds(75)).toEqual(['num_70', 'num_5']);
     expect(buildNumberClipIds(400)).toEqual(['num_400']);
     expect(buildDurationClipIds(330)).toEqual(['num_5', 'u_min_pl', 'num_30', 'u_sec_pl']);
+    expect(buildDurationClipIds(6300)).toEqual(['num_1', 'u_hour', 'num_40', 'num_5', 'u_min_pl']);
+    expect(buildDurationClipIds(7200)).toEqual(['num_2', 'u_hour_pl']);
 
     const kmClips = buildEventClipIds(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
       lapNumber: 3,
@@ -47,6 +53,36 @@ describe('Audio Coach V4 Voice Pack', () => {
       distanceTargetMeters: 400,
     });
     expect(distWorkClips).toEqual(['ev_round', 'num_2', 'ev_work', 'num_400', 'u_m']);
+
+    // P0 regression: distances 60..999m not in exact hundreds must not be capped at "59 meters"
+    expect(buildDistanceMetersClipIds(300)).toEqual(['num_0', 'u_point', 'num_3', 'u_km_pl']);
+    expect(buildDistanceMetersClipIds(750)).toEqual(['num_0', 'u_point', 'num_8', 'u_km_pl']);
+
+    // P0 regression: Virtual Pacer 60..99m uses exact neural clips and >=100m never says "ev_on_pace"
+    expect(
+      buildEventClipIds(WORKOUT_EVENTS.PACER_UPDATE, {
+        pacerStatus: 'ahead',
+        pacerDeltaMeters: 75,
+      })
+    ).toEqual(['num_70', 'num_5', 'ev_ahead']);
+    expect(
+      buildEventClipIds(WORKOUT_EVENTS.PACER_UPDATE, {
+        pacerStatus: 'ahead',
+        pacerDeltaMeters: 120,
+      })
+    ).toEqual(['num_100', 'ev_ahead']);
+    expect(
+      buildEventClipIds(WORKOUT_EVENTS.PACER_UPDATE, {
+        pacerStatus: 'behind',
+        pacerDeltaMeters: 260,
+      })
+    ).toEqual(['num_200', 'ev_behind']);
+    expect(
+      buildEventClipIds(WORKOUT_EVENTS.PACER_UPDATE, {
+        pacerStatus: 'behind',
+        pacerDeltaMeters: 1200,
+      })
+    ).toEqual([]);
   });
 
   it('verifies all generated ID and EN female neural MP3 clips exist on disk', () => {
@@ -65,8 +101,13 @@ describe('Audio Coach V4 Voice Pack', () => {
         lapNumber: 5,
         splitPaceSecPerKm: 335,
         splitDeltaSec: 6,
-        etaFinishSec: 1680,
+        etaFinishSec: 6300, // 1h 45m HM ETA
       }),
+      buildNumberClipIds(60),
+      buildNumberClipIds(70),
+      buildNumberClipIds(80),
+      buildNumberClipIds(90),
+      buildDurationClipIds(7200),
       buildEventClipIds(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST),
       buildEventClipIds(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW),
       buildEventClipIds(WORKOUT_EVENTS.HALFWAY_TURNAROUND),
@@ -201,5 +242,24 @@ describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distan
     ]);
     expect(engine.splits).toHaveLength(1);
     expect(engine.splits[0].distanceMeters).toBe(400);
+  });
+
+  it('calibrates personal pace zones from 5K time and computes Negative Split KM targets', () => {
+    // 30:00 5K (6:00/km) -> Easy ~7:10-8:00/km, Steady ~6:30-7:00/km, Tempo ~6:05-6:25/km
+    const zones = calibratePaceZonesFrom5k(1800);
+    expect(zones.fiveKPaceSecPerKm).toBe(360);
+    expect(zones.easy.minPaceSecPerKm).toBe(430);
+    expect(zones.easy.maxPaceSecPerKm).toBe(480);
+    expect(zones.steady.minPaceSecPerKm).toBeLessThan(zones.easy.minPaceSecPerKm);
+    expect(zones.tempo.minPaceSecPerKm).toBeLessThan(zones.steady.minPaceSecPerKm);
+
+    // 5K in 25:00 (avg 300s/km): Negative Split starts +3% slower (309s) and finishes -3% faster (291s)
+    const km1 = computeStrategyTargetPaceForKm(5, 25, 1, 'negative_split');
+    const km3 = computeStrategyTargetPaceForKm(5, 25, 3, 'negative_split');
+    const km5 = computeStrategyTargetPaceForKm(5, 25, 5, 'negative_split');
+    expect(km1).toBe(309);
+    expect(km3).toBe(300);
+    expect(km5).toBe(291);
+    expect(computeStrategyTargetPaceForKm(5, 25, 1, 'even')).toBe(300);
   });
 });

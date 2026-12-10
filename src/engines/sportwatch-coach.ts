@@ -33,6 +33,43 @@ export const DEFAULT_PACE_GUARDRAIL: Readonly<PaceGuardrailConfig> = Object.free
   maxPaceSecPerKm: 435,
 });
 
+export interface CalibratedPaceZones {
+  fiveKTimeSec: number;
+  fiveKPaceSecPerKm: number;
+  easy: { minPaceSecPerKm: number; maxPaceSecPerKm: number };
+  steady: { minPaceSecPerKm: number; maxPaceSecPerKm: number };
+  tempo: { minPaceSecPerKm: number; maxPaceSecPerKm: number };
+}
+
+function roundTo5Sec(sec: number): number {
+  return Math.max(180, Math.min(900, Math.round(sec / 5) * 5));
+}
+
+/**
+ * Computes honest training pace guidelines from a user's recent/target 5K time (seconds).
+ * Uses standard aerobic pacing ratios (Easy ~120-134%, Steady ~108-116%, Tempo ~102-107% of 5K pace).
+ */
+export function calibratePaceZonesFrom5k(fiveKTimeSec: number): CalibratedPaceZones {
+  const safe5k = Math.max(900, Math.min(3600, Math.round(fiveKTimeSec))); // 15:00 to 60:00
+  const basePace = safe5k / 5;
+  return {
+    fiveKTimeSec: safe5k,
+    fiveKPaceSecPerKm: Math.round(basePace),
+    easy: {
+      minPaceSecPerKm: roundTo5Sec(basePace * 1.2),
+      maxPaceSecPerKm: roundTo5Sec(basePace * 1.34),
+    },
+    steady: {
+      minPaceSecPerKm: roundTo5Sec(basePace * 1.08),
+      maxPaceSecPerKm: roundTo5Sec(basePace * 1.16),
+    },
+    tempo: {
+      minPaceSecPerKm: roundTo5Sec(basePace * 1.02),
+      maxPaceSecPerKm: roundTo5Sec(basePace * 1.07),
+    },
+  };
+}
+
 export function normalizePaceGuardrailConfig(
   partial: Partial<PaceGuardrailConfig> | null | undefined,
   base: Readonly<PaceGuardrailConfig> = DEFAULT_PACE_GUARDRAIL
@@ -129,12 +166,15 @@ export class PaceGuardrailTracker {
 // === Goal Coach: Distance / Time Goal + Halfway Turnaround + Live Finish ETA + Final 200m Kick ===
 
 export type WorkoutGoalType = 'none' | 'distance' | 'time';
+export type RacePacingStrategy = 'none' | 'even' | 'negative_split';
 
 export interface WorkoutGoalConfig {
   type: WorkoutGoalType;
   targetDistanceKm: number;
   targetDurationMin: number;
   halfwayAlert: boolean;
+  pacingStrategy?: RacePacingStrategy;
+  targetFinishMin?: number;
 }
 
 export interface WorkoutGoalSnapshot {
@@ -145,6 +185,9 @@ export interface WorkoutGoalSnapshot {
   remainingMeters: number | null;
   remainingMs: number | null;
   estimatedFinishSec: number | null;
+  strategyTargetPaceSecPerKm?: number | null;
+  strategyKmNumber?: number | null;
+  pacingStrategy?: RacePacingStrategy;
   halfwayReached: boolean;
   goalReached: boolean;
   label: string;
@@ -157,6 +200,8 @@ export const DEFAULT_WORKOUT_GOAL: Readonly<WorkoutGoalConfig> = Object.freeze({
   targetDistanceKm: 5,
   targetDurationMin: 30,
   halfwayAlert: true,
+  pacingStrategy: 'none',
+  targetFinishMin: 30,
 });
 
 export function normalizeWorkoutGoalConfig(
@@ -175,13 +220,48 @@ export function normalizeWorkoutGoalConfig(
   const targetDurationMin = Number.isFinite(durRaw)
     ? Math.max(5, Math.min(360, Math.round(durRaw)))
     : base.targetDurationMin;
+  const pacingStrategy: RacePacingStrategy =
+    partial?.pacingStrategy === 'even' ||
+    partial?.pacingStrategy === 'negative_split' ||
+    partial?.pacingStrategy === 'none'
+      ? partial.pacingStrategy
+      : base.pacingStrategy ?? 'none';
+  const finRaw = Number(partial?.targetFinishMin);
+  const targetFinishMin = Number.isFinite(finRaw)
+    ? Math.max(5, Math.min(360, Math.round(finRaw)))
+    : base.targetFinishMin ?? 30;
   return {
     type,
     targetDistanceKm,
     targetDurationMin,
     halfwayAlert:
       typeof partial?.halfwayAlert === 'boolean' ? partial.halfwayAlert : base.halfwayAlert,
+    pacingStrategy,
+    targetFinishMin,
   };
+}
+
+/**
+ * Computes the target pace (sec/km) for a given 1-based kilometer index under Even or Negative Split strategy.
+ * Negative split starts +3% slower on KM 1 (preventing early overpacing) and linearly progresses to -3% faster on the final KM.
+ */
+export function computeStrategyTargetPaceForKm(
+  targetDistanceKm: number,
+  targetFinishMin: number,
+  currentKmIndex: number,
+  strategy: RacePacingStrategy
+): number | null {
+  if (strategy === 'none' || targetDistanceKm < 1 || targetFinishMin <= 0) return null;
+  const avgPaceSec = (targetFinishMin * 60) / targetDistanceKm;
+  if (strategy === 'even' || targetDistanceKm < 2) {
+    return Math.round(avgPaceSec);
+  }
+  const totalKms = Math.max(2, Math.ceil(targetDistanceKm));
+  const clampedKm = Math.max(1, Math.min(totalKms, Math.floor(currentKmIndex)));
+  // Progress fraction from 0 (KM 1) to 1 (final KM); factor goes from +0.03 to -0.03
+  const t = (clampedKm - 1) / (totalKms - 1);
+  const factor = 1 + 0.03 * (1 - 2 * t);
+  return Math.round(avgPaceSec * factor);
 }
 
 /**
@@ -239,6 +319,17 @@ export function computeWorkoutGoalSnapshot(
       currentPaceSecPerKm,
       avgPaceSecPerKm
     );
+    const currentKmNumber = Math.min(
+      Math.max(1, Math.ceil(cfg.targetDistanceKm)),
+      Math.floor(movingDistanceMeters / 1000) + 1
+    );
+    const strategy = cfg.pacingStrategy ?? 'none';
+    const strategyTargetPaceSecPerKm = computeStrategyTargetPaceForKm(
+      cfg.targetDistanceKm,
+      cfg.targetFinishMin ?? 30,
+      currentKmNumber,
+      strategy
+    );
     return {
       type: 'distance',
       targetDistanceMeters: targetMeters,
@@ -247,6 +338,9 @@ export function computeWorkoutGoalSnapshot(
       remainingMeters,
       remainingMs: null,
       estimatedFinishSec,
+      strategyTargetPaceSecPerKm,
+      strategyKmNumber: strategy !== 'none' ? currentKmNumber : null,
+      pacingStrategy: strategy,
       halfwayReached: movingDistanceMeters >= targetMeters * 0.5,
       goalReached: movingDistanceMeters >= targetMeters,
       label: `${cfg.targetDistanceKm} km`,
@@ -279,6 +373,22 @@ export class GoalCoachTracker {
     this.halfwayTriggered = false;
     this.finalKickTriggered = false;
     this.goalTriggered = false;
+  }
+
+  serialize(): { halfwayTriggered: boolean; finalKickTriggered: boolean; goalTriggered: boolean } {
+    return {
+      halfwayTriggered: this.halfwayTriggered,
+      finalKickTriggered: this.finalKickTriggered,
+      goalTriggered: this.goalTriggered,
+    };
+  }
+
+  restore(
+    saved?: { halfwayTriggered?: boolean; finalKickTriggered?: boolean; goalTriggered?: boolean } | null
+  ): void {
+    this.halfwayTriggered = Boolean(saved?.halfwayTriggered);
+    this.finalKickTriggered = Boolean(saved?.finalKickTriggered);
+    this.goalTriggered = Boolean(saved?.goalTriggered);
   }
 
   evaluate(

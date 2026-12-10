@@ -190,7 +190,11 @@ function ActionControlsBase({
   );
 
   useEffect(() => {
-    if (countdownVal !== null && snap.state !== WORKOUT_STATES.READY) {
+    if (
+      countdownVal !== null &&
+      snap.state !== WORKOUT_STATES.READY &&
+      snap.state !== WORKOUT_STATES.IDLE
+    ) {
       cancelCountdown(snap.state !== WORKOUT_STATES.RECORDING);
     }
   }, [snap.state, countdownVal, cancelCountdown]);
@@ -210,7 +214,7 @@ function ActionControlsBase({
     }, 2400);
   }, []);
 
-  const handleStartClick = () => {
+  const handleStartClick = (timerOnly = false) => {
     if (
       snap.activityMode === ACTIVITY_MODES.WALK &&
       snap.stepSensor?.status === STEP_SENSOR_STATUS.PROMPT
@@ -218,7 +222,7 @@ function ActionControlsBase({
       void manager.requestMotionPermission();
     }
     if (!snap.uiPreferences?.countdownEnabled) {
-      manager.startWorkout();
+      manager.startWorkout({ timerOnly });
       return;
     }
 
@@ -235,7 +239,7 @@ function ActionControlsBase({
         manager.playCountdownTick(remaining);
       } else {
         cancelCountdown();
-        manager.startWorkout();
+        manager.startWorkout({ timerOnly });
       }
     }, 1000);
   };
@@ -249,6 +253,10 @@ function ActionControlsBase({
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const canStart = snap.state === WORKOUT_STATES.READY && countdownVal === null;
+  const isDistanceInterval =
+    snap.activityMode === ACTIVITY_MODES.INTERVAL && snap.intervalConfig.unit === 'distance';
+  const showCoPilotBtn =
+    snap.state === WORKOUT_STATES.IDLE && countdownVal === null && !isDistanceInterval;
   const gpsAccSuffix =
     snap.state === WORKOUT_STATES.READY &&
     typeof snap.accuracyMeters === 'number' &&
@@ -290,18 +298,25 @@ function ActionControlsBase({
 
         <button
           type="button"
-          className={`quick-chip${!caps.speechSupported ? ' unsupported' : ''}`}
-          aria-pressed={voiceEnabled && caps.speechSupported}
+          className={`quick-chip${!(caps.audioSupported || caps.speechSupported) ? ' unsupported' : ''}`}
+          aria-pressed={voiceEnabled && (caps.audioSupported || caps.speechSupported)}
           onClick={() =>
             void manager.updateFeedbackPreferences({ voiceEnabled: !voiceEnabled })
           }
         >
           <i
-            className={voiceEnabled && caps.speechSupported ? 'ri-mic-line' : 'ri-mic-off-line'}
+            className={
+              voiceEnabled && (caps.audioSupported || caps.speechSupported)
+                ? 'ri-mic-line'
+                : 'ri-mic-off-line'
+            }
             aria-hidden="true"
           />
           <span>
-            {tr('Voice:', 'Suara:')} <strong>{!caps.speechSupported ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}</strong>
+            {tr('Voice:', 'Suara:')}{' '}
+            <strong>
+              {!(caps.audioSupported || caps.speechSupported) ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}
+            </strong>
           </span>
         </button>
 
@@ -355,16 +370,26 @@ function ActionControlsBase({
           {tr('Hold finish button for 1.5 seconds to end workout.', 'Tahan tombol selesai 1,5 detik untuk mengakhiri latihan.')}
         </div>
 
-        <div className="controls-row" hidden={!isPreRun}>
+        <div className="controls-row controls-prerun-stack" hidden={!isPreRun}>
           <button
             type="button"
             className="btn btn-primary"
             disabled={!canStart}
-            onClick={handleStartClick}
+            onClick={() => handleStartClick(false)}
           >
             <i className="ri-play-fill" aria-hidden="true" />
             <span>{startLabel}</span>
           </button>
+          {showCoPilotBtn && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact copilot-start-btn"
+              onClick={() => handleStartClick(true)}
+            >
+              <i className="ri-headphone-line" aria-hidden="true" />
+              <span>{tr('Co-Pilot Mode (Timer & Audio Only)', 'Mode Co-Pilot (Timer & Audio Saja)')}</span>
+            </button>
+          )}
         </div>
 
         <div
@@ -472,7 +497,9 @@ export const ActionControls = memo(ActionControlsBase, (prev, next) => {
     prev.onUnlockScreen === next.onUnlockScreen &&
     prev.onRequestPausedFinish === next.onRequestPausedFinish &&
     a.state === b.state &&
+    a.isTimerOnly === b.isTimerOnly &&
     a.activityMode === b.activityMode &&
+    a.intervalConfig.unit === b.intervalConfig.unit &&
     a.gpsPermissionStatus === b.gpsPermissionStatus &&
     a.accuracyMeters === b.accuracyMeters &&
     a.stepSensor?.status === b.stepSensor?.status &&

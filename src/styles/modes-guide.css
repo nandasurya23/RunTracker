@@ -118,6 +118,112 @@
   text-align: center;
 }
 
+.coach-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  padding: 2px 0;
+}
+
+.coach-quick-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.coach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.coach-chip.active {
+  border-color: var(--color-accent-primary);
+  background-color: var(--color-accent-tint);
+  color: var(--color-text-primary);
+}
+
+.coach-chip.active i {
+  color: var(--color-accent-primary);
+}
+
+.controls-prerun-stack {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.copilot-start-btn {
+  width: 100%;
+  min-height: 38px;
+  font-size: 12.5px;
+}
+
+.recovery-insight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-elevated);
+}
+
+.recovery-insight-card.tone-good {
+  border-color: rgba(0, 220, 130, 0.35);
+}
+
+.recovery-insight-card.tone-caution {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.recovery-insight-card.tone-rest {
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.recovery-insight-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.recovery-insight-card.tone-good .recovery-insight-top i {
+  color: var(--color-accent-primary);
+}
+
+.recovery-insight-card.tone-caution .recovery-insight-top i {
+  color: var(--color-semantic-warning);
+}
+
+.recovery-insight-card.tone-rest .recovery-insight-top i {
+  color: var(--color-semantic-danger);
+}
+
+.recovery-insight-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.recovery-insight-note {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+}
+
 .interval-guide-card {
   display: flex;
   flex-direction: column;

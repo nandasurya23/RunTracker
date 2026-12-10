@@ -25,6 +25,7 @@ interface ModeAndIntervalControlsProps {
   manager: WorkoutManager;
   onOpenRunWalkSheet: () => void;
   onOpenStructuredSheet: () => void;
+  onOpenCoachSettings: (tab: 'audio' | 'workout') => void;
 }
 
 function ModeAndIntervalControlsBase({
@@ -32,6 +33,7 @@ function ModeAndIntervalControlsBase({
   manager,
   onOpenRunWalkSheet,
   onOpenStructuredSheet,
+  onOpenCoachSettings,
 }: ModeAndIntervalControlsProps) {
   const { tr } = useI18n();
   const isPreRun =
@@ -166,6 +168,66 @@ function ModeAndIntervalControlsBase({
       </section>
 
       <section
+        className="coach-quick-bar"
+        aria-label={tr('Quick Coach Setup', 'Pengaturan Cepat Coach')}
+        hidden={!isPreRun}
+      >
+        <button
+          type="button"
+          className={`coach-chip${snap.workoutGoal.type !== 'none' ? ' active' : ''}`}
+          onClick={() => onOpenCoachSettings('workout')}
+        >
+          <i className="ri-flag-2-line" aria-hidden="true" />
+          <span className="tabular-nums">
+            {snap.workoutGoal.type === 'distance'
+              ? `${snap.workoutGoal.targetDistanceKm} km`
+              : snap.workoutGoal.type === 'time'
+                ? `${snap.workoutGoal.targetDurationMin}m`
+                : tr('Goal', 'Target')}
+          </span>
+        </button>
+
+        {snap.activityMode === ACTIVITY_MODES.RUN && (
+          <button
+            type="button"
+            className={`coach-chip${snap.paceGuardrail.enabled ? ' active' : ''}`}
+            onClick={() => onOpenCoachSettings('workout')}
+          >
+            <i className="ri-shield-check-line" aria-hidden="true" />
+            <span className="tabular-nums">
+              {snap.paceGuardrail.enabled
+                ? `${formatPaceShort(snap.paceGuardrail.minPaceSecPerKm)}–${formatPaceShort(snap.paceGuardrail.maxPaceSecPerKm)}`
+                : tr('Pace Zone', 'Zona Pace')}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`coach-chip${snap.virtualPacer.enabled ? ' active' : ''}`}
+          onClick={() => onOpenCoachSettings('workout')}
+        >
+          <i className="ri-ghost-line" aria-hidden="true" />
+          <span className="tabular-nums">
+            {snap.virtualPacer.enabled
+              ? `Pacer ${formatPaceShort(snap.virtualPacer.targetPaceSecPerKm)}`
+              : 'Pacer'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`coach-chip${snap.metronome.enabled ? ' active' : ''}`}
+          onClick={() => onOpenCoachSettings('audio')}
+        >
+          <i className="ri-pulse-line" aria-hidden="true" />
+          <span className="tabular-nums">
+            {snap.metronome.enabled ? `${snap.metronome.spm} SPM` : tr('Metronome', 'Metronom')}
+          </span>
+        </button>
+      </section>
+
+      <section
         className="runwalk-setup-strip"
         aria-label="Run-Walk Guide Setup"
         hidden={!showRunWalkSetup}
@@ -230,7 +292,7 @@ function ModeAndIntervalControlsBase({
               type="button"
               className="preset-pill"
               aria-pressed={ivCfg.presetId === preset.id}
-              onClick={() => void manager.updateIntervalConfig(preset)}
+              onClick={() => void manager.updateIntervalConfig({ ...preset, customSteps: [] })}
             >
               {preset.label}
             </button>
@@ -238,7 +300,7 @@ function ModeAndIntervalControlsBase({
           <button
             type="button"
             className="preset-pill preset-pill-custom"
-            aria-pressed={ivCfg.presetId === 'custom'}
+            aria-pressed={ivCfg.presetId === 'custom' || ivCfg.presetId === 'custom_steps'}
             onClick={onOpenStructuredSheet}
           >
             <i className="ri-sliders-horizontal-line" aria-hidden="true" />
@@ -246,11 +308,20 @@ function ModeAndIntervalControlsBase({
           </button>
         </div>
         <div className="runwalk-setup-summary tabular-nums">
-          Warm {formatDurationCompact(ivCfg.warmupDurationSec)} •{' '}
-          {ivCfg.unit === 'distance'
-            ? `Work ${ivCfg.workDistanceMeters ?? 400}m / Rec ${ivCfg.recoveryDistanceMeters ?? 200}m`
-            : `Work ${formatDurationCompact(ivCfg.workDurationSec)} / Rec ${formatDurationCompact(ivCfg.recoveryDurationSec)}`}{' '}
-          × {ivCfg.targetRounds} • Cool {formatDurationCompact(ivCfg.cooldownDurationSec)}
+          {ivCfg.customSteps && ivCfg.customSteps.length > 0 ? (
+            <>
+              {tr('Custom Multi-Step', 'Multi-Step Kustom')} • {ivCfg.customSteps.length}{' '}
+              {tr('steps', 'step')}
+            </>
+          ) : (
+            <>
+              Warm {formatDurationCompact(ivCfg.warmupDurationSec)} •{' '}
+              {ivCfg.unit === 'distance'
+                ? `Work ${ivCfg.workDistanceMeters ?? 400}m / Rec ${ivCfg.recoveryDistanceMeters ?? 200}m`
+                : `Work ${formatDurationCompact(ivCfg.workDurationSec)} / Rec ${formatDurationCompact(ivCfg.recoveryDurationSec)}`}{' '}
+              × {ivCfg.targetRounds} • Cool {formatDurationCompact(ivCfg.cooldownDurationSec)}
+            </>
+          )}
         </div>
       </section>
 
@@ -363,10 +434,10 @@ function ModeAndIntervalControlsBase({
             {structured.tempoZone && (
               <span className={`tempo-zone-pill zone-${structured.tempoZone}`}>
                 {structured.tempoZone === 'on_pace'
-                  ? 'ON PACE'
+                  ? tr('ON PACE', 'PACE PAS')
                   : structured.tempoZone === 'too_fast'
-                    ? 'TOO FAST'
-                    : 'TOO SLOW'}
+                    ? tr('TOO FAST', 'KECEPATAN')
+                    : tr('TOO SLOW', 'TERLALU PELAN')}
               </span>
             )}
           </div>
@@ -379,21 +450,21 @@ function ModeAndIntervalControlsBase({
             <div className="interval-meta-right">
               <span className="interval-next-label tabular-nums">
                 {structured.nextPhase === INTERVAL_PHASES.COMPLETE
-                  ? 'Final stretch'
+                  ? tr('Final stretch', 'Tahap akhir')
                   : structured.nextPhaseDistanceMeters && structured.nextPhaseDistanceMeters > 0
-                    ? `Next: ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
-                    : `Next: ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
+                    ? `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
+                    : `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
               </span>
               <span className="interval-phase-cue">
                 {structured.phase === INTERVAL_PHASES.WORK
-                  ? 'Push hard — stay strong!'
+                  ? tr('Push hard — stay strong!', 'Pacu kuat — tetap fokus!')
                   : structured.phase === INTERVAL_PHASES.RECOVERY
-                    ? 'Easy jog to recover'
+                    ? tr('Easy jog to recover', 'Jogging santai untuk pulih')
                     : structured.phase === INTERVAL_PHASES.TEMPO
-                      ? 'Hold steady tempo pace'
+                      ? tr('Hold steady tempo pace', 'Jaga pace tempo tetap stabil')
                       : structured.phase === INTERVAL_PHASES.WARMUP
-                        ? 'Easy warm-up pace'
-                        : 'Walk/jog easy to cool down'}
+                        ? tr('Easy warm-up pace', 'Pemanasan dengan pace santai')
+                        : tr('Walk/jog easy to cool down', 'Jalan/jogging santai pendinginan')}
               </span>
             </div>
           </div>
@@ -415,6 +486,7 @@ export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, 
   if (
     prev.onOpenRunWalkSheet !== next.onOpenRunWalkSheet ||
     prev.onOpenStructuredSheet !== next.onOpenStructuredSheet ||
+    prev.onOpenCoachSettings !== next.onOpenCoachSettings ||
     a.state !== b.state ||
     a.activityMode !== b.activityMode
   ) {
@@ -429,7 +501,11 @@ export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, 
     return (
       a.runWalkConfig === b.runWalkConfig &&
       a.intervalConfig === b.intervalConfig &&
-      a.tempoConfig === b.tempoConfig
+      a.tempoConfig === b.tempoConfig &&
+      a.workoutGoal === b.workoutGoal &&
+      a.paceGuardrail === b.paceGuardrail &&
+      a.virtualPacer === b.virtualPacer &&
+      a.metronome === b.metronome
     );
   }
   return false;

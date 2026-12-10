@@ -88,6 +88,7 @@ export interface SessionOpsHost {
   userMutatedBeforeInit: boolean;
   uiPreferences: UiPreferences;
   sessionId: string | null;
+  isTimerOnly: boolean;
   startedAtMs: number | null;
   finishedAtMs: number | null;
   lastActiveSegmentStartMs: number | null;
@@ -104,6 +105,7 @@ export interface SessionOpsHost {
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
+  shoeId?: string | null;
   dirtySnapshot: boolean;
   trackPoints: TrackPoint[];
   bufferedPoints: TrackPoint[];
@@ -216,8 +218,8 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
   }
   host.emit();
 
-  // Load saved history asynchronously in background so first-paint & GPS lock are never delayed
-  void host.storageManager.listCompletedActivities().then((list) => {
+  // Load saved history metadata asynchronously (lazy-loading GPS segments on detail open to save RAM)
+  void host.storageManager.listCompletedActivities({ includeSegments: false }).then((list) => {
     host.savedActivities = list;
     host.historyVersion += 1;
     host.emit();
@@ -239,6 +241,7 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
   host.revision += 1;
   const record = createActiveSessionRecord({
     activityMode: host.activityMode,
+    isTimerOnly: host.isTimerOnly,
     sessionId: flushSessionId,
     state: host.state,
     startedAtMs: host.startedAtMs,
@@ -255,6 +258,10 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     elevationGainMeters: host.elevationTracker.getGainMeters(),
     lastLapBoundaryMovingMs: host.lastLapBoundaryMovingMs,
     lastBreathCheckIndex: host.lastBreathCheckIndex,
+    lastPacerCheckIndex: host.lastPacerCheckIndex,
+    lastHydrationCheckIndex: host.lastHydrationCheckIndex,
+    lastSplitCueIndex: host.lastSplitCueIndex,
+    goalCoachState: host.goalCoachTracker.serialize(),
     effortRating: host.effortRating,
     runWalkConfig: host.runWalkConfig,
     intervalState: host.intervalGuide.serialize() as unknown as Record<string, unknown>,
@@ -295,6 +302,7 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       laps: host.laps,
       elevationGainMeters: host.elevationTracker.getGainMeters(),
       effortRating: host.effortRating,
+      shoeId: host.shoeId ?? null,
       runWalkConfig: host.runWalkConfig,
       intervalSplits: host.intervalSplits,
       phaseSummary: host.phaseSummary,
@@ -302,7 +310,9 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
     });
     const res = await host.storageManager.saveCompletedActivity(record);
     if (res.ok) {
-      host.savedActivities = await host.storageManager.listCompletedActivities();
+      host.savedActivities = await host.storageManager.listCompletedActivities({
+        includeSegments: false,
+      });
       host.historyVersion += 1;
       host.resetSessionFields();
       host.state =
@@ -418,6 +428,7 @@ export async function runRecoverSession(
     }
 
     host.sessionId = h.sessionId;
+    host.isTimerOnly = h.isTimerOnly;
     host.startedAtMs = h.startedAtMs;
     host.accumulatedMovingTimeMs = h.accumulatedMovingTimeMs;
     host.accumulatedPausedTimeMs = h.accumulatedPausedTimeMs;
@@ -428,6 +439,10 @@ export async function runRecoverSession(
     host.laps = h.laps;
     host.lastLapBoundaryMovingMs = h.lastLapBoundaryMovingMs;
     host.lastBreathCheckIndex = h.lastBreathCheckIndex;
+    host.lastPacerCheckIndex = h.lastPacerCheckIndex;
+    host.lastHydrationCheckIndex = h.lastHydrationCheckIndex;
+    host.lastSplitCueIndex = h.lastSplitCueIndex;
+    host.goalCoachTracker.restore(h.goalCoachState);
     host.effortRating = h.effortRating;
     host.revision = h.revision;
     host.trackPoints = h.trackPoints;
@@ -446,7 +461,7 @@ export async function runRecoverSession(
     }
 
     host.state = WORKOUT_STATES.PAUSED;
-    if (host.gpsSupported) host.startGpsWatcher();
+    if (host.gpsSupported && !host.isTimerOnly) host.startGpsWatcher();
     host.startTimers();
     host.showBanner(
       {
@@ -524,6 +539,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
   return {
     state: host.state,
     isAutoPaused: host.autoPause.isAutoPaused,
+    isTimerOnly: host.isTimerOnly,
     activityMode: host.activityMode,
     runWalkConfig: host.runWalkConfig,
     intervalConfig: host.intervalConfig,
@@ -546,6 +562,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     gpsPermissionStatus: host.gpsPermissionStatus,
     gpsError: host.gpsError,
     gpsStale:
+      !host.isTimerOnly &&
       host.gpsSupported &&
       host.gpsPermissionStatus !== 'denied' &&
       host.lastGpsUpdateMs !== null &&
@@ -580,6 +597,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     intervalSplits: host.state === WORKOUT_STATES.FINISHED ? host.intervalSplits : intervalSnap?.intervalSplits || structuredSnap?.splits || [],
     phaseSummary: host.state === WORKOUT_STATES.FINISHED ? host.phaseSummary : intervalSnap?.phaseSummary || null,
     effortRating: host.effortRating,
+    shoeId: host.shoeId ?? null,
     steps: stepSnap.steps,
     stepSensor: stepSnap,
     segments: host.cachedSegments,

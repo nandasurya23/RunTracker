@@ -267,4 +267,38 @@ describe('workout-manager', () => {
     await Promise.all([initPromise, prefPromise]);
     expect(wm.getSnapshot().uiPreferences.daylightMode).toBe(true);
   });
+
+  it('supports Timer-Only Co-Pilot mode from IDLE without GPS and blocks distance intervals', async () => {
+    const mocks = createMocks();
+    const wm = new WorkoutManager({
+      gpsWatcher: mocks.gpsWatcher,
+      audioManager: mocks.audioManager,
+      storageManager: mocks.storageManager,
+      stepCounter: mocks.stepCounter,
+    });
+    await wm.init();
+    expect(wm.getSnapshot().state).toBe(WORKOUT_STATES.IDLE);
+
+    // Distance-based interval must be blocked in timerOnly mode
+    await wm.setActivityMode('interval');
+    await wm.updateIntervalConfig({ unit: 'distance', workDistanceMeters: 400 });
+    expect(wm.startWorkout({ timerOnly: true })).toBe(false);
+    expect(wm.getSnapshot().state).toBe(WORKOUT_STATES.IDLE);
+
+    // Run-Walk starts cleanly in Timer-Only Co-Pilot mode without waiting for GPS
+    await wm.setActivityMode('run_walk');
+    expect(wm.startWorkout({ timerOnly: true })).toBe(true);
+    expect(wm.getSnapshot().state).toBe(WORKOUT_STATES.RECORDING);
+    expect(wm.getSnapshot().isTimerOnly).toBe(true);
+
+    // Stray GPS positions must be ignored during Timer-Only recording
+    mocks.emitPosition({ lat: -6.2, lng: 106.8, accuracy: 8, timestampMs: Date.now() });
+    mocks.emitPosition({ lat: -6.201, lng: 106.8, accuracy: 8, timestampMs: Date.now() + 2000 });
+    expect(wm.getSnapshot().movingDistanceMeters).toBe(0);
+    expect(wm.getSnapshot().pointCount).toBe(0);
+
+    wm.finishWorkout();
+    expect(wm.getSnapshot().state).toBe(WORKOUT_STATES.FINISHED);
+    wm.destroy();
+  });
 });

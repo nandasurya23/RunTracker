@@ -131,6 +131,7 @@ export interface ActiveSessionRecord {
   id?: 'current' | string;
   schemaVersion?: number;
   activityMode?: string;
+  isTimerOnly?: boolean;
   sessionId: string;
   status: string;
   startedAtMs: number | null;
@@ -148,6 +149,14 @@ export interface ActiveSessionRecord {
   laps: unknown[];
   lastCompletedLapBoundaryMs?: number;
   lastBreathCheckIndex?: number;
+  lastPacerCheckIndex?: number;
+  lastHydrationCheckIndex?: number;
+  lastSplitCueIndex?: number;
+  goalCoachState?: {
+    halfwayTriggered: boolean;
+    finalKickTriggered: boolean;
+    goalTriggered: boolean;
+  } | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalState?: unknown | null;
@@ -189,6 +198,7 @@ export interface CompletedActivity {
   laps?: unknown[];
   elevationGainMeters?: number | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  shoeId?: string | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalSplits?: unknown[];
   phaseSummary?: unknown | null;

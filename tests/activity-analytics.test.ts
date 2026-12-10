@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeTrainingStats } from '@/lib/activity-analytics';
+import { computeRecoveryInsight, computeTrainingStats } from '@/lib/activity-analytics';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
 
 function makeActivity(overrides: Partial<SavedActivityRecord>): SavedActivityRecord {
@@ -17,7 +17,7 @@ function makeActivity(overrides: Partial<SavedActivityRecord>): SavedActivityRec
     steps: null,
     stepSource: 'unavailable',
     laps: overrides.laps ?? [],
-    effortRating: null,
+    effortRating: overrides.effortRating ?? null,
     runWalkConfig: null,
     intervalSplits: [],
     phaseSummary: null,
@@ -75,5 +75,66 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
     expect(stats.prs.fastest5k).toBeNull();
     expect(stats.prs.fastest10k).toBeNull();
     expect(stats.prs.longestRun).toBeNull();
+  });
+
+  it('excludes Walk activities from running PRs and uses fastest 5-lap sliding window for 5K PR', () => {
+    const now = new Date('2026-12-09T12:00:00Z').getTime();
+    const walkAct = makeActivity({
+      id: 'walk-10k',
+      activityMode: 'walk',
+      startedAtMs: now - 10000,
+      distanceMeters: 10000,
+      movingTimeMs: 4000000,
+    });
+    // 6 km run: KM 1 slow warmup (6:00), KM 2-6 fast 5K (5x 4:30 = 22:30 = 1350s)
+    const lapPaces = [360, 270, 270, 270, 270, 270];
+    const run6k = makeActivity({
+      id: 'run-6k',
+      activityMode: 'run',
+      startedAtMs: now - 5000,
+      distanceMeters: 6000,
+      movingTimeMs: lapPaces.reduce((s, p) => s + p * 1000, 0),
+      laps: lapPaces.map((p, idx) => ({
+        lapNumber: idx + 1,
+        targetDistanceMeters: (idx + 1) * 1000,
+        lapDistanceMeters: 1000,
+        splitDurationMs: p * 1000,
+        splitPaceSecPerKm: p,
+        cumulativeMovingTimeMs: (idx + 1) * p * 1000,
+        completedAtMs: now - 5000 + (idx + 1) * p * 1000,
+      })),
+    });
+
+    const stats = computeTrainingStats([walkAct, run6k], now);
+    expect(stats.prs.longestRun?.activityId).toBe('run-6k');
+    expect(stats.prs.fastest10k).toBeNull();
+    expect(stats.prs.fastest5k?.activityId).toBe('run-6k');
+    expect(stats.prs.fastest5k?.valueLabel).toBe('22:30');
+  });
+
+  it('computes honest RPE & mileage-based recovery insights', () => {
+    const now = new Date('2026-12-09T12:00:00Z').getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    // 2 hard sessions in 3 days -> rest recommended
+    const hardRuns = [
+      makeActivity({ id: 'h1', startedAtMs: now - dayMs, effortRating: 'hard' }),
+      makeActivity({ id: 'h2', startedAtMs: now - 2 * dayMs, effortRating: 'hard' }),
+    ];
+    expect(computeRecoveryInsight(hardRuns, now)?.tone).toBe('rest');
+
+    // Volume spike > 25% over previous week -> caution
+    const spikeRuns = [
+      makeActivity({ id: 'p1', startedAtMs: now - 10 * dayMs, distanceMeters: 8000, effortRating: 'easy' }),
+      makeActivity({ id: 'c1', startedAtMs: now - dayMs, distanceMeters: 12000, effortRating: 'easy' }),
+    ];
+    expect(computeRecoveryInsight(spikeRuns, now)?.tone).toBe('caution');
+
+    // Balanced easy load -> good
+    const balancedRuns = [
+      makeActivity({ id: 'e1', startedAtMs: now - 2 * dayMs, distanceMeters: 5000, effortRating: 'easy' }),
+      makeActivity({ id: 'e2', startedAtMs: now - 5 * dayMs, distanceMeters: 5000, effortRating: 'moderate' }),
+    ];
+    expect(computeRecoveryInsight(balancedRuns, now)?.tone).toBe('good');
   });
 });

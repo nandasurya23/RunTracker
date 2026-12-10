@@ -41,6 +41,57 @@ export const RUN_WALK_PRESETS = Object.freeze({
   '5_1': { id: '5_1', label: '5m / 1m', runDurationSec: 300, walkDurationSec: 60 },
 } as const);
 
+export interface BeginnerLadderStage {
+  stage: number;
+  label: string;
+  runDurationSec: number;
+  walkDurationSec: number;
+  targetRounds: number;
+  cooldownDurationSec: number;
+}
+
+export const BEGINNER_5K_LADDER: readonly BeginnerLadderStage[] = Object.freeze([
+  { stage: 1, label: 'Wk 1 · 1m/1m ×10', runDurationSec: 60, walkDurationSec: 60, targetRounds: 10, cooldownDurationSec: 180 },
+  { stage: 2, label: 'Wk 2 · 2m/1m ×8', runDurationSec: 120, walkDurationSec: 60, targetRounds: 8, cooldownDurationSec: 180 },
+  { stage: 3, label: 'Wk 3 · 3m/1m ×7', runDurationSec: 180, walkDurationSec: 60, targetRounds: 7, cooldownDurationSec: 180 },
+  { stage: 4, label: 'Wk 4 · 5m/1m ×5', runDurationSec: 300, walkDurationSec: 60, targetRounds: 5, cooldownDurationSec: 180 },
+  { stage: 5, label: 'Wk 5 · 8m/1m ×4', runDurationSec: 480, walkDurationSec: 60, targetRounds: 4, cooldownDurationSec: 180 },
+  { stage: 6, label: 'Wk 6 · 10m/1m ×3', runDurationSec: 600, walkDurationSec: 60, targetRounds: 3, cooldownDurationSec: 180 },
+]);
+
+/**
+ * Recommends the beginner's current 0-to-5K Run-Walk ladder stage based on
+ * completed comfortable (non-hard, >= 10 min) Run-Walk sessions (3 sessions per stage).
+ */
+export function computeRunWalkProgression(
+  activities: ReadonlyArray<{
+    activityMode?: string;
+    movingTimeMs?: number;
+    effortRating?: string | null;
+  }>
+): {
+  completedSessions: number;
+  recommendedStage: BeginnerLadderStage;
+  sessionsInCurrentStage: number;
+} {
+  let completed = 0;
+  for (const act of activities) {
+    if (
+      act.activityMode === ACTIVITY_MODES.RUN_WALK &&
+      (act.movingTimeMs || 0) >= 600_000 &&
+      act.effortRating !== 'hard'
+    ) {
+      completed += 1;
+    }
+  }
+  const stageIdx = Math.min(BEGINNER_5K_LADDER.length - 1, Math.floor(completed / 3));
+  return {
+    completedSessions: completed,
+    recommendedStage: BEGINNER_5K_LADDER[stageIdx],
+    sessionsInCurrentStage: completed % 3,
+  };
+}
+
 export interface RunWalkConfig {
   presetId: string;
   runDurationSec: number;

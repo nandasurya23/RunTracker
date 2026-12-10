@@ -103,6 +103,9 @@ export function computeTrainingStats(
     curWk.count += 1;
     weekMap.set(wk, curWk);
 
+    const isWalk = act.activityMode === 'walk';
+    if (isWalk) continue;
+
     if (dist > longestDist) {
       longestDist = dist;
       longestId = act.id;
@@ -132,9 +135,30 @@ export function computeTrainingStats(
       }
     }
 
-    // Best 5K & 10K from activities reaching the target distance
+    // Best 5K & 10K: prefer fastest consecutive 5/10 auto-lap sliding window when available,
+    // falling back to whole-run pace only for legacy/imported runs without full 1 KM laps.
+    const findFastestLapWindowMs = (windowKm: number): number | null => {
+      if (fullAutoLaps.length < windowKm) return null;
+      let bestWin = Infinity;
+      for (let i = 0; i <= fullAutoLaps.length - windowKm; i += 1) {
+        let sumMs = 0;
+        let valid = true;
+        for (let j = i; j < i + windowKm; j += 1) {
+          const dMs = fullAutoLaps[j].splitDurationMs;
+          if (typeof dMs !== 'number' || !Number.isFinite(dMs) || dMs <= 0) {
+            valid = false;
+            break;
+          }
+          sumMs += dMs;
+        }
+        if (valid && sumMs < bestWin) bestWin = sumMs;
+      }
+      return bestWin < Infinity ? bestWin : null;
+    };
+
     if (dist >= 5000 && movingMs > 0) {
-      const est5kMs = (movingMs / dist) * 5000;
+      const win5kMs = findFastestLapWindowMs(5);
+      const est5kMs = win5kMs ?? (movingMs / dist) * 5000;
       const pace = est5kMs / 1000 / 5;
       if (pace > 140 && est5kMs < best5kTimeMs) {
         best5kTimeMs = est5kMs;
@@ -143,7 +167,8 @@ export function computeTrainingStats(
       }
     }
     if (dist >= 10000 && movingMs > 0) {
-      const est10kMs = (movingMs / dist) * 10000;
+      const win10kMs = findFastestLapWindowMs(10);
+      const est10kMs = win10kMs ?? (movingMs / dist) * 10000;
       const pace = est10kMs / 1000 / 10;
       if (pace > 150 && est10kMs < best10kTimeMs) {
         best10kTimeMs = est10kMs;
@@ -203,5 +228,116 @@ export function computeTrainingStats(
           ? { valueLabel: `${(longestDist / 1000).toFixed(2)} km`, subLabel: 'Longest Session', activityId: longestId }
           : null,
     },
+  };
+}
+
+export type RecoveryInsightTone = 'good' | 'caution' | 'rest';
+
+export interface RecoveryInsight {
+  tone: RecoveryInsightTone;
+  titleEn: string;
+  titleId: string;
+  detailEn: string;
+  detailId: string;
+  easyPct: number | null;
+  hardCountLast7d: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Honest RPE & mileage-based Recovery Awareness (no fake HR/readiness claims).
+ * Evaluates recent Talk Test effort ratings and 7-day volume jumps to help prevent overtraining.
+ */
+export function computeRecoveryInsight(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  nowMs = Date.now()
+): RecoveryInsight | null {
+  if (!Array.isArray(activities) || activities.length === 0) return null;
+
+  const last3dCutoff = nowMs - 3 * DAY_MS;
+  const last7dCutoff = nowMs - 7 * DAY_MS;
+  const prev7dCutoff = nowMs - 14 * DAY_MS;
+
+  let distLast7d = 0;
+  let distPrev7d = 0;
+  let hardLast3d = 0;
+  let hardLast7d = 0;
+  let easyOrModLast14d = 0;
+  let ratedLast14d = 0;
+
+  for (const act of activities) {
+    const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
+    const dist = Math.max(0, act.distanceMeters || 0);
+    if (ts >= last7dCutoff) {
+      distLast7d += dist;
+    } else if (ts >= prev7dCutoff) {
+      distPrev7d += dist;
+    }
+
+    if (ts >= prev7dCutoff && act.effortRating) {
+      ratedLast14d += 1;
+      if (act.effortRating === 'hard') {
+        if (ts >= last7dCutoff) hardLast7d += 1;
+        if (ts >= last3dCutoff) hardLast3d += 1;
+      } else {
+        easyOrModLast14d += 1;
+      }
+    }
+  }
+
+  const easyPct = ratedLast14d > 0 ? Math.round((easyOrModLast14d / ratedLast14d) * 100) : null;
+
+  if (hardLast3d >= 2) {
+    return {
+      tone: 'rest',
+      titleEn: 'Recovery Recommended',
+      titleId: 'Disarankan Pemulihan',
+      detailEn: `${hardLast3d} Hard sessions in the last 3 days. Consider a rest day, Walk, or very Easy conversational jog next.`,
+      detailId: `${hardLast3d} sesi Berat dalam 3 hari terakhir. Pertimbangkan 1 hari istirahat, Walk, atau lari sangat santai berikutnya.`,
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
+
+  if (distPrev7d >= 5000 && distLast7d >= 10000 && distLast7d > distPrev7d * 1.25) {
+    const jumpPct = Math.round(((distLast7d - distPrev7d) / distPrev7d) * 100);
+    return {
+      tone: 'caution',
+      titleEn: `Weekly Volume Up +${jumpPct}%`,
+      titleId: `Volume Mingguan Naik +${jumpPct}%`,
+      detailEn: 'Your 7-day mileage jumped quickly. Keep your next run Easy (Talk Test) to protect joints and tendons.',
+      detailId: 'Jarak 7 hari terakhir naik cukup cepat. Jaga sesi berikutnya tetap Santai (Talk Test) agar aman dari cedera.',
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
+
+  if (ratedLast14d >= 3 && easyPct !== null && easyPct < 60) {
+    return {
+      tone: 'caution',
+      titleEn: 'High Intensity Mix',
+      titleId: 'Proporsi Latihan Berat Tinggi',
+      detailEn: `Only ${easyPct}% of recent rated runs felt Easy/Moderate. Aim for ~80% easy mileage to build aerobic endurance safely.`,
+      detailId: `Baru ${easyPct}% sesi terakhir terasa Santai/Sedang. Usahakan ~80% lari santai agar daya tahan aerobik berkembang aman.`,
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
+
+  return {
+    tone: 'good',
+    titleEn: 'Training Load Balanced',
+    titleId: 'Beban Latihan Seimbang',
+    detailEn:
+      ratedLast14d > 0
+        ? `${easyPct}% Easy/Moderate mix over 14 days. You look ready for your next Easy or Quality session.`
+        : 'Tag your post-run Effort (Talk Test) after workouts to unlock personalized recovery cues.',
+    detailId:
+      ratedLast14d > 0
+        ? `${easyPct}% sesi Santai/Sedang dalam 14 hari terakhir. Ritme latihanmu terjaga dengan baik.`
+        : 'Pilih rasa usaha (Talk Test) setelah lari untuk memantau keseimbangan pemulihanmu.',
+    easyPct,
+    hardCountLast7d: hardLast7d,
   };
 }

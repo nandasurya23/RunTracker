@@ -5,14 +5,19 @@ import { NumericStepperInput } from '@/components/NumericStepperInput';
 import { downloadBackupJson, parseAndValidateBackupJson } from '@/lib/backup-manager';
 import { useI18n } from '@/lib/i18n';
 import { METRONOME_PRESET_SPMS } from '@/engines/cadence-metronome';
-import { PACE_GUARDRAIL_PRESETS } from '@/engines/sportwatch-coach';
+import {
+  PACE_GUARDRAIL_PRESETS,
+  calibratePaceZonesFrom5k,
+  computeStrategyTargetPaceForKm,
+} from '@/engines/sportwatch-coach';
 import { formatPaceShort } from '@/lib/formatters';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 
-type SettingsTab = 'audio' | 'workout' | 'display';
+export type SettingsTab = 'audio' | 'workout' | 'display';
 
 interface FeedbackSettingsSheetProps {
   open: boolean;
+  initialTab?: SettingsTab;
   onClose: () => void;
   snap: WorkoutSnapshot;
   manager: WorkoutManager;
@@ -20,12 +25,14 @@ interface FeedbackSettingsSheetProps {
 
 export function FeedbackSettingsSheet({
   open,
+  initialTab = 'audio',
   onClose,
   snap,
   manager,
 }: FeedbackSettingsSheetProps) {
   const { tr } = useI18n();
-  const [tab, setTab] = useState<SettingsTab>('audio');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [calib5kMin, setCalib5kMin] = useState<number>(30);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
@@ -388,19 +395,81 @@ export function FeedbackSettingsSheet({
                         ))}
                       </div>
                       {goal.type === 'distance' && (
-                        <div className="rw-input-pair setting-inline-controls">
-                          <span>{tr('Target (KM)', 'Target (KM)')}</span>
-                          <NumericStepperInput
-                            value={goal.targetDistanceKm}
-                            min={1}
-                            max={50}
-                            step={0.5}
-                            allowDecimal
-                            ariaLabel="Target distance km"
-                            compact
-                            onChange={(km) => void manager.updateWorkoutGoal({ targetDistanceKm: km })}
-                          />
-                        </div>
+                        <>
+                          <div className="rw-input-pair setting-inline-controls">
+                            <span>{tr('Target (KM)', 'Target (KM)')}</span>
+                            <NumericStepperInput
+                              value={goal.targetDistanceKm}
+                              min={1}
+                              max={50}
+                              step={0.5}
+                              allowDecimal
+                              ariaLabel="Target distance km"
+                              compact
+                              onChange={(km) => void manager.updateWorkoutGoal({ targetDistanceKm: km })}
+                            />
+                          </div>
+                          <div className="setting-pill-row" role="group" aria-label="Race pacing strategy">
+                            <span className="setting-inline-label">{tr('Strategy', 'Strategi')}</span>
+                            {(
+                              [
+                                ['none', tr('Off', 'Mati')],
+                                ['even', tr('Even', 'Rata')],
+                                ['negative_split', 'Neg Split'],
+                              ] as const
+                            ).map(([strat, label]) => (
+                              <button
+                                key={strat}
+                                type="button"
+                                className="setting-pill-btn"
+                                aria-pressed={(goal.pacingStrategy ?? 'none') === strat}
+                                onClick={() => void manager.updateWorkoutGoal({ pacingStrategy: strat })}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          {(goal.pacingStrategy ?? 'none') !== 'none' && (
+                            <>
+                              <div className="rw-input-pair setting-inline-controls">
+                                <span>{tr('Finish Time (Min)', 'Target Waktu (Mnt)')}</span>
+                                <NumericStepperInput
+                                  value={goal.targetFinishMin ?? 30}
+                                  min={10}
+                                  max={360}
+                                  step={1}
+                                  ariaLabel="Target finish time minutes"
+                                  compact
+                                  onChange={(mins) =>
+                                    void manager.updateWorkoutGoal({ targetFinishMin: mins })
+                                  }
+                                />
+                              </div>
+                              <div className="setting-desc tabular-nums">
+                                {(() => {
+                                  const strat = goal.pacingStrategy ?? 'even';
+                                  const finMin = goal.targetFinishMin ?? 30;
+                                  const km1 = computeStrategyTargetPaceForKm(
+                                    goal.targetDistanceKm,
+                                    finMin,
+                                    1,
+                                    strat
+                                  );
+                                  const lastKmNum = Math.max(1, Math.ceil(goal.targetDistanceKm));
+                                  const kmLast = computeStrategyTargetPaceForKm(
+                                    goal.targetDistanceKm,
+                                    finMin,
+                                    lastKmNum,
+                                    strat
+                                  );
+                                  return strat === 'negative_split'
+                                    ? `KM 1: ${formatPaceShort(km1)}/km → KM ${lastKmNum}: ${formatPaceShort(kmLast)}/km`
+                                    : `${tr('Steady target', 'Target rata')}: ${formatPaceShort(km1)}/km`;
+                                })()}
+                              </div>
+                            </>
+                          )}
+                        </>
                       )}
                       {goal.type === 'time' && (
                         <div className="rw-input-pair setting-inline-controls">
@@ -456,6 +525,48 @@ export function FeedbackSettingsSheet({
                     </label>
                     {guardrail.enabled && (
                       <div className="setting-inline-stack">
+                        <div className="rw-input-pair setting-inline-controls">
+                          <span>{tr('Calibrate 5K (Min)', 'Kalibrasi 5K (Mnt)')}</span>
+                          <NumericStepperInput
+                            value={calib5kMin}
+                            min={15}
+                            max={55}
+                            step={1}
+                            ariaLabel="Recent or target 5K time minutes"
+                            compact
+                            onChange={setCalib5kMin}
+                          />
+                        </div>
+                        <div className="setting-pill-row" role="group" aria-label="Apply calibrated pace zone">
+                          {(() => {
+                            const zones = calibratePaceZonesFrom5k(calib5kMin * 60);
+                            return (
+                              [
+                                ['Easy', zones.easy],
+                                ['Steady', zones.steady],
+                                ['Tempo', zones.tempo],
+                              ] as const
+                            ).map(([label, band]) => (
+                              <button
+                                key={label}
+                                type="button"
+                                className="setting-pill-btn tabular-nums"
+                                aria-pressed={
+                                  guardrail.minPaceSecPerKm === band.minPaceSecPerKm &&
+                                  guardrail.maxPaceSecPerKm === band.maxPaceSecPerKm
+                                }
+                                onClick={() =>
+                                  void manager.updatePaceGuardrail({
+                                    minPaceSecPerKm: band.minPaceSecPerKm,
+                                    maxPaceSecPerKm: band.maxPaceSecPerKm,
+                                  })
+                                }
+                              >
+                                {label} {formatPaceShort(band.minPaceSecPerKm)}
+                              </button>
+                            ));
+                          })()}
+                        </div>
                         <div className="setting-pill-row" role="group" aria-label="Pace guardrail presets">
                           {Object.values(PACE_GUARDRAIL_PRESETS).map((pr) => (
                             <button
@@ -479,7 +590,7 @@ export function FeedbackSettingsSheet({
                         </div>
                         <div className="rw-time-inputs setting-inline-controls">
                           <div className="rw-input-pair">
-                            <span>{tr('Fast', 'Cepat')}</span>
+                            <span>{tr('Fast Min', 'Cepat Mnt')}</span>
                             <NumericStepperInput
                               value={Math.floor(guardrail.minPaceSecPerKm / 60)}
                               min={3}
@@ -495,7 +606,25 @@ export function FeedbackSettingsSheet({
                             />
                           </div>
                           <div className="rw-input-pair">
-                            <span>{tr('Slow', 'Pelan')}</span>
+                            <span>{tr('Fast Sec', 'Cepat Dtk')}</span>
+                            <NumericStepperInput
+                              value={guardrail.minPaceSecPerKm % 60}
+                              min={0}
+                              max={55}
+                              step={5}
+                              ariaLabel="Guardrail fastest pace seconds"
+                              compact
+                              onChange={(s) =>
+                                void manager.updatePaceGuardrail({
+                                  minPaceSecPerKm: Math.floor(guardrail.minPaceSecPerKm / 60) * 60 + s,
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className="rw-time-inputs setting-inline-controls">
+                          <div className="rw-input-pair">
+                            <span>{tr('Slow Min', 'Pelan Mnt')}</span>
                             <NumericStepperInput
                               value={Math.floor(guardrail.maxPaceSecPerKm / 60)}
                               min={4}
@@ -506,6 +635,22 @@ export function FeedbackSettingsSheet({
                               onChange={(m) =>
                                 void manager.updatePaceGuardrail({
                                   maxPaceSecPerKm: m * 60 + (guardrail.maxPaceSecPerKm % 60),
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="rw-input-pair">
+                            <span>{tr('Slow Sec', 'Pelan Dtk')}</span>
+                            <NumericStepperInput
+                              value={guardrail.maxPaceSecPerKm % 60}
+                              min={0}
+                              max={55}
+                              step={5}
+                              ariaLabel="Guardrail slowest pace seconds"
+                              compact
+                              onChange={(s) =>
+                                void manager.updatePaceGuardrail({
+                                  maxPaceSecPerKm: Math.floor(guardrail.maxPaceSecPerKm / 60) * 60 + s,
                                 })
                               }
                             />
@@ -728,13 +873,15 @@ export function FeedbackSettingsSheet({
                         type="button"
                         className="btn btn-secondary btn-compact"
                         onClick={() => {
-                          downloadBackupJson(snap.savedActivities);
-                          setBackupMsg(
-                            tr(
-                              `Exported ${snap.savedActivities.length} activities.`,
-                              `${snap.savedActivities.length} aktivitas berhasil diekspor.`
-                            )
-                          );
+                          void manager.exportFullActivitiesForBackup().then((fullList) => {
+                            downloadBackupJson(fullList);
+                            setBackupMsg(
+                              tr(
+                                `Exported ${fullList.length} activities.`,
+                                `${fullList.length} aktivitas berhasil diekspor.`
+                              )
+                            );
+                          });
                         }}
                       >
                         <i className="ri-download-2-line" aria-hidden="true" />

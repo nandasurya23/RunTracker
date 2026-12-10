@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'PACELINE — Mobile GPS Running Tracker',
+  title: 'PACELINE — Running Audio Coach & Pacing Companion',
   description:
-    'PACELINE mobile-first offline-resilient GPS running tracker with 1 KM auto laps, Run-Walk coach, and voice announcements.',
+    'PACELINE phone-only running audio coach & pacing companion with neural ID/EN voice, Run-Walk, Intervals, Pace Guardrail, Cadence Metronome, and GPX export.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

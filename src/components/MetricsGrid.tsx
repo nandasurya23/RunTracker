@@ -72,6 +72,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
             >
               {getModeLabel(snap.activityMode)}
             </span>
+            {hasSession && snap.isTimerOnly && (
+              <span className="pill pill-warning pill-compact">
+                {tr('CO-PILOT · NO GPS', 'CO-PILOT · TANPA GPS')}
+              </span>
+            )}
           </div>
           <div className="hero-card-actions">
             <button
@@ -102,11 +107,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         </div>
         <div className="hero-metric-row">
           <span className="metric-hero tabular-nums">
-            {formatDistanceKm(smoothDistanceMeters)}
+            {hasSession && snap.isTimerOnly ? '--.--' : formatDistanceKm(smoothDistanceMeters)}
           </span>
           <span className="metric-unit-hero">KM</span>
         </div>
-        <div className="km-progress-wrap" hidden={!hasSession}>
+        <div className="km-progress-wrap" hidden={!hasSession || snap.isTimerOnly}>
           <div className="km-progress-bar">
             <div className="km-progress-fill" style={{ width: `${kmPct.toFixed(1)}%` }} />
           </div>
@@ -154,6 +159,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
               <span>
                 {tr('Goal', 'Target')} {snap.workoutGoalStatus.label} ·{' '}
                 {Math.round(snap.workoutGoalStatus.progressPct)}%
+                {hasSession &&
+                snap.workoutGoalStatus.strategyTargetPaceSecPerKm &&
+                snap.workoutGoalStatus.strategyKmNumber
+                  ? ` · KM ${snap.workoutGoalStatus.strategyKmNumber} @ ${formatPaceShort(snap.workoutGoalStatus.strategyTargetPaceSecPerKm)}`
+                  : ''}
               </span>
             </span>
             <strong className="pacer-live-delta tabular-nums">

@@ -46,6 +46,7 @@ export interface GpsSessionHost {
   hiddenAtMs: number | null;
   userPosition: UserPosition | null;
   isOnline: boolean;
+  isTimerOnly?: boolean;
   sessionId: string | null;
   segmentIndex: number;
   pointSeq: number;
@@ -147,6 +148,7 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
 }
 
 export function checkGpsWatchdog(host: GpsSessionHost, nowMs: number): void {
+  if (host.isTimerOnly) return;
   const shouldWatch =
     host.state === WORKOUT_STATES.RECORDING ||
     (host.state === WORKOUT_STATES.IDLE &&
@@ -203,6 +205,9 @@ export function handleGpsError(host: GpsSessionHost, err: GpsErrorInfo): void {
 }
 
 export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition): void {
+  if (host.isTimerOnly && host.state === WORKOUT_STATES.RECORDING) {
+    return;
+  }
   const nowMs = Date.now();
   host.lastRawGpsCallbackMs = nowMs;
   host.gpsError = null;
@@ -256,6 +261,15 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   if (result.accepted && isRecording && result.point) {
     if (result.segmentBreak && result.point.segmentIndex > host.segmentIndex) {
       host.segmentIndex = result.point.segmentIndex;
+      host.showBanner(
+        {
+          eventType: 'GPS_GAP_RECOVERY',
+          tone: 'warning',
+          title: 'GPS Signal Reconnected',
+          detail: 'Signal paused in background or weak zone. New segment started without gap distance.',
+        },
+        5500
+      );
     }
     const smoothedAlt = host.elevationTracker.update(
       rawPos.altitudeMeters,

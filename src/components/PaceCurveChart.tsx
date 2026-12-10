@@ -17,7 +17,11 @@ interface PaceCurveChartProps {
 export function PaceCurveChart({ laps }: PaceCurveChartProps) {
   const { tr } = useI18n();
   const validLaps = laps.filter(
-    (l) => typeof l.splitPaceSecPerKm === 'number' && Number.isFinite(l.splitPaceSecPerKm) && l.splitPaceSecPerKm > 0
+    (l) =>
+      !l.isManual &&
+      typeof l.splitPaceSecPerKm === 'number' &&
+      Number.isFinite(l.splitPaceSecPerKm) &&
+      l.splitPaceSecPerKm > 0
   );
   if (validLaps.length < 2) return null;
 

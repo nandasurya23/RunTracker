@@ -9,6 +9,14 @@ import {
 
 export type IntervalUnit = 'time' | 'distance';
 
+export type CustomStepPhase = 'warmup' | 'work' | 'recovery' | 'tempo' | 'cooldown';
+
+export interface CustomWorkoutStep {
+  phase: CustomStepPhase;
+  durationSec: number;
+  distanceTargetMeters?: number;
+}
+
 export interface IntervalWorkoutConfig {
   presetId: string;
   unit?: IntervalUnit;
@@ -19,6 +27,138 @@ export interface IntervalWorkoutConfig {
   recoveryDistanceMeters?: number;
   targetRounds: number;
   cooldownDurationSec: number;
+  customSteps?: CustomWorkoutStep[];
+}
+
+export const CUSTOM_WORKOUT_TEMPLATES: ReadonlyArray<{
+  id: string;
+  label: string;
+  steps: readonly CustomWorkoutStep[];
+}> = Object.freeze([
+  {
+    id: 'pyramid_400_800',
+    label: 'Pyramid 400-800-400',
+    steps: [
+      { phase: 'warmup', durationSec: 180 },
+      { phase: 'work', durationSec: 0, distanceTargetMeters: 400 },
+      { phase: 'recovery', durationSec: 0, distanceTargetMeters: 200 },
+      { phase: 'work', durationSec: 0, distanceTargetMeters: 800 },
+      { phase: 'recovery', durationSec: 0, distanceTargetMeters: 400 },
+      { phase: 'work', durationSec: 0, distanceTargetMeters: 400 },
+      { phase: 'cooldown', durationSec: 180 },
+    ],
+  },
+  {
+    id: 'fartlek_3_2_1',
+    label: 'Fartlek 3-2-1-2-3m',
+    steps: [
+      { phase: 'warmup', durationSec: 180 },
+      { phase: 'work', durationSec: 180 },
+      { phase: 'recovery', durationSec: 120 },
+      { phase: 'work', durationSec: 120 },
+      { phase: 'recovery', durationSec: 60 },
+      { phase: 'work', durationSec: 60 },
+      { phase: 'recovery', durationSec: 60 },
+      { phase: 'work', durationSec: 120 },
+      { phase: 'recovery', durationSec: 60 },
+      { phase: 'work', durationSec: 180 },
+      { phase: 'cooldown', durationSec: 180 },
+    ],
+  },
+  {
+    id: 'progression_30m',
+    label: 'Progression 30m',
+    steps: [
+      { phase: 'warmup', durationSec: 300 },
+      { phase: 'tempo', durationSec: 600 },
+      { phase: 'work', durationSec: 600 },
+      { phase: 'cooldown', durationSec: 300 },
+    ],
+  },
+]);
+
+const PHASE_TO_CODE: Record<CustomStepPhase, string> = {
+  warmup: 'w',
+  work: 'k',
+  recovery: 'r',
+  tempo: 't',
+  cooldown: 'c',
+};
+
+const CODE_TO_PHASE: Record<string, CustomStepPhase> = {
+  w: 'warmup',
+  k: 'work',
+  r: 'recovery',
+  t: 'tempo',
+  c: 'cooldown',
+};
+
+export function sanitizeCustomSteps(raw: unknown): CustomWorkoutStep[] {
+  if (!Array.isArray(raw)) return [];
+  const validPhases = new Set<string>(['warmup', 'work', 'recovery', 'tempo', 'cooldown']);
+  const out: CustomWorkoutStep[] = [];
+  for (const item of raw) {
+    if (out.length >= 30) break;
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Partial<CustomWorkoutStep>;
+    if (typeof s.phase !== 'string' || !validPhases.has(s.phase)) continue;
+    const dist = Number(s.distanceTargetMeters);
+    if (Number.isFinite(dist) && dist >= 50) {
+      out.push({
+        phase: s.phase as CustomStepPhase,
+        durationSec: 0,
+        distanceTargetMeters: Math.max(50, Math.min(10000, Math.round(dist))),
+      });
+    } else {
+      const dur = Number(s.durationSec);
+      if (Number.isFinite(dur) && dur >= 15) {
+        out.push({
+          phase: s.phase as CustomStepPhase,
+          durationSec: Math.max(15, Math.min(7200, Math.round(dur))),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function encodeCustomWorkoutToParam(steps: ReadonlyArray<CustomWorkoutStep>): string {
+  return sanitizeCustomSteps(steps)
+    .map((s) => {
+      const code = PHASE_TO_CODE[s.phase];
+      if (s.distanceTargetMeters && s.distanceTargetMeters > 0) {
+        return `${code}:${s.distanceTargetMeters}m`;
+      }
+      return `${code}:${s.durationSec}s`;
+    })
+    .join(',');
+}
+
+export function decodeCustomWorkoutFromSearch(search: string): CustomWorkoutStep[] | null {
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search);
+    const raw = params.get('workout');
+    if (!raw || raw.length > 600) return null;
+    const tokens = raw.split(',').filter(Boolean);
+    const parsed: CustomWorkoutStep[] = [];
+    for (const tok of tokens) {
+      const m = /^([wkrtc]):(\d+)([sm])$/.exec(tok.trim());
+      if (!m) continue;
+      const phase = CODE_TO_PHASE[m[1]];
+      const val = parseInt(m[2], 10);
+      if (!phase || !Number.isFinite(val)) continue;
+      if (m[3] === 'm') {
+        parsed.push({ phase, durationSec: 0, distanceTargetMeters: val });
+      } else {
+        parsed.push({ phase, durationSec: val });
+      }
+    }
+    const clean = sanitizeCustomSteps(parsed);
+    return clean.length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface TempoWorkoutConfig {
@@ -183,26 +323,33 @@ export function normalizeIntervalConfig(
     1800,
     base.cooldownDurationSec
   );
-  let presetId = 'custom';
-  for (const p of Object.values(INTERVAL_WORKOUT_PRESETS)) {
-    const pUnit: IntervalUnit = 'unit' in p ? p.unit : 'time';
-    if (pUnit !== unit || p.targetRounds !== targetRounds) continue;
-    if (
-      unit === 'distance' &&
-      'workDistanceMeters' in p &&
-      p.workDistanceMeters === workDistanceMeters &&
-      p.recoveryDistanceMeters === recoveryDistanceMeters
-    ) {
-      presetId = p.id;
-      break;
-    }
-    if (
-      unit === 'time' &&
-      p.workDurationSec === workDurationSec &&
-      p.recoveryDurationSec === recoveryDurationSec
-    ) {
-      presetId = p.id;
-      break;
+  const customSteps =
+    partial.customSteps !== undefined
+      ? sanitizeCustomSteps(partial.customSteps)
+      : sanitizeCustomSteps(base.customSteps);
+
+  let presetId = customSteps.length > 0 ? 'custom_steps' : 'custom';
+  if (customSteps.length === 0) {
+    for (const p of Object.values(INTERVAL_WORKOUT_PRESETS)) {
+      const pUnit: IntervalUnit = 'unit' in p ? p.unit : 'time';
+      if (pUnit !== unit || p.targetRounds !== targetRounds) continue;
+      if (
+        unit === 'distance' &&
+        'workDistanceMeters' in p &&
+        p.workDistanceMeters === workDistanceMeters &&
+        p.recoveryDistanceMeters === recoveryDistanceMeters
+      ) {
+        presetId = p.id;
+        break;
+      }
+      if (
+        unit === 'time' &&
+        p.workDurationSec === workDurationSec &&
+        p.recoveryDurationSec === recoveryDurationSec
+      ) {
+        presetId = p.id;
+        break;
+      }
     }
   }
   return {
@@ -215,6 +362,7 @@ export function normalizeIntervalConfig(
     recoveryDistanceMeters,
     targetRounds,
     cooldownDurationSec,
+    ...(customSteps.length > 0 ? { customSteps } : {}),
   };
 }
 
@@ -379,8 +527,27 @@ export class StructuredWorkoutEngine {
 
   configureInterval(cfg: IntervalWorkoutConfig): void {
     this.mode = ACTIVITY_MODES.INTERVAL;
-    this.targetRounds = cfg.targetRounds;
     this.targetPaceSecPerKm = null;
+    const custom = sanitizeCustomSteps(cfg.customSteps);
+    if (custom.length > 0) {
+      let workRound = 0;
+      const plan: PlanStep[] = custom.map((s) => {
+        if (s.phase === 'work' || s.phase === 'tempo') {
+          workRound += 1;
+        }
+        return {
+          phase: s.phase as IntervalPhase,
+          round: s.phase === 'warmup' ? 0 : Math.max(1, workRound),
+          durationSec: s.distanceTargetMeters ? 0 : s.durationSec,
+          distanceTargetMeters: s.distanceTargetMeters,
+        };
+      });
+      this.targetRounds = Math.max(1, workRound);
+      this.steps = plan;
+      return;
+    }
+
+    this.targetRounds = cfg.targetRounds;
     const isDist = cfg.unit === 'distance';
     const workDist = Math.max(100, cfg.workDistanceMeters ?? 400);
     const recDist = Math.max(50, cfg.recoveryDistanceMeters ?? 200);

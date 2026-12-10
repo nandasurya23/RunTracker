@@ -1,7 +1,7 @@
 {
-  "name": "PACELINE — Mobile GPS Running Tracker",
+  "name": "PACELINE — Running Audio Coach & Pacing Companion",
   "short_name": "PACELINE",
-  "description": "Mobile-first offline-resilient GPS running tracker with 1 KM auto laps, Run-Walk coach, and voice announcements.",
+  "description": "Phone-only running audio coach & pacing companion with neural ID/EN voice, Run-Walk, Intervals, Pace Guardrail, Metronome, and GPX export.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

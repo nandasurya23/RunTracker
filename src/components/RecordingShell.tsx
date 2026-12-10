@@ -12,6 +12,7 @@ import {
 import { useWorkout } from '@/hooks/useWorkout';
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
+import { decodeCustomWorkoutFromSearch } from '@/engines/structured-guide';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { BottomNavBar, type NavTabId } from '@/components/BottomNavBar';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -47,6 +48,9 @@ function computeWarningMessage(snap: WorkoutSnapshot, tr: (en: string, id: strin
   }
   if (snap.state === WORKOUT_STATES.RECORDING && snap.wakeLockNotice) {
     return snap.wakeLockNotice;
+  }
+  if (snap.isTimerOnly && (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED)) {
+    return null;
   }
   if (
     snap.gpsError &&
@@ -99,14 +103,17 @@ export function RecordingShell() {
 
   const [isScreenLocked, setIsScreenLocked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'audio' | 'workout' | 'display'>('audio');
   const [lapsOpen, setLapsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [runWalkSheetOpen, setRunWalkSheetOpen] = useState(false);
   const [structuredSheetOpen, setStructuredSheetOpen] = useState(false);
   const [detailActivityId, setDetailActivityId] = useState<string | null>(null);
+  const [loadedDetailActivity, setLoadedDetailActivity] = useState<SavedActivityRecord | null>(null);
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmModalConfig | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [guideIsFirstRun, setGuideIsFirstRun] = useState(false);
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
   const [sharedRouteInitial, setSharedRouteInitial] = useState<ImportedGpxRoute | null>(null);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
@@ -120,13 +127,35 @@ export function RecordingShell() {
       setRouteBuilderOpen(true);
       setGuideOpen(false);
     }
-  }, []);
+    const sharedWorkout = decodeCustomWorkoutFromSearch(window.location.search);
+    if (sharedWorkout && manager) {
+      void manager.setActivityMode('interval').then(() =>
+        manager.updateIntervalConfig({ customSteps: sharedWorkout })
+      );
+      setGuideOpen(false);
+    }
+  }, [manager]);
   const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
+
+  useEffect(() => {
+    if (!detailActivityId || !manager) {
+      setLoadedDetailActivity(null);
+      return;
+    }
+    let cancelled = false;
+    void manager.loadActivityDetail(detailActivityId).then((full) => {
+      if (!cancelled) setLoadedDetailActivity(full);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailActivityId, manager]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       if (window.localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) !== '1') {
+        setGuideIsFirstRun(true);
         setGuideOpen(true);
       }
     } catch {
@@ -164,13 +193,21 @@ export function RecordingShell() {
   const openStructuredSheet = useCallback(() => setStructuredSheetOpen(true), []);
   const closeGuide = useCallback(() => {
     setGuideOpen(false);
+    setGuideIsFirstRun(false);
     try { window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1'); } catch { /* ignore */ }
   }, []);
   const selectRecordTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }, []);
   const selectRouteTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, []);
   const selectActivityTab = useCallback(() => { setRouteBuilderOpen(false); setGuideOpen(false); setSettingsOpen(false); setHistoryOpen(true); }, []);
-  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setGuideOpen(true); }, []);
-  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(true); }, []);
+  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setGuideIsFirstRun(false); setGuideOpen(true); }, []);
+  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsInitialTab('audio'); setSettingsOpen(true); }, []);
+  const openCoachSettings = useCallback((tab: 'audio' | 'workout') => {
+    setRouteBuilderOpen(false);
+    setHistoryOpen(false);
+    setGuideOpen(false);
+    setSettingsInitialTab(tab);
+    setSettingsOpen(true);
+  }, []);
   const requestDeleteActivity = useCallback(
     (activityId: string) => {
       setConfirmConfig({
@@ -316,7 +353,9 @@ export function RecordingShell() {
   }
 
   const detailActivity: SavedActivityRecord | null = detailActivityId
-    ? snap.savedActivities.find((a) => a.id === detailActivityId) || null
+    ? loadedDetailActivity?.id === detailActivityId
+      ? loadedDetailActivity
+      : snap.savedActivities.find((a) => a.id === detailActivityId) || null
     : null;
 
   const warningText = gpxError || computeWarningMessage(snap, tr);
@@ -398,6 +437,7 @@ export function RecordingShell() {
         manager={manager}
         onOpenRunWalkSheet={openRunWalkSheet}
         onOpenStructuredSheet={openStructuredSheet}
+        onOpenCoachSettings={openCoachSettings}
       />
 
       <RouteMapView
@@ -461,8 +501,22 @@ export function RecordingShell() {
 
       <RecoveryDialog recovery={snap.pendingRecovery} onResolve={(action) => void manager.recoverSession(action)} />
       <ConfirmDialog config={confirmConfig} onCancel={() => setConfirmConfig(null)} />
-      {settingsOpen && <FeedbackSettingsSheet open onClose={() => setSettingsOpen(false)} snap={snap} manager={manager} />}
-      {guideOpen && <WelcomeGuideModal open={guideOpen} onClose={closeGuide} />}
+      {settingsOpen && (
+        <FeedbackSettingsSheet
+          open
+          initialTab={settingsInitialTab}
+          onClose={() => setSettingsOpen(false)}
+          snap={snap}
+          manager={manager}
+        />
+      )}
+      {guideOpen && (
+        <WelcomeGuideModal
+          open={guideOpen}
+          isFirstRun={guideIsFirstRun}
+          onClose={closeGuide}
+        />
+      )}
       {routeBuilderOpen && (
         <RouteBuilderModal
           open
@@ -476,7 +530,15 @@ export function RecordingShell() {
         />
       )}
       {lapsOpen && <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />}
-      {runWalkSheetOpen && <RunWalkSheet open config={snap.runWalkConfig} manager={manager} onClose={() => setRunWalkSheetOpen(false)} />}
+      {runWalkSheetOpen && (
+        <RunWalkSheet
+          open
+          config={snap.runWalkConfig}
+          activities={snap.savedActivities}
+          manager={manager}
+          onClose={() => setRunWalkSheetOpen(false)}
+        />
+      )}
       {historyOpen && (
         <SavedHistorySheet
           open
