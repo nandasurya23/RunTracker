@@ -119,6 +119,7 @@ export interface SessionOpsHost {
   stepCounter: StepCounterLike;
   intervalGuide: IntervalGuideEngine;
   computeMovingTimeMs(nowMs?: number): number;
+  computePaceTimeMs(nowMs?: number): number;
   computeElapsedTimeMs(nowMs?: number): number;
   resetSessionFields(): void;
   stopTimers(): void;
@@ -294,6 +295,7 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       startedAtMs: host.startedAtMs,
       finishedAtMs: host.finishedAtMs,
       movingTimeMs: host.computeMovingTimeMs(endTs),
+      paceTimeMs: host.computePaceTimeMs(endTs),
       elapsedTimeMs: host.computeElapsedTimeMs(endTs),
       movingDistanceMeters: host.movingDistanceMeters,
       maxSpeedKmh: host.trackProcessor.getMaxSpeedKmh(),
@@ -491,8 +493,9 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
       ? host.intervalGuide.getSnapshot(movingTimeMs, host.movingDistanceMeters)
       : null;
   const currentPaceSecPerKm = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, isRecording);
+  const paceTimeMs = host.computePaceTimeMs(nowMs);
   const averagePaceSecPerKm = calculateAveragePaceSecPerKm(
-    movingTimeMs,
+    paceTimeMs,
     host.movingDistanceMeters,
     host.config
   );
@@ -504,7 +507,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
   const currentSpeedKmh = host.trackProcessor.getCurrentSpeedKmh(nowMs, isRecording);
   const averageSpeedKmh = calculateSpeedKmh(
     host.movingDistanceMeters,
-    movingTimeMs,
+    paceTimeMs,
     host.config.minDistanceForAvgPaceMeters
   );
   const maxSpeedKmh = host.trackProcessor.getMaxSpeedKmh();

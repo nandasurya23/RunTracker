@@ -122,7 +122,7 @@ export class CadenceMetronome {
     if (!this.running || !this.getAudioCtx) return;
     const ctx = this.getAudioCtx();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       ctx.resume().catch(() => {});
       return;
     }

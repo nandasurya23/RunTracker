@@ -119,6 +119,7 @@ export interface CompletedRecordInputs {
   startedAtMs: number | null;
   finishedAtMs: number | null;
   movingTimeMs: number;
+  paceTimeMs?: number;
   elapsedTimeMs: number;
   movingDistanceMeters: number;
   maxSpeedKmh?: number | null;
@@ -137,8 +138,9 @@ export interface CompletedRecordInputs {
 export function createCompletedActivityRecord(
   inputs: CompletedRecordInputs
 ): SavedActivityRecord {
+  const paceTimeMs = inputs.paceTimeMs ?? inputs.movingTimeMs;
   const averagePaceSecPerKm = calculateAveragePaceSecPerKm(
-    inputs.movingTimeMs,
+    paceTimeMs,
     inputs.movingDistanceMeters,
     inputs.config
   );
@@ -149,7 +151,7 @@ export function createCompletedActivityRecord(
   );
   const averageSpeedKmh = calculateSpeedKmh(
     inputs.movingDistanceMeters,
-    inputs.movingTimeMs,
+    paceTimeMs,
     inputs.config.minDistanceForAvgPaceMeters
   );
   const stepSnap = inputs.stepCounter.getSnapshot();

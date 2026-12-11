@@ -67,6 +67,9 @@ export interface GpsSessionHost {
   autoPause: AutoPauseDetector;
   elevationTracker: ElevationGainTracker;
   computeMovingTimeMs(nowMs?: number): number;
+  computePaceTimeMs(nowMs?: number): number;
+  updateStationary(motionState: string | undefined, nowMs: number): void;
+  closeStationary(nowMs: number): void;
   getCurrentPhaseType(): string;
   showBanner(notice: BannerNotice | null | undefined, durationMs?: number): void;
   flushActiveSnapshot(reason?: string): Promise<void>;
@@ -307,7 +310,7 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       const splitCueMeters = host.audioManager.getPreferences().splitCueMeters ?? 1000;
       const coachStyle = host.audioManager.getPreferences().coachStyle ?? 'standard';
       const avgPaceNow = calculateAveragePaceSecPerKm(
-        movingTimeMs,
+        host.computePaceTimeMs(nowMs),
         host.movingDistanceMeters,
         host.config
       );
@@ -351,6 +354,7 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   }
 
   if (result.reason !== 'invalid' && result.reason !== 'duplicate') {
+    host.updateStationary(result.motionState, nowMs);
     const evalLat = result.accepted && result.point ? result.point.lat : rawPos.lat;
     const evalLng = result.accepted && result.point ? result.point.lng : rawPos.lng;
     const autoAction = host.autoPause.evaluatePosition({

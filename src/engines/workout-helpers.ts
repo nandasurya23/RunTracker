@@ -291,7 +291,11 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
   // Sportwatch V4: Goal Coach (Halfway Turnaround, Final 200m Kick, Goal Reached)
   if (host.workoutGoal.type !== 'none') {
     const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
-    const avgPace = calculateAveragePaceSecPerKm(movingMs, host.movingDistanceMeters, host.config);
+    const avgPace = calculateAveragePaceSecPerKm(
+      host.computePaceTimeMs(nowMs),
+      host.movingDistanceMeters,
+      host.config
+    );
     const goalRes = host.goalCoachTracker.evaluate(
       host.workoutGoal,
       movingMs,
@@ -462,6 +466,7 @@ export function runPauseWorkout(host: TransitionHost, isAuto = false): boolean {
     host.lastActiveSegmentStartMs = null;
   }
   host.lastPausedAtMs = nowMs;
+  host.closeStationary(nowMs);
   host.state = WORKOUT_STATES.PAUSED;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
@@ -517,6 +522,7 @@ export function runFinishWorkout(host: TransitionHost): boolean {
     host.lastPausedAtMs = null;
   }
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
+  host.closeStationary(nowMs);
   host.audioManager.stopMetronome?.();
   host.finishedAtMs = nowMs;
   host.state = WORKOUT_STATES.FINISHED;
@@ -536,7 +542,11 @@ export function runFinishWorkout(host: TransitionHost): boolean {
   ) {
     host.intervalSplits = host.structuredGuide.finalize(finalMovingMs, host.movingDistanceMeters);
   }
-  const avgPace = calculateAveragePaceSecPerKm(finalMovingMs, host.movingDistanceMeters, host.config);
+  const avgPace = calculateAveragePaceSecPerKm(
+    host.computePaceTimeMs(nowMs),
+    host.movingDistanceMeters,
+    host.config
+  );
   const fb = host.audioManager.dispatch(WORKOUT_EVENTS.WORKOUT_FINISHED, {
     distanceMeters: host.movingDistanceMeters,
     averagePaceSecPerKm: avgPace,
@@ -562,7 +572,7 @@ export function runAnnounceLiveStatus(host: TransitionHost) {
       host.state === WORKOUT_STATES.RECORDING
     ),
     averagePaceSecPerKm: calculateAveragePaceSecPerKm(
-      movingTimeMs,
+      host.computePaceTimeMs(nowMs),
       host.movingDistanceMeters,
       host.config
     ),
