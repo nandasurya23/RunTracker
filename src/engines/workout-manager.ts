@@ -130,6 +130,8 @@ export class WorkoutManager {
   lastPausedAtMs: number | null = null;
   accumulatedMovingTimeMs = 0;
   accumulatedPausedTimeMs = 0;
+  stationaryMs = 0;
+  stationarySinceMs: number | null = null;
   movingDistanceMeters = 0;
   segmentIndex = 0;
   pointSeq = 0;
@@ -184,6 +186,8 @@ export class WorkoutManager {
     this.lastPausedAtMs = null;
     this.accumulatedMovingTimeMs = 0;
     this.accumulatedPausedTimeMs = 0;
+    this.stationaryMs = 0;
+    this.stationarySinceMs = null;
     this.movingDistanceMeters = 0;
     this.segmentIndex = 0;
     this.pointSeq = 0;
@@ -263,6 +267,35 @@ export class WorkoutManager {
       return this.accumulatedMovingTimeMs + Math.max(0, nowMs - this.lastActiveSegmentStartMs);
     }
     return this.accumulatedMovingTimeMs;
+  }
+
+  /**
+   * Tracks time spent truly stationary (GPS motion state STATIONARY) while RECORDING,
+   * so Average Pace can use real moving time without requiring the runner to press Pause.
+   */
+  updateStationary(motionState: string | undefined, nowMs: number): void {
+    if (this.state !== WORKOUT_STATES.RECORDING) return;
+    if (motionState === 'STATIONARY') {
+      if (this.stationarySinceMs === null) this.stationarySinceMs = nowMs;
+    } else {
+      this.closeStationary(nowMs);
+    }
+  }
+
+  closeStationary(nowMs: number): void {
+    if (this.stationarySinceMs !== null) {
+      this.stationaryMs += Math.max(0, nowMs - this.stationarySinceMs);
+      this.stationarySinceMs = null;
+    }
+  }
+
+  /** Moving time excluding stationary stops; used only for Average Pace / Speed. */
+  computePaceTimeMs(nowMs = Date.now()): number {
+    const ongoing =
+      this.state === WORKOUT_STATES.RECORDING && this.stationarySinceMs !== null
+        ? Math.max(0, nowMs - this.stationarySinceMs)
+        : 0;
+    return Math.max(0, this.computeMovingTimeMs(nowMs) - this.stationaryMs - ongoing);
   }
 
   computeElapsedTimeMs(nowMs = Date.now()): number {

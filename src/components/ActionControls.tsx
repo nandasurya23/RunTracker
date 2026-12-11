@@ -334,6 +334,23 @@ function ActionControlsBase({
             <strong>{!caps.vibrationSupported ? 'N/A' : hapticEnabled ? 'ON' : 'OFF'}</strong>
           </span>
         </button>
+
+        <button
+          type="button"
+          className="quick-chip"
+          aria-pressed={Boolean(snap.uiPreferences?.autoPauseEnabled)}
+          onClick={() =>
+            void manager.updatePreferences({
+              autoPauseEnabled: !snap.uiPreferences?.autoPauseEnabled,
+            })
+          }
+        >
+          <i className="ri-pause-circle-line" aria-hidden="true" />
+          <span>
+            {tr('Auto-Pause:', 'Auto-Jeda:')}{' '}
+            <strong>{snap.uiPreferences?.autoPauseEnabled ? 'ON' : 'OFF'}</strong>
+          </span>
+        </button>
       </section>
 
       <footer className="action-controls">
@@ -450,7 +467,12 @@ function ActionControlsBase({
         >
           <div className="lock-awake-hint">
             <i className="ri-lock-2-line" aria-hidden="true" />
-            <span>{tr('Touch locked · Screen kept awake for GPS', 'Layar terkunci · Tetap menyala untuk GPS')}</span>
+            <span>
+              {tr(
+                'Touch locked · Double-tap screen for audio status',
+                'Layar terkunci · Ketuk 2x layar untuk info suara'
+              )}
+            </span>
           </div>
           <HoldButton
             durationMs={HOLD_UNLOCK_MS}
@@ -504,6 +526,7 @@ export const ActionControls = memo(ActionControlsBase, (prev, next) => {
     a.accuracyMeters === b.accuracyMeters &&
     a.stepSensor?.status === b.stepSensor?.status &&
     Boolean(a.uiPreferences?.countdownEnabled) === Boolean(b.uiPreferences?.countdownEnabled) &&
+    Boolean(a.uiPreferences?.autoPauseEnabled) === Boolean(b.uiPreferences?.autoPauseEnabled) &&
     a.feedbackPreferences.audioEnabled === b.feedbackPreferences.audioEnabled &&
     a.feedbackPreferences.voiceEnabled === b.feedbackPreferences.voiceEnabled &&
     a.feedbackPreferences.hapticEnabled === b.feedbackPreferences.hapticEnabled &&

@@ -489,8 +489,13 @@ export class VoicePackPlayer {
         if (gen !== this.playGeneration) return true; // superseded cleanly
         if (loaded.some((c) => c === null)) return false; // fall back to TTS if any clip missing
 
-        if (audioCtx.state === 'suspended') {
-          await audioCtx.resume();
+        if (audioCtx.state !== 'running') {
+          // Bounded wait: iOS may never settle resume() outside a user gesture.
+          await Promise.race([
+            audioCtx.resume(),
+            new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+          ]);
+          if ((audioCtx.state as string) !== 'running') return false; // let TTS fallback handle it
         }
         const earliestStart = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
         let cursor = interrupt

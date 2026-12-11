@@ -449,7 +449,7 @@ export function RecordingShell() {
         onClearGuideRoute={handleClearGuideRoute}
       />
 
-      <MetricsGrid snap={snap} manager={manager} />
+      <MetricsGrid snap={snap} manager={manager} isScreenLocked={isScreenLocked} />
 
       <ActionControls
         snap={snap}

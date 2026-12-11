@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
 import { useSmoothNumber } from '@/hooks/useSmoothNumber';
@@ -21,10 +22,27 @@ import { useI18n } from '@/lib/i18n';
 interface MetricsGridProps {
   snap: WorkoutSnapshot;
   manager: WorkoutManager;
+  isScreenLocked?: boolean;
 }
 
-export function MetricsGrid({ snap, manager }: MetricsGridProps) {
+export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGridProps) {
   const { tr } = useI18n();
+  const lastTapMsRef = useRef(0);
+  const lastAnnounceMsRef = useRef(0);
+
+  const handleLockedDoubleTap = () => {
+    if (!isScreenLocked || snap.state !== WORKOUT_STATES.RECORDING) return;
+    const now = Date.now();
+    if (now - lastTapMsRef.current <= 350) {
+      lastTapMsRef.current = 0;
+      if (now - lastAnnounceMsRef.current >= 2500) {
+        lastAnnounceMsRef.current = now;
+        manager.announceLiveStatus();
+      }
+    } else {
+      lastTapMsRef.current = now;
+    }
+  };
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
@@ -60,7 +78,11 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
   }
 
   return (
-    <main className="metrics-section" aria-label="Running Metrics">
+    <main
+      className="metrics-section"
+      aria-label="Running Metrics"
+      onClick={handleLockedDoubleTap}
+    >
       <div className="hero-metric-card">
         <div className="hero-card-header">
           <div className="hero-card-title-group">
@@ -202,7 +224,7 @@ export function MetricsGrid({ snap, manager }: MetricsGridProps) {
         <div className="metric-card">
           <div className="metric-label-row">
             <span className="metric-label">
-              <i className="ri-dashboard-3-line" aria-hidden="true" /> {tr('AVG PACE', 'PACE RATA-RATA')}
+              <i className="ri-dashboard-3-line" aria-hidden="true" /> {tr('AVG MOVING PACE', 'PACE RATA-RATA (BERGERAK)')}
             </span>
             {isWalkMode && snap.averageSpeedKmh !== null && snap.averageSpeedKmh !== undefined && (
               <span className="metric-subhint tabular-nums">

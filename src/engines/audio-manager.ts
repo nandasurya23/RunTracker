@@ -64,6 +64,42 @@ export class AudioHapticManager {
   constructor() {
     this.capabilities = this.#detectCapabilities();
     this.#bindVoicesListener();
+    this.#bindLifecycleRecovery();
+  }
+
+  /**
+   * Re-activates Web Audio / speech after the PWA returns from background or screen lock.
+   * Never throws and never blocks: iOS may refuse resume() outside a user gesture,
+   * in which case the next Start/Resume/Announce tap (unlockAudio) restores it.
+   */
+  #bindLifecycleRecovery(): void {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const recover = () => {
+      if (document.visibilityState === 'hidden') return;
+      const ctx = this.audioCtx;
+      if (ctx && ctx.state !== 'running') {
+        void Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ]).catch(() => {});
+      }
+      if (this.capabilities.speechSupported) {
+        try {
+          const synth = window.speechSynthesis;
+          if (synth.paused) synth.resume();
+          if (this.speechSpeaking && !synth.speaking && !synth.pending && this.pendingSpeakTimerId === null) {
+            this.speechSpeaking = false;
+            this.activeUtterance = null;
+            this.#clearSpeechWatchdog();
+            this.#pumpSpeechQueue();
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', recover);
+    window.addEventListener('pageshow', recover);
   }
 
   #detectCapabilities(): InternalCapabilities {
@@ -188,7 +224,7 @@ export class AudioHapticManager {
         const Ctx = this.capabilities.AudioCtx;
         this.audioCtx = new Ctx();
       }
-      if (this.audioCtx.state === 'suspended') {
+      if (this.audioCtx.state !== 'running') {
         this.audioCtx.resume().catch(() => {});
       }
       return this.audioCtx;
@@ -228,7 +264,7 @@ export class AudioHapticManager {
           const Ctx = this.capabilities.AudioCtx;
           this.audioCtx = new Ctx();
         }
-        if (this.audioCtx.state === 'suspended') {
+        if (this.audioCtx.state !== 'running') {
           this.audioCtx.resume().catch(() => {});
         }
         // Play silent 1-sample buffer to ensure iOS Safari unlocks audio channel
@@ -283,7 +319,7 @@ export class AudioHapticManager {
         const Ctx = this.capabilities.AudioCtx;
         this.audioCtx = new Ctx();
       }
-      if (this.audioCtx.state === 'suspended') {
+      if (this.audioCtx.state !== 'running') {
         this.audioCtx.resume().catch(() => {});
       }
       playOscillatorNotes(this.audioCtx, notes);
