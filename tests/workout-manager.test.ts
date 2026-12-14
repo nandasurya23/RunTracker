@@ -301,4 +301,40 @@ describe('workout-manager', () => {
     expect(wm.getSnapshot().state).toBe(WORKOUT_STATES.FINISHED);
     wm.destroy();
   });
+
+  it('skips flushActiveSnapshot while saveActivity is in-flight so saved sessions are never resurrected (P0-1)', async () => {
+    const mocks = createMocks();
+    let flushCount = 0;
+    let resolveSave!: (val: { ok: boolean }) => void;
+
+    mocks.storageManager.saveActiveSnapshot = async () => {
+      flushCount += 1;
+      return { ok: true };
+    };
+    mocks.storageManager.saveCompletedActivity = () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      });
+
+    const wm = new WorkoutManager({
+      gpsWatcher: mocks.gpsWatcher,
+      audioManager: mocks.audioManager,
+      storageManager: mocks.storageManager,
+      stepCounter: mocks.stepCounter,
+    });
+    await wm.init();
+    expect(wm.startWorkout({ timerOnly: true })).toBe(true);
+    wm.finishWorkout();
+
+    const beforeSaveFlushes = flushCount;
+    const savePromise = wm.saveActivity();
+    // Simulate visibilitychange / pagehide firing while saveCompletedActivity is awaiting IDB
+    await wm.flushActiveSnapshot('visibility_hidden');
+    expect(flushCount).toBe(beforeSaveFlushes);
+
+    resolveSave({ ok: true });
+    const res = await savePromise;
+    expect(res.ok).toBe(true);
+    wm.destroy();
+  });
 });

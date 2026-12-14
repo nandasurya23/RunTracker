@@ -214,25 +214,33 @@ function extractPointsViaDom(xmlText: string): {
       return pts;
     };
 
-    const trksegs = Array.from(doc.getElementsByTagName('trkseg'));
+    const getByLocal = (parent: Document | Element, local: string): Element[] => {
+      const direct = Array.from(parent.getElementsByTagName(local));
+      if (direct.length > 0) return direct;
+      return typeof parent.getElementsByTagNameNS === 'function'
+        ? Array.from(parent.getElementsByTagNameNS('*', local))
+        : [];
+    };
+
+    const trksegs = getByLocal(doc, 'trkseg');
     if (trksegs.length > 0) {
       for (const seg of trksegs) {
         if (totalPoints >= MAX_RAW_POINTS) break;
-        const pts = extractNodes(Array.from(seg.getElementsByTagName('trkpt')));
+        const pts = extractNodes(getByLocal(seg, 'trkpt'));
         if (pts.length > 0) segments.push(pts);
       }
     }
 
     if (segments.length === 0) {
-      let nodes = Array.from(doc.getElementsByTagName('trkpt'));
+      let nodes = getByLocal(doc, 'trkpt');
       if (nodes.length === 0) {
-        nodes = Array.from(doc.getElementsByTagName('rtept'));
+        nodes = getByLocal(doc, 'rtept');
       }
       const pts = extractNodes(nodes);
       if (pts.length > 0) segments.push(pts);
     }
 
-    return { name, segments };
+    return segments.length > 0 ? { name, segments } : null;
   } catch {
     return null;
   }

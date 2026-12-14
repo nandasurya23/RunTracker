@@ -1,10 +1,19 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
-import { downloadBackupJson, parseAndValidateBackupJson } from '@/lib/backup-manager';
+import {
+  MAX_BACKUP_BYTES,
+  downloadBackupJson,
+  parseAndValidateBackupJson,
+} from '@/lib/backup-manager';
+import { loadShoes, saveShoes } from '@/lib/shoe-tracker';
+import { loadSavedCustomRoutes, saveCustomRoute } from '@/lib/route-builder-codec';
 import { useI18n } from '@/lib/i18n';
-import { METRONOME_PRESET_SPMS } from '@/engines/cadence-metronome';
+import {
+  METRONOME_PACE_PRESETS,
+  suggestCadenceSpmForPace,
+} from '@/engines/cadence-metronome';
 import {
   PACE_GUARDRAIL_PRESETS,
   calibratePaceZonesFrom5k,
@@ -30,11 +39,39 @@ export function FeedbackSettingsSheet({
   snap,
   manager,
 }: FeedbackSettingsSheetProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [calib5kMin, setCalib5kMin] = useState<number>(30);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [diagTapCount, setDiagTapCount] = useState<number>(0);
+  const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
+  const [offlinePack, setOfflinePack] = useState<{
+    lang: 'id' | 'en';
+    cachedCount: number;
+    totalCount: number;
+    ready: boolean;
+    supported: boolean;
+  } | null>(null);
+  const [downloadingPack, setDownloadingPack] = useState<boolean>(false);
+  const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [packError, setPackError] = useState<string | null>(null);
+
+  const voiceLanguagePref = snap.feedbackPreferences.voiceLanguage ?? 'auto';
+  const resolvedVoiceLang: 'id' | 'en' =
+    voiceLanguagePref === 'id' || voiceLanguagePref === 'en' ? voiceLanguagePref : lang;
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setPackError(null);
+    void manager.getOfflineVoicePackStatus(resolvedVoiceLang).then((status) => {
+      if (!cancelled) setOfflinePack(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, resolvedVoiceLang, manager]);
 
   if (!open) return null;
   const {
@@ -58,18 +95,57 @@ export function FeedbackSettingsSheet({
 
   const handleRestoreFile = (file: File) => {
     setBackupMsg(null);
+    if (file.size > MAX_BACKUP_BYTES) {
+      setBackupMsg(tr('Backup file is too large (max 15 MB).', 'File cadangan terlalu besar (maks 15 MB).'));
+      return;
+    }
     file
       .text()
       .then(async (raw) => {
         const res = parseAndValidateBackupJson(raw);
         if (!res.ok || !res.activities) {
-          setBackupMsg(res.error || 'Invalid backup file.');
+          setBackupMsg(res.error || tr('Invalid backup file.', 'File cadangan tidak valid.'));
           return;
         }
         const restored = await manager.restoreActivitiesFromBackup(res.activities);
-        setBackupMsg(`Restored ${restored} ${restored === 1 ? 'activity' : 'activities'}.`);
+        if (restored < 0) {
+          setBackupMsg(
+            tr(
+              'Failed to save restored activities (local storage full or unavailable).',
+              'Gagal menyimpan aktivitas (penyimpanan lokal penuh atau tidak tersedia).'
+            )
+          );
+          return;
+        }
+        if (Array.isArray(res.shoes) && res.shoes.length > 0) {
+          const existing = loadShoes();
+          const byId = new Map(existing.map((s) => [s.id, s]));
+          for (const sh of res.shoes) byId.set(sh.id, sh);
+          saveShoes(Array.from(byId.values()));
+        }
+        if (Array.isArray(res.customRoutes) && res.customRoutes.length > 0) {
+          const existingRoutes = loadSavedCustomRoutes();
+          const existingIds = new Set(existingRoutes.map((r) => r.id));
+          for (const rt of res.customRoutes) {
+            if (!existingIds.has(rt.id) && Array.isArray(rt.points) && rt.points.length >= 2) {
+              saveCustomRoute(rt.name, rt.points);
+            }
+          }
+        }
+        const skippedNote =
+          res.skippedCount && res.skippedCount > 0
+            ? ` (${res.skippedCount} ${tr('invalid skipped', 'tidak valid dilewati')})`
+            : '';
+        setBackupMsg(
+          tr(
+            `Restored ${restored} ${restored === 1 ? 'activity' : 'activities'}${skippedNote}.`,
+            `${restored} aktivitas berhasil dipulihkan${skippedNote}.`
+          )
+        );
       })
-      .catch(() => setBackupMsg('Could not read backup file.'));
+      .catch(() =>
+        setBackupMsg(tr('Could not read backup file.', 'Gagal membaca file cadangan.'))
+      );
   };
 
   return (
@@ -132,10 +208,10 @@ export function FeedbackSettingsSheet({
             <>
               <div className="settings-group">
                 <p className="settings-group-label">{tr('Coach & Cues', 'Panduan & Suara')}</p>
-                <div className="settings-card-group">
+                <div className="settings-list-group">
                   <label className="setting-item" htmlFor="toggle-audio">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-volume-up-line" />
                       </span>
                       <div className="setting-copy">
@@ -160,15 +236,17 @@ export function FeedbackSettingsSheet({
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-voice">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-mic-line" />
                         </span>
                         <div className="setting-copy">
                           <div className="setting-title">{tr('Voice Coach (Neural ID/EN)', 'Voice Coach (Suara ID/EN)')}</div>
                           <div className="setting-desc">
-                            {voiceAvailable
-                              ? tr('Offline female neural voice for splits, intervals, ETA & alerts.', 'Suara neural wanita offline untuk split, interval, ETA & peringatan.')
-                              : tr('Unsupported in this browser.', 'Tidak didukung browser ini.')}
+                            {!voiceAvailable
+                              ? tr('Unsupported in this browser.', 'Tidak didukung browser ini.')
+                              : voiceEnabled && coachStyle === 'chime_only'
+                                ? tr('Chime-only style is active — spoken voice is muted.', 'Gaya Nada aktif — suara ucapan dibisukan.')
+                                : tr('Offline female neural voice for splits, intervals, ETA & alerts.', 'Suara neural wanita offline untuk split, interval, ETA & peringatan.')}
                           </div>
                         </div>
                       </div>
@@ -217,28 +295,86 @@ export function FeedbackSettingsSheet({
                             </button>
                           ))}
                         </div>
-                        <div className="setting-pill-row" role="group" aria-label="Split announcement interval">
-                          <span className="setting-inline-label">{tr('Split', 'Laporan')}</span>
-                          {([500, 1000, 2000] as const).map((dist) => (
-                            <button
-                              key={dist}
-                              type="button"
-                              className="setting-pill-btn"
-                              aria-pressed={splitCueMeters === dist}
-                              onClick={() => void manager.updateFeedbackPreferences({ splitCueMeters: dist })}
-                            >
-                              {dist === 500 ? '500m' : dist === 1000 ? '1 KM' : '2 KM'}
-                            </button>
-                          ))}
-                        </div>
+                        {offlinePack?.supported && (
+                          <div className="setting-pill-row">
+                            <span className="setting-inline-label">Offline</span>
+                            {offlinePack.ready ? (
+                              <span className="setting-desc tabular-nums">
+                                <i className="ri-checkbox-circle-line" aria-hidden="true" />{' '}
+                                {tr(
+                                  `Voice ${resolvedVoiceLang.toUpperCase()} ready (${offlinePack.cachedCount}/${offlinePack.totalCount})`,
+                                  `Suara ${resolvedVoiceLang.toUpperCase()} siap offline (${offlinePack.cachedCount}/${offlinePack.totalCount})`
+                                )}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="setting-pill-btn tabular-nums"
+                                disabled={downloadingPack}
+                                onClick={() => {
+                                  setDownloadingPack(true);
+                                  setPackError(null);
+                                  setDownloadProgress({ done: 0, total: offlinePack.totalCount || 78 });
+                                  void manager
+                                    .downloadOfflineVoicePack(resolvedVoiceLang, (done, total) => {
+                                      setDownloadProgress({ done, total });
+                                    })
+                                    .then((res) => {
+                                      setOfflinePack(res);
+                                      if (!res.ready) {
+                                        setPackError(
+                                          tr(
+                                            `Cached ${res.cachedCount}/${res.totalCount} clips. Connect to internet to finish.`,
+                                            `Tersimpan ${res.cachedCount}/${res.totalCount} klip. Sambungkan internet untuk melengkapi.`
+                                          )
+                                        );
+                                      }
+                                    })
+                                    .finally(() => {
+                                      setDownloadingPack(false);
+                                      setDownloadProgress(null);
+                                    });
+                                }}
+                              >
+                                <i className="ri-download-cloud-2-line" aria-hidden="true" />{' '}
+                                {downloadingPack && downloadProgress
+                                  ? tr(
+                                      `Downloading ${downloadProgress.done}/${downloadProgress.total}...`,
+                                      `Mengunduh ${downloadProgress.done}/${downloadProgress.total}...`
+                                    )
+                                  : tr(
+                                      `Download ${resolvedVoiceLang.toUpperCase()} Voice (~1 MB)`,
+                                      `Unduh Suara ${resolvedVoiceLang.toUpperCase()} (~1 MB)`
+                                    )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {packError && <div className="setting-desc">{packError}</div>}
                       </div>
                     )}
+                    <div className="setting-inline-stack">
+                      <div className="setting-pill-row" role="group" aria-label="Split announcement interval">
+                        <span className="setting-inline-label">{tr('Split', 'Laporan')}</span>
+                        {([500, 1000, 2000] as const).map((dist) => (
+                          <button
+                            key={dist}
+                            type="button"
+                            className="setting-pill-btn"
+                            aria-pressed={splitCueMeters === dist}
+                            onClick={() => void manager.updateFeedbackPreferences({ splitCueMeters: dist })}
+                          >
+                            {dist === 500 ? '500m' : dist === 1000 ? '1 KM' : '2 KM'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-metronome">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-pulse-line" />
                         </span>
                         <div className="setting-copy">
@@ -259,29 +395,68 @@ export function FeedbackSettingsSheet({
                     </label>
                     {metronome.enabled && caps.audioSupported && (
                       <div className="setting-inline-stack">
-                        <div className="setting-pill-row" role="group" aria-label="Cadence SPM presets">
-                          <span className="setting-inline-label">SPM</span>
-                          {METRONOME_PRESET_SPMS.map((spm) => (
+                        <div className="rw-input-pair setting-inline-controls">
+                          <span>{tr('Target Cadence (SPM)', 'Target Kadensi (SPM)')}</span>
+                          <NumericStepperInput
+                            value={metronome.spm}
+                            min={140}
+                            max={210}
+                            step={1}
+                            ariaLabel="Target cadence steps per minute"
+                            compact
+                            onChange={(spm) => void manager.updateMetronome({ spm })}
+                          />
+                        </div>
+                        <div className="setting-pill-row" role="group" aria-label="Pace-matched cadence presets">
+                          <span className="setting-inline-label">{tr('Pace', 'Pace')}</span>
+                          {METRONOME_PACE_PRESETS.map((preset) => (
                             <button
-                              key={spm}
+                              key={preset.id}
                               type="button"
                               className="setting-pill-btn tabular-nums"
-                              aria-pressed={metronome.spm === spm}
-                              onClick={() => void manager.updateMetronome({ spm })}
+                              aria-pressed={metronome.spm === preset.spm}
+                              onClick={() => void manager.updateMetronome({ spm: preset.spm })}
                             >
-                              {spm}
+                              {tr(preset.labelEn, preset.labelId)} · {preset.spm}
                             </button>
                           ))}
                         </div>
+                        {(() => {
+                          const refPace = pacer.enabled
+                            ? pacer.targetPaceSecPerKm
+                            : guardrail.enabled
+                              ? Math.round((guardrail.minPaceSecPerKm + guardrail.maxPaceSecPerKm) / 2)
+                              : snap.activityMode === 'tempo'
+                                ? snap.tempoConfig.targetPaceSecPerKm
+                                : null;
+                          if (!refPace) return null;
+                          const suggestedSpm = suggestCadenceSpmForPace(refPace);
+                          return (
+                            <div className="setting-pill-row">
+                              <button
+                                type="button"
+                                className="setting-pill-btn tabular-nums"
+                                aria-pressed={metronome.spm === suggestedSpm}
+                                onClick={() => void manager.updateMetronome({ spm: suggestedSpm })}
+                              >
+                                <i className="ri-magic-line" aria-hidden="true" />{' '}
+                                {tr(
+                                  `Match pace ${formatPaceShort(refPace)}/km → ${suggestedSpm} SPM`,
+                                  `Sesuaikan pace ${formatPaceShort(refPace)}/km → ${suggestedSpm} SPM`
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })()}
                         <div className="setting-pill-row" role="group" aria-label="Metronome mode">
                           <span className="setting-inline-label">{tr('Mode', 'Mode')}</span>
                           <button
                             type="button"
-                            className="setting-pill-btn"
+                            className="setting-pill-btn tabular-nums"
                             aria-pressed={metronome.mode === 'km_check'}
                             onClick={() => void manager.updateMetronome({ mode: 'km_check' })}
                           >
-                            {tr('20s / KM', '20d / KM')}
+                            {tr(`${metronome.checkDurationSec}s / KM`, `${metronome.checkDurationSec}d / KM`)}
                           </button>
                           <button
                             type="button"
@@ -294,18 +469,35 @@ export function FeedbackSettingsSheet({
                           <button
                             type="button"
                             className="setting-pill-btn"
+                            aria-label={tr('Preview cadence metronome', 'Pratinjau metronom kadensi')}
                             onClick={() => manager.previewMetronome()}
                           >
                             <i className="ri-play-fill" aria-hidden="true" />
                           </button>
                         </div>
+                        {metronome.mode === 'km_check' && (
+                          <div className="rw-input-pair setting-inline-controls">
+                            <span>{tr('Check Duration (Sec)', 'Durasi Cek (Dtk)')}</span>
+                            <NumericStepperInput
+                              value={metronome.checkDurationSec}
+                              min={10}
+                              max={60}
+                              step={5}
+                              ariaLabel="Metronome check duration seconds"
+                              compact
+                              onChange={(checkDurationSec) =>
+                                void manager.updateMetronome({ checkDurationSec })
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
 
                   <label className="setting-item" htmlFor="toggle-talk-test">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-heart-pulse-line" />
                       </span>
                       <div className="setting-copy">
@@ -324,7 +516,7 @@ export function FeedbackSettingsSheet({
 
                   <label className="setting-item" htmlFor="toggle-haptic">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-smartphone-line" />
                       </span>
                       <div className="setting-copy">
@@ -359,11 +551,11 @@ export function FeedbackSettingsSheet({
             <>
               <div className="settings-group">
                 <p className="settings-group-label">{tr('Goal, Guardrail & Pacing', 'Target, Zona Pace & Pacer')}</p>
-                <div className="settings-card-group">
+                <div className="settings-list-group">
                   <div className="setting-item-block">
                     <div className="setting-item">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-flag-2-line" />
                         </span>
                         <div className="setting-copy">
@@ -467,6 +659,23 @@ export function FeedbackSettingsSheet({
                                     : `${tr('Steady target', 'Target rata')}: ${formatPaceShort(km1)}/km`;
                                 })()}
                               </div>
+                              {guardrail.enabled && (
+                                <div className="setting-pill-row">
+                                  <span className="setting-desc">
+                                    {tr(
+                                      'Manual Pace Guardrail is currently overriding this strategy.',
+                                      'Zona Pace manual saat ini menggantikan strategi ini.'
+                                    )}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="setting-pill-btn"
+                                    onClick={() => void manager.updatePaceGuardrail({ enabled: false })}
+                                  >
+                                    {tr('Use Strategy', 'Pakai Strategi')}
+                                  </button>
+                                </div>
+                              )}
                             </>
                           )}
                         </>
@@ -503,7 +712,7 @@ export function FeedbackSettingsSheet({
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-pace-guardrail">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-shield-check-line" />
                         </span>
                         <div className="setting-copy">
@@ -663,7 +872,7 @@ export function FeedbackSettingsSheet({
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-virtual-pacer">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-ghost-line" />
                         </span>
                         <div className="setting-copy">
@@ -712,7 +921,7 @@ export function FeedbackSettingsSheet({
                   <div className="setting-item-block">
                     <label className="setting-item" htmlFor="toggle-hydration">
                       <div className="setting-row-left">
-                        <span className="setting-icon-badge" aria-hidden="true">
+                        <span className="setting-icon-inline" aria-hidden="true">
                           <i className="ri-drop-line" />
                         </span>
                         <div className="setting-copy">
@@ -748,10 +957,10 @@ export function FeedbackSettingsSheet({
 
               <div className="settings-group">
                 <p className="settings-group-label">{tr('Recording Controls', 'Kontrol Rekam')}</p>
-                <div className="settings-card-group">
+                <div className="settings-list-group">
                   <label className="setting-item" htmlFor="toggle-countdown">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-timer-flash-line" />
                       </span>
                       <div className="setting-copy">
@@ -770,7 +979,7 @@ export function FeedbackSettingsSheet({
 
                   <label className="setting-item" htmlFor="toggle-auto-pause">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-pause-circle-line" />
                       </span>
                       <div className="setting-copy">
@@ -789,7 +998,7 @@ export function FeedbackSettingsSheet({
 
                   <label className="setting-item" htmlFor="toggle-auto-lock">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-lock-line" />
                       </span>
                       <div className="setting-copy">
@@ -813,11 +1022,65 @@ export function FeedbackSettingsSheet({
           {tab === 'display' && (
             <>
               <div className="settings-group">
+                <p className="settings-group-label">{tr('Runner Experience Level', 'Level Pengalaman Pelari')}</p>
+                <div className="settings-list-group">
+                  <div className="setting-item-block">
+                    <div className="setting-copy">
+                      <div className="setting-title">{tr('Interface & Coaching Depth', 'Tampilan & Kedalaman Coach')}</div>
+                      <div className="setting-desc">
+                        {(uiPrefs.experienceLevel ?? 'standard') === 'beginner'
+                          ? tr(
+                              'Calm layout: Run, Walk & 0→5K Run-Walk only. Gentle audio cues without slow-pace nagging.',
+                              'Tampilan tenang: hanya Lari, Jalan & Run-Walk 0→5K. Suara ramah tanpa teguran terlalu pelan.'
+                            )
+                          : (uiPrefs.experienceLevel ?? 'standard') === 'pro'
+                            ? tr(
+                                'Full cockpit: all 5 modes, Virtual Pacer, Pace Guardrail, Metronome & structured workouts.',
+                                'Kontrol penuh: semua 5 mode, Virtual Pacer, Zona Pace, Metronom & latihan terstruktur.'
+                              )
+                            : tr(
+                                'Balanced setup: all workout modes with clean essential pacing shortcuts.',
+                                'Seimbang: semua mode latihan dengan pintasan pacing inti yang rapi.'
+                              )}
+                      </div>
+                    </div>
+                    <div className="setting-pill-row" role="group" aria-label="Runner experience level">
+                      {(
+                        [
+                          ['beginner', tr('Beginner', 'Pemula')],
+                          ['standard', tr('Standard', 'Menengah')],
+                          ['pro', tr('Pro', 'Pro')],
+                        ] as const
+                      ).map(([lvl, label]) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          className="setting-pill-btn"
+                          aria-pressed={(uiPrefs.experienceLevel ?? 'standard') === lvl}
+                          onClick={() => {
+                            void manager.updatePreferences({ experienceLevel: lvl });
+                            if (
+                              lvl === 'beginner' &&
+                              (snap.activityMode === 'interval' || snap.activityMode === 'tempo')
+                            ) {
+                              void manager.setActivityMode('run');
+                            }
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group">
                 <p className="settings-group-label">{tr('Screen & Theme', 'Layar & Tema')}</p>
-                <div className="settings-card-group">
+                <div className="settings-list-group">
                   <label className="setting-item" htmlFor="toggle-daylight">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-sun-line" />
                       </span>
                       <div className="setting-copy">
@@ -836,7 +1099,7 @@ export function FeedbackSettingsSheet({
 
                   <label className="setting-item" htmlFor="toggle-focus-metrics">
                     <div className="setting-row-left">
-                      <span className="setting-icon-badge" aria-hidden="true">
+                      <span className="setting-icon-inline" aria-hidden="true">
                         <i className="ri-layout-grid-line" />
                       </span>
                       <div className="setting-copy">
@@ -857,7 +1120,7 @@ export function FeedbackSettingsSheet({
 
               <div className="settings-group">
                 <p className="settings-group-label">{tr('Local Data Backup', 'Cadangan Data Lokal')}</p>
-                <div className="settings-card-group">
+                <div className="settings-list-group">
                   <div className="setting-item-block">
                     <div className="setting-copy">
                       <div className="setting-title">{tr('Export or Restore (.json)', 'Ekspor atau Pulihkan (.json)')}</div>
@@ -874,7 +1137,10 @@ export function FeedbackSettingsSheet({
                         className="btn btn-secondary btn-compact"
                         onClick={() => {
                           void manager.exportFullActivitiesForBackup().then((fullList) => {
-                            downloadBackupJson(fullList);
+                            downloadBackupJson(fullList, {
+                              shoes: loadShoes(),
+                              customRoutes: loadSavedCustomRoutes(),
+                            });
                             setBackupMsg(
                               tr(
                                 `Exported ${fullList.length} activities.`,
@@ -912,43 +1178,64 @@ export function FeedbackSettingsSheet({
                 </div>
               </div>
 
-              <div className="settings-group">
-                <p className="settings-group-label">{tr('GPS Engine 3.0 Diagnostics', 'Diagnostik GPS Engine 3.0')}</p>
-                <div className="settings-card-group">
-                  <div className="setting-item-block">
-                    <div className="setting-copy">
-                      <div className="setting-title">
-                        {snap.debugStats.signalState || 'NO_SIGNAL'} · {snap.debugStats.motionState || 'STATIONARY'}
+              {showDiagnostics ? (
+                <div className="settings-group">
+                  <p className="settings-group-label">{tr('GPS Engine 3.0 Diagnostics', 'Diagnostik GPS Engine 3.0')}</p>
+                  <div className="settings-list-group">
+                    <div className="setting-item-block">
+                      <div className="setting-copy">
+                        <div className="setting-title">
+                          {snap.debugStats.signalState || 'NO_SIGNAL'} · {snap.debugStats.motionState || 'STATIONARY'}
+                        </div>
+                        <div className="setting-desc tabular-nums">
+                          Raw: {snap.debugStats.rawGpsPoints} · Accepted: {snap.debugStats.acceptedGpsPoints} · Filtered: {snap.debugStats.filteredGpsPoints} (acc {snap.debugStats.filterReasons.accuracy}, out {snap.debugStats.filterReasons.outlier}, drift {snap.debugStats.filterReasons.drift})
+                        </div>
                       </div>
-                      <div className="setting-desc tabular-nums">
-                        Raw: {snap.debugStats.rawGpsPoints} · Accepted: {snap.debugStats.acceptedGpsPoints} · Filtered: {snap.debugStats.filteredGpsPoints} (acc {snap.debugStats.filterReasons.accuracy}, out {snap.debugStats.filterReasons.outlier}, drift {snap.debugStats.filterReasons.drift})
+                      <div className="dialog-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-compact"
+                          disabled={(snap.debugStats.telemetryCount || 0) === 0}
+                          onClick={() => {
+                            const json = manager.exportRawGpsTelemetryJson();
+                            const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `paceline-gps-trace-${Date.now()}.json`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          }}
+                        >
+                          <i className="ri-bug-line" aria-hidden="true" />
+                          <span>{tr('Export GPS Trace', 'Ekspor Log GPS')}</span>
+                        </button>
                       </div>
-                    </div>
-                    <div className="dialog-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-compact"
-                        disabled={(snap.debugStats.telemetryCount || 0) === 0}
-                        onClick={() => {
-                          const json = manager.exportRawGpsTelemetryJson();
-                          const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `paceline-gps-trace-${Date.now()}.json`;
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          setTimeout(() => URL.revokeObjectURL(url), 1000);
-                        }}
-                      >
-                        <i className="ri-bug-line" aria-hidden="true" />
-                        <span>{tr('Export GPS Trace', 'Ekspor Log GPS')}</span>
-                      </button>
                     </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div style={{ textAlign: 'center', paddingTop: 4 }}>
+                  <button
+                    type="button"
+                    className="setting-desc"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+                    onClick={() => {
+                      const next = diagTapCount + 1;
+                      if (next >= 5) {
+                        setShowDiagnostics(true);
+                        setDiagTapCount(0);
+                      } else {
+                        setDiagTapCount(next);
+                      }
+                    }}
+                  >
+                    PACELINE v1.1 · Offline-First
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>

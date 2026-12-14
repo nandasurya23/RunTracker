@@ -153,8 +153,12 @@ export function RecordingShell() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const hasSharedParam = Boolean(
+      decodeSharedRouteFromSearch(window.location.search) ||
+        decodeCustomWorkoutFromSearch(window.location.search)
+    );
     try {
-      if (window.localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) !== '1') {
+      if (!hasSharedParam && window.localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) !== '1') {
         setGuideIsFirstRun(true);
         setGuideOpen(true);
       }
@@ -176,7 +180,7 @@ export function RecordingShell() {
     document.documentElement.dataset.theme = isDaylight ? 'light' : 'dark';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', isScreenLocked ? '#000000' : isDaylight ? '#f3f5f8' : '#0b0d10');
+      meta.setAttribute('content', isScreenLocked ? '#000000' : isDaylight ? '#ffffff' : '#0a0b0d');
     }
   }, [isDaylight, isScreenLocked]);
 
@@ -363,9 +367,13 @@ export function RecordingShell() {
   const bannerKey = banner ? `${banner.eventType}:${banner.title}:${banner.detail}` : null;
   const showBanner = Boolean(banner && bannerKey !== dismissedBannerKey);
 
+  const isCoPilotSession =
+    Boolean(snap.isTimerOnly) &&
+    (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED);
+
   const shellClasses = [
     'app-shell',
-    isFocusMetrics ? 'focus-metrics' : '',
+    isFocusMetrics || isCoPilotSession ? 'focus-metrics' : '',
     isScreenLocked ? 'screen-locked' : '',
     anyModalOpen ? 'modal-open' : '',
   ]
@@ -379,15 +387,61 @@ export function RecordingShell() {
         isScreenLocked={isScreenLocked}
         onOpenLaps={openLaps}
         onLockScreen={lockScreen}
+        onOpenSettings={selectSettingsTab}
       />
 
-      <div className="paused-banner" hidden={snap.state !== WORKOUT_STATES.PAUSED}>
-        <i className="ri-pause-circle-fill" aria-hidden="true" />
-        <span>
-          {snap.isAutoPaused
-            ? 'AUTO-PAUSED — START MOVING TO RESUME'
-            : 'PAUSED — RECORDING PAUSED'}
-        </span>
+      <div className="shell-alerts">
+        <div className="paused-banner" hidden={snap.state !== WORKOUT_STATES.PAUSED}>
+          <i className="ri-pause-circle-fill" aria-hidden="true" />
+          <span>
+            {snap.isAutoPaused
+              ? tr('AUTO-PAUSED — START MOVING TO RESUME', 'JEDA OTOMATIS — BERGERAK UNTUK LANJUT')
+              : tr('PAUSED — RECORDING PAUSED', 'JEDA — PEREKAMAN DIJEDA')}
+          </span>
+        </div>
+
+        <div className="warning-strip" hidden={!isCoPilotSession}>
+          <i className="ri-headphone-line" aria-hidden="true" />
+          <span>
+            {tr(
+              'CO-PILOT MODE · Audio & Timer only (GPS & Map off to save battery)',
+              'MODE CO-PILOT · Audio & Timer saja (GPS & Peta mati agar hemat baterai)'
+            )}
+          </span>
+        </div>
+
+        <div className="warning-strip" hidden={!inAppBrowserHint}>
+          <i className="ri-external-link-line" aria-hidden="true" />
+          <span>
+            {tr(
+              'Opened in an in-app browser. Tap ⋯ and choose Open in Safari / Chrome for full GPS & Story downloads.',
+              'Dibuka dari browser dalam aplikasi. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan Story lancar.'
+            )}
+          </span>
+          <button
+            type="button"
+            className="banner-close"
+            aria-label="Dismiss browser notice"
+            onClick={() => setInAppBrowserHint(false)}
+          >
+            <i className="ri-close-line" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="warning-strip" hidden={!warningText}>
+          <i className="ri-alert-line" aria-hidden="true" />
+          <span>{warningText}</span>
+          {gpxError && (
+            <button
+              type="button"
+              className="banner-close"
+              aria-label={tr('Dismiss GPX error', 'Tutup pesan error GPX')}
+              onClick={() => setGpxError(null)}
+            >
+              <i className="ri-close-line" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div
@@ -409,55 +463,38 @@ export function RecordingShell() {
         </button>
       </div>
 
-      <div className="warning-strip" hidden={!inAppBrowserHint}>
-        <i className="ri-external-link-line" aria-hidden="true" />
-        <span>
-          {tr(
-            'Opened in an in-app browser. Tap ⋯ and choose Open in Safari / Chrome for full GPS & Story downloads.',
-            'Dibuka dari browser dalam aplikasi. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan Story lancar.'
-          )}
-        </span>
-        <button
-          type="button"
-          className="banner-close"
-          aria-label="Dismiss browser notice"
-          onClick={() => setInAppBrowserHint(false)}
-        >
-          <i className="ri-close-line" aria-hidden="true" />
-        </button>
+      <div className="workspace-grid">
+        <div className="workspace-map-pane">
+          <RouteMapView
+            snap={snap}
+            manager={manager}
+            guideRoute={guideRoute}
+            isScreenLocked={isScreenLocked}
+            onImportGpxFile={handleImportGpxFile}
+            onClearGuideRoute={handleClearGuideRoute}
+          />
+        </div>
+
+        <div className="workspace-telemetry-pane">
+          <ModeAndIntervalControls
+            snap={snap}
+            manager={manager}
+            onOpenRunWalkSheet={openRunWalkSheet}
+            onOpenStructuredSheet={openStructuredSheet}
+            onOpenCoachSettings={openCoachSettings}
+          />
+
+          <MetricsGrid snap={snap} manager={manager} isScreenLocked={isScreenLocked} />
+
+          <ActionControls
+            snap={snap}
+            manager={manager}
+            isScreenLocked={isScreenLocked}
+            onUnlockScreen={unlockScreen}
+            onRequestPausedFinish={requestPausedFinish}
+          />
+        </div>
       </div>
-
-      <div className="warning-strip" hidden={!warningText}>
-        <i className="ri-alert-line" aria-hidden="true" />
-        <span>{warningText}</span>
-      </div>
-
-      <ModeAndIntervalControls
-        snap={snap}
-        manager={manager}
-        onOpenRunWalkSheet={openRunWalkSheet}
-        onOpenStructuredSheet={openStructuredSheet}
-        onOpenCoachSettings={openCoachSettings}
-      />
-
-      <RouteMapView
-        snap={snap}
-        manager={manager}
-        guideRoute={guideRoute}
-        isScreenLocked={isScreenLocked}
-        onImportGpxFile={handleImportGpxFile}
-        onClearGuideRoute={handleClearGuideRoute}
-      />
-
-      <MetricsGrid snap={snap} manager={manager} isScreenLocked={isScreenLocked} />
-
-      <ActionControls
-        snap={snap}
-        manager={manager}
-        isScreenLocked={isScreenLocked}
-        onUnlockScreen={unlockScreen}
-        onRequestPausedFinish={requestPausedFinish}
-      />
 
       <BottomNavBar
         visible={snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY}

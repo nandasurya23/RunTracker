@@ -107,7 +107,7 @@ export function RunWalkSheet({
         </div>
 
         <div className="settings-list">
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <div>
               <div className="setting-title">
                 {tr('0 → 5K Beginner Ladder', 'Tangga Pemula 0 → 5K')} ·{' '}
@@ -146,7 +146,7 @@ export function RunWalkSheet({
             </div>
           </div>
 
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <div className="setting-title">Run Interval</div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
@@ -176,7 +176,7 @@ export function RunWalkSheet({
             </div>
           </div>
 
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <div className="setting-title">Walk Interval</div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
@@ -206,7 +206,7 @@ export function RunWalkSheet({
             </div>
           </div>
 
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <div>
               <div className="setting-title">Cool Down</div>
               <div className="setting-desc">
@@ -241,7 +241,7 @@ export function RunWalkSheet({
             </div>
           </div>
 
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <label className="setting-title" htmlFor="rw-rounds-select">
               Rounds
             </label>
@@ -253,13 +253,15 @@ export function RunWalkSheet({
             >
               <option value={0}>Open (Repeat until Cool Down / Finish)</option>
               <option value={3}>3 Rounds</option>
+              <option value={4}>4 Rounds</option>
               <option value={5}>5 Rounds</option>
+              <option value={7}>7 Rounds</option>
               <option value={8}>8 Rounds</option>
               <option value={10}>10 Rounds</option>
             </select>
           </div>
 
-          <div className="rw-field-card">
+          <div className="rw-field-row">
             <label className="setting-title" htmlFor="rw-start-with">
               Start With
             </label>

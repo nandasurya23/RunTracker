@@ -111,6 +111,7 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
       const silentMs =
         host.lastRawGpsCallbackMs !== null ? nowMs - host.lastRawGpsCallbackMs : hiddenDurationMs;
       if (
+        !host.isTimerOnly &&
         host.gpsSupported &&
         host.gpsPermissionStatus !== 'denied' &&
         host.gpsPermissionStatus !== 'prompt' &&
@@ -200,8 +201,9 @@ export function handleGpsError(host: GpsSessionHost, err: GpsErrorInfo): void {
     err.code === GPS_ERROR_CODES.TIMEOUT
   ) {
     host.accuracyLevel = ACCURACY_LEVELS.UNAVAILABLE;
+    // P2-12: Transition to 'acquiring' instead of 'prompt' so GPS watchdog continues retrying
     if (host.gpsPermissionStatus === 'checking') {
-      host.gpsPermissionStatus = 'prompt';
+      host.gpsPermissionStatus = 'acquiring';
     }
   }
   host.emit();

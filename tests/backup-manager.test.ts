@@ -69,4 +69,29 @@ describe('normalizeHydrationConfig', () => {
       intervalMinutes: 20,
     });
   });
+
+  it('exports and restores shoes & customRoutes alongside activities and reports skippedCount (P1-10)', () => {
+    const json = buildBackupJson([], {
+      shoes: [{ id: 'shoe-1', name: 'Pegasus 41', maxKm: 600, initialKm: 50 }],
+      customRoutes: [
+        {
+          id: 'rt-1',
+          name: 'GBK Loop',
+          points: [
+            { lat: -6.218, lng: 106.802 },
+            { lat: -6.22, lng: 106.805 },
+          ],
+          distanceMeters: 420,
+          createdAtMs: 1700000000000,
+        },
+      ],
+    });
+    const parsed = parseAndValidateBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.shoes).toHaveLength(1);
+    expect(parsed.shoes?.[0].name).toBe('Pegasus 41');
+    expect(parsed.customRoutes).toHaveLength(1);
+    expect(parsed.customRoutes?.[0].name).toBe('GBK Loop');
+    expect(parsed.skippedCount).toBe(0);
+  });
 });

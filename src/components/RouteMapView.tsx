@@ -257,7 +257,7 @@ function RouteMapViewBase({
       </div>
 
       <div className="gps-overlay" hidden={!showGpsOverlay}>
-        <div className="gps-overlay-card">
+        <div className="gps-overlay-content">
           <div className="gps-overlay-icon" aria-hidden="true">
             {snap.gpsPermissionStatus === 'checking' ? (
               <span className="ui-spinner ui-spinner-lg" />

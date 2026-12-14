@@ -116,4 +116,92 @@ describe('audio-manager', () => {
     expect(fb.visualNotice.title).toBe('Notification Test');
     expect(fb.visualNotice.tone).toBe('warning');
   });
+
+  it('queues coach/pacer/phase/500m cues without interrupting 1 KM split and prioritizes higher tiers (P0-2)', () => {
+    const spoken: string[] = [];
+    let cancelled = 0;
+    let activeUtterance: { onend?: () => void } | null = null;
+
+    class MockUtterance {
+      text: string;
+      lang = 'en-US';
+      rate = 1;
+      pitch = 1;
+      volume = 1;
+      voice: unknown = null;
+      onend?: () => void;
+      onerror?: () => void;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+
+    const mockSynth = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [{ name: 'Samantha', lang: 'en-US', localService: true }],
+      speak: (u: MockUtterance) => {
+        mockSynth.speaking = true;
+        activeUtterance = u;
+        spoken.push(u.text);
+      },
+      cancel: () => {
+        cancelled += 1;
+        mockSynth.speaking = false;
+        activeUtterance = null;
+      },
+      resume: () => {},
+    };
+
+    const origWindow = globalThis.window;
+    (globalThis as unknown as Record<string, unknown>).window = {
+      speechSynthesis: mockSynth,
+      SpeechSynthesisUtterance: MockUtterance,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    try {
+      const am = new AudioHapticManager();
+      am.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, { lapNumber: 1, splitPaceSecPerKm: 330 });
+      expect(am.getQueueState().activeEvent).toBe(WORKOUT_EVENTS.KILOMETER_COMPLETED);
+      expect(spoken).toHaveLength(1);
+
+      // Pacer, 500m live status (non-interrupt), and Phase Work must queue instead of cutting off KM 1
+      am.dispatch(WORKOUT_EVENTS.PACER_UPDATE, { pacerStatus: 'ahead', pacerDeltaMeters: 25 });
+      am.announceLiveStatus({ distanceMeters: 1500 }, { interrupt: false });
+      am.dispatch(WORKOUT_EVENTS.PHASE_WORK, { round: 2, durationSec: 60 });
+      // Duplicate PACER_UPDATE replaces waiting entry instead of stacking
+      am.dispatch(WORKOUT_EVENTS.PACER_UPDATE, { pacerStatus: 'ahead', pacerDeltaMeters: 40 });
+
+      expect(cancelled).toBe(0);
+      expect(am.getQueueState().activeEvent).toBe(WORKOUT_EVENTS.KILOMETER_COMPLETED);
+      // Priority order: PHASE_WORK (3) > LIVE_STATUS (2) > PACER_UPDATE (1)
+      expect(am.getQueueState().queuedEvents).toEqual([
+        WORKOUT_EVENTS.PHASE_WORK,
+        'LIVE_STATUS',
+        WORKOUT_EVENTS.PACER_UPDATE,
+      ]);
+
+      // WORKOUT_PAUSED interrupts immediately, cancelling speech and clearing queue
+      am.dispatch(WORKOUT_EVENTS.WORKOUT_PAUSED);
+      expect(cancelled).toBeGreaterThanOrEqual(1);
+      expect(am.getQueueState().activeEvent).toBe(WORKOUT_EVENTS.WORKOUT_PAUSED);
+      expect(am.getQueueState().queuedEvents).toEqual([]);
+
+      // Turning voice off immediately silences active speech
+      am.setPreferences({ voiceEnabled: false });
+      expect(am.getQueueState().activeEvent).toBeNull();
+      expect(activeUtterance).toBeNull();
+
+      am.destroy();
+    } finally {
+      if (origWindow === undefined) {
+        delete (globalThis as unknown as Record<string, unknown>).window;
+      } else {
+        (globalThis as unknown as Record<string, unknown>).window = origWindow;
+      }
+    }
+  });
 });

@@ -158,6 +158,8 @@ export interface ActiveSessionRecord {
     goalTriggered: boolean;
   } | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalState?: unknown | null;
   structuredState?: unknown | null;
@@ -199,6 +201,7 @@ export interface CompletedActivity {
   elevationGainMeters?: number | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
   shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalSplits?: unknown[];
   phaseSummary?: unknown | null;

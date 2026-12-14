@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeRecoveryInsight, computeTrainingStats } from '@/lib/activity-analytics';
+import {
+  computeActivityCoachingTakeaway,
+  computeRecoveryInsight,
+  computeTrainingStats,
+} from '@/lib/activity-analytics';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
 
 function makeActivity(overrides: Partial<SavedActivityRecord>): SavedActivityRecord {
@@ -136,5 +140,44 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
       makeActivity({ id: 'e2', startedAtMs: now - 5 * dayMs, distanceMeters: 5000, effortRating: 'moderate' }),
     ];
     expect(computeRecoveryInsight(balancedRuns, now)?.tone).toBe('good');
+  });
+
+  it('computes honest post-run coaching takeaways for negative split, steady pace, and fade', () => {
+    const neg = computeActivityCoachingTakeaway({
+      distanceMeters: 4000,
+      movingTimeMs: 1400_000,
+      laps: [
+        { splitPaceSecPerKm: 360 },
+        { splitPaceSecPerKm: 355 },
+        { splitPaceSecPerKm: 345 },
+        { splitPaceSecPerKm: 340 },
+      ],
+    });
+    expect(neg?.tone).toBe('good');
+    expect(neg?.en).toContain('negative split');
+
+    const steady = computeActivityCoachingTakeaway({
+      distanceMeters: 3000,
+      movingTimeMs: 1050_000,
+      laps: [
+        { splitPaceSecPerKm: 350 },
+        { splitPaceSecPerKm: 352 },
+        { splitPaceSecPerKm: 348 },
+      ],
+    });
+    expect(steady?.tone).toBe('good');
+    expect(steady?.en).toContain('Rock-steady');
+
+    const fade = computeActivityCoachingTakeaway({
+      distanceMeters: 4000,
+      movingTimeMs: 1450_000,
+      laps: [
+        { splitPaceSecPerKm: 330 },
+        { splitPaceSecPerKm: 335 },
+        { splitPaceSecPerKm: 360 },
+        { splitPaceSecPerKm: 375 },
+      ],
+    });
+    expect(fade?.tone).toBe('caution');
   });
 });

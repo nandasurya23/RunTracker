@@ -12,57 +12,62 @@ interface TopStatusBarProps {
   isScreenLocked: boolean;
   onOpenLaps: () => void;
   onLockScreen: () => void;
+  onOpenSettings: () => void;
 }
 
 function getGpsSignalMeta(snap: WorkoutSnapshot): {
   cls: string;
-  icon: string;
+  shortText: string;
   label: string;
 } {
   if (!snap.gpsSupported || snap.gpsPermissionStatus === 'denied') {
     return {
-      cls: 'gps-signal-btn signal-off',
-      icon: 'ri-signal-wifi-off-line',
+      cls: 'gps-status-indicator signal-off',
+      shortText: 'GPS OFF',
       label: snap.gpsPermissionStatus === 'denied' ? 'GPS Permission Denied' : 'GPS Unavailable',
     };
   }
   if (snap.gpsStale) {
     return {
-      cls: 'gps-signal-btn signal-poor',
-      icon: 'ri-signal-wifi-error-line',
+      cls: 'gps-status-indicator signal-poor',
+      shortText: 'GPS WEAK',
       label: 'GPS Signal Weak',
     };
   }
   if (snap.gpsError && snap.accuracyMeters === null) {
     return {
-      cls: 'gps-signal-btn signal-searching',
-      icon: 'ri-radar-line',
+      cls: 'gps-status-indicator signal-searching',
+      shortText: 'GPS …',
       label: 'Searching GPS Signal',
     };
   }
+  const accSuffix =
+    typeof snap.accuracyMeters === 'number' && Number.isFinite(snap.accuracyMeters)
+      ? ` ±${Math.round(snap.accuracyMeters)}m`
+      : '';
   switch (snap.accuracyLevel) {
     case ACCURACY_LEVELS.GOOD:
       return {
-        cls: 'gps-signal-btn signal-good',
-        icon: 'ri-signal-wifi-fill',
+        cls: 'gps-status-indicator signal-good',
+        shortText: `GPS${accSuffix}`,
         label: 'GPS Signal Strong',
       };
     case ACCURACY_LEVELS.FAIR:
       return {
-        cls: 'gps-signal-btn signal-fair',
-        icon: 'ri-signal-wifi-2-fill',
+        cls: 'gps-status-indicator signal-fair',
+        shortText: `GPS${accSuffix}`,
         label: 'GPS Signal Fair',
       };
     case ACCURACY_LEVELS.POOR:
       return {
-        cls: 'gps-signal-btn signal-poor',
-        icon: 'ri-signal-wifi-1-fill',
+        cls: 'gps-status-indicator signal-poor',
+        shortText: `GPS${accSuffix}`,
         label: 'GPS Signal Weak',
       };
     default:
       return {
-        cls: 'gps-signal-btn signal-searching',
-        icon: 'ri-radar-line',
+        cls: 'gps-status-indicator signal-searching',
+        shortText: 'GPS …',
         label: 'Searching GPS Signal',
       };
   }
@@ -73,6 +78,7 @@ function TopStatusBarBase({
   isScreenLocked,
   onOpenLaps,
   onLockScreen,
+  onOpenSettings,
 }: TopStatusBarProps) {
   const { lang, setLang, tr } = useI18n();
   const hasSession =
@@ -89,13 +95,13 @@ function TopStatusBarBase({
       : snap.laps.length;
 
   return (
-    <header className="top-bar top-bar-centered">
+    <header className="top-bar">
       <div className="top-bar-slot top-bar-slot-left">
         {!hasSession && (
-          <div className="guide-lang-switch top-lang-switch" role="group" aria-label={tr('App language', 'Bahasa aplikasi')}>
+          <div className="lang-switch" role="group" aria-label={tr('App language', 'Bahasa aplikasi')}>
             <button
               type="button"
-              className="guide-lang-btn"
+              className="lang-btn"
               aria-pressed={lang === 'id'}
               onClick={() => setLang('id')}
             >
@@ -103,7 +109,7 @@ function TopStatusBarBase({
             </button>
             <button
               type="button"
-              className="guide-lang-btn"
+              className="lang-btn"
               aria-pressed={lang === 'en'}
               onClick={() => setLang('en')}
             >
@@ -140,6 +146,16 @@ function TopStatusBarBase({
         <button
           type="button"
           className="icon-btn icon-btn-sm"
+          aria-label={tr('Workout settings', 'Pengaturan latihan')}
+          title={tr('Settings', 'Pengaturan')}
+          hidden={!(hasSession && !isScreenLocked)}
+          onClick={onOpenSettings}
+        >
+          <i className="ri-settings-3-line" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm"
           aria-label="Lock touch controls"
           title="Touch Lock"
           hidden={!(isRecording && !isScreenLocked)}
@@ -148,12 +164,13 @@ function TopStatusBarBase({
           <i className="ri-lock-line" aria-hidden="true" />
         </button>
         <span
-          className={signalMeta.cls}
+          className={`${signalMeta.cls} tabular-nums`}
           role="status"
           aria-label={signalMeta.label}
           title={signalMeta.label}
         >
-          <i className={signalMeta.icon} aria-hidden="true" />
+          <span className="gps-status-dot" aria-hidden="true" />
+          <span>{signalMeta.shortText}</span>
         </span>
       </div>
     </header>
@@ -165,6 +182,7 @@ export const TopStatusBar = memo(TopStatusBarBase, (prev, next) => {
   const b = next.snap;
   return (
     prev.isScreenLocked === next.isScreenLocked &&
+    prev.onOpenSettings === next.onOpenSettings &&
     a.state === b.state &&
     a.isAutoPaused === b.isAutoPaused &&
     a.activityMode === b.activityMode &&

@@ -83,7 +83,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
       aria-label="Running Metrics"
       onClick={handleLockedDoubleTap}
     >
-      <div className="hero-metric-card">
+      <div className="hero-metric-block">
         <div className="hero-card-header">
           <div className="hero-card-title-group">
             <span className="metric-label">{tr('DISTANCE', 'JARAK')}</span>
@@ -141,72 +141,74 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
             {(remMeters / 1000).toFixed(2)} / 1.00 km
           </span>
         </div>
-        {hasSession && snap.virtualPacerStatus && (
-          <div className={`pacer-live-strip pacer-${snap.virtualPacerStatus.status}`}>
-            <span className="pacer-live-target tabular-nums">
-              <i className="ri-ghost-line" aria-hidden="true" />
-              <span>Pacer {formatPaceShort(snap.virtualPacerStatus.targetPaceSecPerKm)}/km</span>
-            </span>
-            <strong className="pacer-live-delta tabular-nums">
-              {snap.virtualPacerStatus.label}
-            </strong>
+        {(hasSession && (snap.virtualPacerStatus || snap.paceGuardrailStatus)) || snap.workoutGoalStatus ? (
+          <div className="live-coach-strips">
+            {hasSession && snap.virtualPacerStatus && (
+              <div className={`pacer-live-strip pacer-${snap.virtualPacerStatus.status}`}>
+                <span className="pacer-live-target tabular-nums">
+                  <i className="ri-ghost-line" aria-hidden="true" />
+                  <span>Pacer {formatPaceShort(snap.virtualPacerStatus.targetPaceSecPerKm)}/km</span>
+                </span>
+                <strong className="pacer-live-delta tabular-nums">
+                  {snap.virtualPacerStatus.label}
+                </strong>
+              </div>
+            )}
+            {hasSession && snap.paceGuardrailStatus && (
+              <div
+                className={`pacer-live-strip guardrail-${snap.paceGuardrailStatus.zone ?? 'idle'}`}
+              >
+                <span className="pacer-live-target tabular-nums">
+                  <i className="ri-shield-check-line" aria-hidden="true" />
+                  <span>
+                    {formatPaceShort(snap.paceGuardrailStatus.minPaceSecPerKm)}–
+                    {formatPaceShort(snap.paceGuardrailStatus.maxPaceSecPerKm)}/km
+                  </span>
+                </span>
+                <strong className="pacer-live-delta">
+                  {snap.paceGuardrailStatus.zone === 'on_pace'
+                    ? tr('ON ZONE', 'PAS')
+                    : snap.paceGuardrailStatus.zone === 'too_fast'
+                      ? tr('TOO FAST', 'KECEPATAN')
+                      : snap.paceGuardrailStatus.zone === 'too_slow'
+                        ? tr('TOO SLOW', 'TERLALU PELAN')
+                        : '--'}
+                </strong>
+              </div>
+            )}
+            {snap.workoutGoalStatus && (
+              <div className="pacer-live-strip goal-live-strip">
+                <span className="pacer-live-target tabular-nums">
+                  <i className="ri-flag-2-line" aria-hidden="true" />
+                  <span>
+                    {tr('Goal', 'Target')} {snap.workoutGoalStatus.label} ·{' '}
+                    {Math.round(snap.workoutGoalStatus.progressPct)}%
+                    {hasSession &&
+                    snap.workoutGoalStatus.strategyTargetPaceSecPerKm &&
+                    snap.workoutGoalStatus.strategyKmNumber
+                      ? ` · KM ${snap.workoutGoalStatus.strategyKmNumber} @ ${formatPaceShort(snap.workoutGoalStatus.strategyTargetPaceSecPerKm)}`
+                      : ''}
+                  </span>
+                </span>
+                <strong className="pacer-live-delta tabular-nums">
+                  {snap.workoutGoalStatus.goalReached
+                    ? tr('DONE!', 'TERCAPAI!')
+                    : snap.workoutGoalStatus.estimatedFinishSec !== null
+                      ? `ETA ${formatDuration(snap.workoutGoalStatus.estimatedFinishSec * 1000)}`
+                      : snap.workoutGoalStatus.remainingMs !== null
+                        ? `${formatDuration(snap.workoutGoalStatus.remainingMs)} ${tr('left', 'sisa')}`
+                        : `${((snap.workoutGoalStatus.remainingMeters ?? 0) / 1000).toFixed(2)} km`}
+                </strong>
+              </div>
+            )}
           </div>
-        )}
-        {hasSession && snap.paceGuardrailStatus && (
-          <div
-            className={`pacer-live-strip guardrail-${snap.paceGuardrailStatus.zone ?? 'idle'}`}
-          >
-            <span className="pacer-live-target tabular-nums">
-              <i className="ri-shield-check-line" aria-hidden="true" />
-              <span>
-                {formatPaceShort(snap.paceGuardrailStatus.minPaceSecPerKm)}–
-                {formatPaceShort(snap.paceGuardrailStatus.maxPaceSecPerKm)}/km
-              </span>
-            </span>
-            <strong className="pacer-live-delta">
-              {snap.paceGuardrailStatus.zone === 'on_pace'
-                ? tr('ON ZONE', 'PAS')
-                : snap.paceGuardrailStatus.zone === 'too_fast'
-                  ? tr('TOO FAST', 'KECEPATAN')
-                  : snap.paceGuardrailStatus.zone === 'too_slow'
-                    ? tr('TOO SLOW', 'TERLALU PELAN')
-                    : '--'}
-            </strong>
-          </div>
-        )}
-        {snap.workoutGoalStatus && (
-          <div className="pacer-live-strip goal-live-strip">
-            <span className="pacer-live-target tabular-nums">
-              <i className="ri-flag-2-line" aria-hidden="true" />
-              <span>
-                {tr('Goal', 'Target')} {snap.workoutGoalStatus.label} ·{' '}
-                {Math.round(snap.workoutGoalStatus.progressPct)}%
-                {hasSession &&
-                snap.workoutGoalStatus.strategyTargetPaceSecPerKm &&
-                snap.workoutGoalStatus.strategyKmNumber
-                  ? ` · KM ${snap.workoutGoalStatus.strategyKmNumber} @ ${formatPaceShort(snap.workoutGoalStatus.strategyTargetPaceSecPerKm)}`
-                  : ''}
-              </span>
-            </span>
-            <strong className="pacer-live-delta tabular-nums">
-              {snap.workoutGoalStatus.goalReached
-                ? tr('DONE!', 'TERCAPAI!')
-                : snap.workoutGoalStatus.estimatedFinishSec !== null
-                  ? `ETA ${formatDuration(snap.workoutGoalStatus.estimatedFinishSec * 1000)}`
-                  : snap.workoutGoalStatus.remainingMs !== null
-                    ? `${formatDuration(snap.workoutGoalStatus.remainingMs)} ${tr('left', 'sisa')}`
-                    : `${((snap.workoutGoalStatus.remainingMeters ?? 0) / 1000).toFixed(2)} km`}
-            </strong>
-          </div>
-        )}
+        ) : null}
       </div>
 
       <div className="secondary-grid">
-        <div className="metric-card">
+        <div className="metric-cell">
           <div className="metric-label-row">
-            <span className="metric-label">
-              <i className="ri-speed-up-line" aria-hidden="true" /> {tr('CURRENT PACE', 'PACE SAAT INI')}
-            </span>
+            <span className="metric-label">{tr('CURRENT PACE', 'PACE SAAT INI')}</span>
             {isWalkMode && snap.currentSpeedKmh !== null && snap.currentSpeedKmh !== undefined && (
               <span className="metric-subhint tabular-nums">
                 {formatSpeedKmh(snap.currentSpeedKmh)} km/h
@@ -221,11 +223,23 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
           </div>
         </div>
 
-        <div className="metric-card">
+        <div className="metric-cell">
           <div className="metric-label-row">
-            <span className="metric-label">
-              <i className="ri-dashboard-3-line" aria-hidden="true" /> {tr('AVG MOVING PACE', 'PACE RATA-RATA (BERGERAK)')}
+            <span className="metric-label">{tr('MOVING TIME', 'WAKTU GERAK')}</span>
+            <span className="metric-subhint" hidden={!isPaused}>
+              {tr('Paused', 'Jeda')}
             </span>
+          </div>
+          <div className="metric-value-row">
+            <span className="metric-primary tabular-nums">
+              {formatDuration(snap.movingTimeMs)}
+            </span>
+          </div>
+        </div>
+
+        <div className="metric-cell">
+          <div className="metric-label-row">
+            <span className="metric-label">{tr('AVG PACE', 'PACE RATA-RATA')}</span>
             {isWalkMode && snap.averageSpeedKmh !== null && snap.averageSpeedKmh !== undefined && (
               <span className="metric-subhint tabular-nums">
                 {formatSpeedKmh(snap.averageSpeedKmh)} km/h
@@ -240,27 +254,9 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
           </div>
         </div>
 
-        <div className="metric-card">
+        <div className="metric-cell">
           <div className="metric-label-row">
-            <span className="metric-label">
-              <i className="ri-timer-line" aria-hidden="true" /> {tr('MOVING', 'WAKTU GERAK')}
-            </span>
-            <span className="metric-subhint" hidden={!isPaused}>
-              {tr('Paused', 'Jeda')}
-            </span>
-          </div>
-          <div className="metric-value-row">
-            <span className="metric-primary tabular-nums">
-              {formatDuration(snap.movingTimeMs)}
-            </span>
-          </div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-label-row">
-            <span className="metric-label">
-              <i className="ri-time-line" aria-hidden="true" /> {tr('ELAPSED', 'TOTAL WAKTU')}
-            </span>
+            <span className="metric-label">{tr('ELAPSED', 'TOTAL WAKTU')}</span>
             <span className="metric-subhint" hidden={!isPaused}>
               {tr('Running', 'Berjalan')}
             </span>
@@ -273,7 +269,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
         </div>
       </div>
 
-      <div className="walk-steps-card" hidden={!isWalkMode}>
+      <div className="walk-steps-row" hidden={!isWalkMode}>
         <div className="walk-steps-left">
           <span className="metric-label">
             <i className="ri-footprint-line" aria-hidden="true" /> {tr('STEPS', 'LANGKAH')}

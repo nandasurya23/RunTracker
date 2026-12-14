@@ -13,6 +13,7 @@ const APP_SHELL_URLS = [
 const REMIXICON_CDN_ORIGIN = 'https://cdn.jsdelivr.net';
 const REMIXICON_CDN_PREFIX = '/npm/remixicon@4.5.0/';
 const REMIXICON_CSS_URL = `${REMIXICON_CDN_ORIGIN}${REMIXICON_CDN_PREFIX}fonts/remixicon.css`;
+const REMIXICON_WOFF2_URL = `${REMIXICON_CDN_ORIGIN}${REMIXICON_CDN_PREFIX}fonts/remixicon.woff2`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,12 +21,14 @@ self.addEventListener('install', (event) => {
       .open(CACHE_NAME)
       .then(async (cache) => {
         await cache.addAll(APP_SHELL_URLS);
-        // Best-effort precache Remixicon CSS so icons remain available even on immediate cold offline launch
-        try {
-          const res = await fetch(REMIXICON_CSS_URL, { mode: 'cors' });
-          if (res && res.ok) await cache.put(REMIXICON_CSS_URL, res);
-        } catch {
-          // Non-fatal when installing offline
+        // Best-effort precache Remixicon CSS + WOFF2 font so icons render on immediate cold offline launch
+        for (const assetUrl of [REMIXICON_CSS_URL, REMIXICON_WOFF2_URL]) {
+          try {
+            const res = await fetch(assetUrl, { mode: 'cors' });
+            if (res && res.ok) await cache.put(assetUrl, res);
+          } catch {
+            // Non-fatal when installing offline
+          }
         }
       })
       .then(() => self.skipWaiting())

@@ -18,7 +18,7 @@ export default function AppErrorBoundary({ error, reset }: ErrorPageProps) {
 
   return (
     <main className="app-shell error-fallback-shell">
-      <div className="error-fallback-card">
+      <div className="error-fallback-content">
         <BrandLogo size={40} showWordmark />
         <h1 className="sheet-title">Something went wrong</h1>
         <p className="sheet-subtitle">

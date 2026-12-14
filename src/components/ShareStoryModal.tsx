@@ -144,7 +144,7 @@ export function ShareStoryModal({
 
         <div className="story-sheet-body">
           <div
-            className={`story-preview-frame story-preview-studio${
+            className={`story-preview-frame${
               theme === 'transparent' ? ' story-preview-checker' : ''
             }`}
           >
@@ -173,12 +173,12 @@ export function ShareStoryModal({
                 <span>{tr('Remove', 'Hapus')}</span>
               </button>
             )}
-            <div className="guide-lang-switch" role="group" aria-label="Story color tone">
+            <div className="lang-switch" role="group" aria-label="Story color tone">
               {(['auto', 'dark', 'light'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  className="guide-lang-btn"
+                  className="lang-btn"
                   aria-pressed={toneMode === m}
                   onClick={() => setToneMode(m)}
                 >

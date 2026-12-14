@@ -8,6 +8,16 @@ import {
 
 export type VoicePackLang = 'id' | 'en';
 
+export interface OfflineVoicePackStatus {
+  lang: VoicePackLang;
+  cachedCount: number;
+  totalCount: number;
+  ready: boolean;
+  supported: boolean;
+}
+
+const OFFLINE_AUDIO_CACHE_NAME = 'paceline-v9';
+
 const SENTENCE_PAUSE_CLIPS = new Set<string>([
   'ev_start',
   'ev_walk_start',
@@ -371,11 +381,13 @@ export class VoicePackPlayer {
   private cache = new Map<string, CachedClip>();
   private inFlight = new Map<string, Promise<CachedClip | null>>();
   private activeSources: AudioBufferSourceNode[] = [];
+  private activeDoneTimers: Array<ReturnType<typeof setTimeout>> = [];
   private playGeneration = 0;
   private scheduledEndTimeSec = 0;
   private queuedCount = 0;
   private queueChain: Promise<void> = Promise.resolve();
   private warmedLangs = new Set<VoicePackLang>();
+  private warmingLangs = new Set<VoicePackLang>();
 
   async #loadClip(
     audioCtx: AudioContext,
@@ -415,8 +427,13 @@ export class VoicePackPlayer {
     this.playGeneration += 1;
     this.scheduledEndTimeSec = 0;
     this.queuedCount = 0;
+    for (const tid of this.activeDoneTimers) {
+      clearTimeout(tid);
+    }
+    this.activeDoneTimers = [];
     for (const src of this.activeSources) {
       try {
+        src.onended = null;
         src.stop();
         src.disconnect();
       } catch {
@@ -426,10 +443,99 @@ export class VoicePackPlayer {
     this.activeSources = [];
   }
 
+  getRemainingPlaybackMs(audioCtx: AudioContext | null): number {
+    if (!audioCtx || this.activeSources.length === 0) return 0;
+    return Math.max(0, Math.ceil((this.scheduledEndTimeSec - audioCtx.currentTime) * 1000));
+  }
+
   async preloadEssentials(audioCtx: AudioContext, lang: VoicePackLang): Promise<void> {
     const essentials = ['ev_start', 'ev_paused', 'ev_resumed', 'ev_km_done', 'u_km', 'ev_pace'];
     await Promise.all(essentials.map((id) => this.#loadClip(audioCtx, lang, id)));
     void this.#warmOfflineCache(lang);
+  }
+
+  async getOfflinePackStatus(lang: VoicePackLang): Promise<OfflineVoicePackStatus> {
+    if (typeof fetch !== 'function' || typeof caches === 'undefined') {
+      return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: false };
+    }
+    try {
+      const res = await fetch('/audio/manifest.json');
+      if (!res.ok) {
+        return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: true };
+      }
+      const manifest = (await res.json()) as Record<string, { clips?: string[] }>;
+      const clips = manifest?.[lang]?.clips;
+      if (!Array.isArray(clips) || clips.length === 0) {
+        return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: true };
+      }
+      const hits = await Promise.all(
+        clips.map((clipId) =>
+          caches
+            .match(`/audio/${lang}/${clipId}.mp3`)
+            .then((m) => Boolean(m))
+            .catch(() => false)
+        )
+      );
+      const cachedCount = hits.filter(Boolean).length;
+      const ready = cachedCount >= clips.length;
+      if (ready) this.warmedLangs.add(lang);
+      return { lang, cachedCount, totalCount: clips.length, ready, supported: true };
+    } catch {
+      return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: true };
+    }
+  }
+
+  async downloadOfflinePack(
+    lang: VoicePackLang,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<OfflineVoicePackStatus> {
+    if (typeof fetch !== 'function') {
+      return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: false };
+    }
+    const hasCacheApi = typeof caches !== 'undefined';
+    try {
+      const res = await fetch('/audio/manifest.json');
+      if (!res.ok) {
+        return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: hasCacheApi };
+      }
+      const manifest = (await res.json()) as Record<string, { clips?: string[] }>;
+      const clips = manifest?.[lang]?.clips;
+      if (!Array.isArray(clips) || clips.length === 0) {
+        return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: hasCacheApi };
+      }
+      const cache = hasCacheApi ? await caches.open(OFFLINE_AUDIO_CACHE_NAME).catch(() => null) : null;
+      let cachedCount = 0;
+      const batchSize = 6;
+      for (let i = 0; i < clips.length; i += batchSize) {
+        const batch = clips.slice(i, i + batchSize);
+        const results = await Promise.all(
+          batch.map(async (clipId) => {
+            const url = `/audio/${lang}/${clipId}.mp3`;
+            try {
+              if (cache) {
+                const existing = await cache.match(url);
+                if (existing) return true;
+              }
+              const r = await fetch(url);
+              if (!r.ok) return false;
+              if (cache && r.type === 'basic') {
+                await cache.put(url, r.clone()).catch(() => {});
+              }
+              return true;
+            } catch {
+              return false;
+            }
+          })
+        );
+        cachedCount += results.filter(Boolean).length;
+        onProgress?.(Math.min(clips.length, i + batch.length), clips.length);
+      }
+      const ready = cachedCount >= clips.length;
+      if (ready) this.warmedLangs.add(lang);
+      return { lang, cachedCount, totalCount: clips.length, ready, supported: hasCacheApi };
+    } catch {
+      return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: hasCacheApi };
+    }
   }
 
   /**
@@ -437,29 +543,40 @@ export class VoicePackPlayer {
    * so the Service Worker caches them for 100% offline playback before the runner loses signal.
    */
   async #warmOfflineCache(lang: VoicePackLang): Promise<void> {
-    if (this.warmedLangs.has(lang) || typeof fetch !== 'function') return;
-    this.warmedLangs.add(lang);
+    if (this.warmedLangs.has(lang) || this.warmingLangs.has(lang) || typeof fetch !== 'function') {
+      return;
+    }
+    this.warmingLangs.add(lang);
     try {
       const res = await fetch('/audio/manifest.json');
-      if (!res.ok) {
-        this.warmedLangs.delete(lang);
-        return;
-      }
+      if (!res.ok) return;
       const manifest = (await res.json()) as Record<string, { clips?: string[] }>;
       const clips = manifest?.[lang]?.clips;
       if (!Array.isArray(clips) || clips.length === 0) return;
 
+      let allOk = true;
       const batchSize = 6;
       for (let i = 0; i < clips.length; i += batchSize) {
         const batch = clips.slice(i, i + batchSize);
-        await Promise.all(
+        const results = await Promise.all(
           batch.map((clipId) =>
-            fetch(`/audio/${lang}/${clipId}.mp3`).catch(() => null)
+            fetch(`/audio/${lang}/${clipId}.mp3`)
+              .then((r) => r.ok)
+              .catch(() => false)
           )
         );
+        if (results.some((ok) => !ok)) {
+          allOk = false;
+        }
+      }
+      // P1-3: Only mark language warmed when 100% of clips actually fetched/cached
+      if (allOk) {
+        this.warmedLangs.add(lang);
       }
     } catch {
-      this.warmedLangs.delete(lang);
+      // Leave unmarked so next unlockAudio retries once online
+    } finally {
+      this.warmingLangs.delete(lang);
     }
   }
 
@@ -468,7 +585,8 @@ export class VoicePackPlayer {
     lang: VoicePackLang,
     clipIds: readonly string[],
     startDelayMs = 0,
-    interrupt = true
+    interrupt = true,
+    onComplete?: () => void
   ): Promise<boolean> {
     if (clipIds.length === 0) return false;
     if (interrupt) {
@@ -478,6 +596,9 @@ export class VoicePackPlayer {
     }
 
     const gen = this.playGeneration;
+    // Anchor target start time BEFORE async fetch/decode so network/decode latency
+    // is never double-counted on top of chime delay (P1-13).
+    const targetStartSec = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
     if (!interrupt) {
       this.queuedCount += 1;
     }
@@ -497,11 +618,12 @@ export class VoicePackPlayer {
           ]);
           if ((audioCtx.state as string) !== 'running') return false; // let TTS fallback handle it
         }
-        const earliestStart = audioCtx.currentTime + Math.max(0.02, startDelayMs / 1000);
+        const earliestStart = Math.max(audioCtx.currentTime + 0.02, targetStartSec);
         let cursor = interrupt
           ? earliestStart
           : Math.max(earliestStart, this.scheduledEndTimeSec + 0.18);
 
+        let lastSrc: AudioBufferSourceNode | null = null;
         for (let i = 0; i < loaded.length; i += 1) {
           const clip = loaded[i]!;
           const id = clipIds[i];
@@ -513,6 +635,7 @@ export class VoicePackPlayer {
           gain.connect(audioCtx.destination);
           src.start(cursor, clip.startSec, clip.durationSec);
           this.activeSources.push(src);
+          lastSrc = src;
           src.onended = () => {
             const idx = this.activeSources.indexOf(src);
             if (idx >= 0) this.activeSources.splice(idx, 1);
@@ -521,6 +644,33 @@ export class VoicePackPlayer {
           cursor += clip.durationSec + gapSec;
         }
         this.scheduledEndTimeSec = cursor;
+
+        if (onComplete) {
+          let doneFired = false;
+          const finish = () => {
+            if (doneFired || gen !== this.playGeneration) return;
+            doneFired = true;
+            onComplete();
+          };
+          const estMs = Math.max(80, Math.ceil((cursor - audioCtx.currentTime) * 1000) + 250);
+          const safetyTid = setTimeout(() => {
+            const idx = this.activeDoneTimers.indexOf(safetyTid);
+            if (idx >= 0) this.activeDoneTimers.splice(idx, 1);
+            finish();
+          }, estMs);
+          this.activeDoneTimers.push(safetyTid);
+
+          if (lastSrc) {
+            const prevOnEnded = lastSrc.onended;
+            lastSrc.onended = (ev) => {
+              if (typeof prevOnEnded === 'function') prevOnEnded.call(lastSrc, ev);
+              clearTimeout(safetyTid);
+              const idx = this.activeDoneTimers.indexOf(safetyTid);
+              if (idx >= 0) this.activeDoneTimers.splice(idx, 1);
+              finish();
+            };
+          }
+        }
         return true;
       } catch {
         return false;

@@ -357,7 +357,8 @@ export class StepCounterEngine {
       requiresPermission: this.requiresPermission,
       status: this.status,
       sensorConfirmed: this.sensorConfirmed,
-      steps: this.sensorConfirmed ? this.steps : null,
+      // P1-9: Preserve recovered step counts on iOS 13+ even before motion permission is re-granted
+      steps: this.sensorConfirmed || this.steps > 0 ? this.steps : null,
     };
   }
 }

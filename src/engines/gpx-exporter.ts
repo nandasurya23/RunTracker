@@ -104,8 +104,17 @@ export function buildGpxXml(
   const segmentsXml = exportSegments
     .filter((seg) => Array.isArray(seg?.points) && seg.points.length > 0)
     .map((seg) => {
-      const ptsXml = seg.points
-        .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng))
+      const validPts = seg.points.filter(
+        (pt) =>
+          Number.isFinite(pt.lat) &&
+          Number.isFinite(pt.lng) &&
+          pt.lat >= -90 &&
+          pt.lat <= 90 &&
+          pt.lng >= -180 &&
+          pt.lng <= 180
+      );
+      if (validPts.length === 0) return null;
+      const ptsXml = validPts
         .map((pt) => {
           let ptTsMs =
             typeof pt.timestampMs === 'number' && Number.isFinite(pt.timestampMs)
@@ -128,6 +137,7 @@ export function buildGpxXml(
         .join('\n');
       return `    <trkseg>\n${ptsXml}\n    </trkseg>`;
     })
+    .filter((xml): xml is string => xml !== null)
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>

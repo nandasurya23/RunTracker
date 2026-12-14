@@ -1,11 +1,6 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
-@import "../styles/shell-map.css";
-@import "../styles/metrics-controls.css";
-@import "../styles/modals-sheets.css";
-@import "../styles/modes-guide.css";
-@import "../styles/responsive-effort.css";
-@import "../styles/guide-modal.css";
-@import "../styles/dashboard-v2.css";
-@import "../styles/design-system-v2.css";
-@import "../styles/route-builder.css";
+@import "../styles/primitives.css";
+@import "../styles/layout.css";
+@import "../styles/telemetry.css";
+@import "../styles/views.css";

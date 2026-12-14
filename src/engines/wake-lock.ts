@@ -6,6 +6,7 @@ export class WakeLockController {
   active = false;
   notice: string | null = null;
   private sentinel: WakeLockSentinel | null = null;
+  private acquireInFlight: Promise<void> | null = null;
   private onChange: () => void;
 
   constructor(onChange: () => void) {
@@ -21,25 +22,37 @@ export class WakeLockController {
       this.active = false;
       this.notice =
         'Screen Wake Lock is not supported in this browser. Keep the screen awake while running.';
+      this.onChange();
       return;
     }
-    try {
-      if (this.sentinel && !this.sentinel.released) {
-        this.active = true;
+    if (this.acquireInFlight) return this.acquireInFlight;
+    this.acquireInFlight = (async () => {
+      try {
+        if (this.sentinel && !this.sentinel.released) {
+          this.active = true;
+          this.notice = null;
+          return;
+        }
+        const nextSentinel = await navigator.wakeLock.request('screen');
+        if (this.sentinel && !this.sentinel.released && this.sentinel !== nextSentinel) {
+          void this.sentinel.release().catch(() => {});
+        }
+        this.sentinel = nextSentinel;
+        this.active = Boolean(this.sentinel);
         this.notice = null;
-        return;
-      }
-      this.sentinel = await navigator.wakeLock.request('screen');
-      this.active = Boolean(this.sentinel);
-      this.notice = null;
-      this.sentinel.addEventListener('release', () => {
+        this.sentinel.addEventListener('release', () => {
+          this.active = false;
+          this.onChange();
+        });
+      } catch {
         this.active = false;
+        this.notice = 'Could not keep screen awake. Keep this page open while running.';
+      } finally {
+        this.acquireInFlight = null;
         this.onChange();
-      });
-    } catch {
-      this.active = false;
-      this.notice = 'Could not keep screen awake. Keep this page open while running.';
-    }
+      }
+    })();
+    return this.acquireInFlight;
   }
 
   async release(): Promise<void> {
@@ -52,5 +65,6 @@ export class WakeLockController {
       this.sentinel = null;
     }
     this.active = false;
+    this.onChange();
   }
 }

@@ -1,0 +1,805 @@
+/* ==========================================================================
+   PACELINE Design System — Running Telemetry & Controls
+   Open typographic hierarchy with architectural hairline dividers.
+   Zero nested cards; optimized for 1-second glance readability outdoors.
+   ========================================================================== */
+
+/* === Activity Mode Bar (Clean Underline Tabs, No Heavy Container Box) === */
+.mode-selector-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  border-bottom: 1px solid var(--color-hairline);
+  padding-bottom: 0;
+  flex-shrink: 0;
+}
+
+.mode-selector-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.mode-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 12px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+@media (hover: hover) {
+  .mode-tab:hover {
+    color: var(--color-text-primary);
+  }
+}
+
+.mode-tab[aria-pressed="true"] {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.mode-tab[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--color-accent-primary);
+}
+
+.mode-tab[aria-pressed="true"] i {
+  color: var(--color-accent-primary);
+}
+
+/* === Coach Quick Bar (Inline Minimal Chips) === */
+.coach-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  padding: 2px 0;
+}
+
+.coach-quick-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.coach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-hairline);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .coach-chip:hover {
+    background-color: var(--color-bg-surface);
+    color: var(--color-text-primary);
+  }
+}
+
+.coach-chip.active {
+  border-color: var(--color-accent-primary);
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+}
+
+/* === Mode Preset Setup Strip (Open Section, Hairline Separated) === */
+.mode-setup-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.preset-row-scroll {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+}
+
+.preset-row-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.preset-row-scroll .preset-pill {
+  flex: 0 0 auto;
+  padding: 4px 11px;
+}
+
+.preset-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.preset-pill[aria-pressed="true"] {
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+  font-weight: 700;
+}
+
+.mode-setup-summary {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* === Live Interval / Structured Workout Guide (Left-Accented Open Block) === */
+.interval-guide-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0 10px 12px;
+  border-left: 3px solid var(--color-phase-run);
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.interval-guide-block[data-phase="walk"] {
+  border-left-color: var(--color-phase-walk);
+}
+
+.interval-guide-block[data-phase="cooldown"] {
+  border-left-color: var(--color-phase-cooldown);
+}
+
+.interval-guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.interval-guide-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.phase-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.phase-badge-run {
+  color: var(--color-phase-run);
+  background-color: var(--color-phase-run-tint);
+}
+
+.phase-badge-walk {
+  color: var(--color-phase-walk);
+  background-color: var(--color-phase-walk-tint);
+}
+
+.phase-badge-cooldown {
+  color: var(--color-phase-cooldown);
+  background-color: var(--color-phase-cooldown-tint);
+}
+
+.interval-round-label,
+.interval-next-label {
+  font-size: var(--type-caption);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.cooldown-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background-color: var(--color-phase-cooldown-tint);
+  color: var(--color-phase-cooldown);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interval-guide-middle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.interval-countdown {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--color-text-primary);
+  flex-shrink: 0;
+}
+
+.interval-meta-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interval-phase-cue {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.interval-progress-bar {
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.interval-progress-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--color-phase-run);
+  transition: width 250ms linear;
+}
+
+.interval-guide-block[data-phase="walk"] .interval-progress-fill {
+  background-color: var(--color-phase-walk);
+}
+
+.interval-guide-block[data-phase="cooldown"] .interval-progress-fill {
+  background-color: var(--color-phase-cooldown);
+}
+
+.tempo-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.tempo-zone-pill.zone-on_pace {
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+}
+
+.tempo-zone-pill.zone-too_fast {
+  background-color: var(--color-semantic-warning-tint);
+  color: var(--color-semantic-warning);
+}
+
+.tempo-zone-pill.zone-too_slow {
+  background-color: var(--color-phase-walk-tint);
+  color: var(--color-phase-walk);
+}
+
+/* ==========================================================================
+   Open Running Telemetry (Zero Cards — Pure Typography + Hairlines)
+   ========================================================================== */
+.metrics-section {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.hero-metric-block {
+  padding: var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.hero-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+
+.hero-card-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hero-micro-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .hero-micro-btn:hover {
+    background-color: var(--color-bg-elevated);
+    color: var(--color-text-primary);
+  }
+}
+
+.hero-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--space-1) 0;
+}
+
+.metric-hero {
+  font-size: var(--type-display);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  color: var(--color-text-primary);
+}
+
+.metric-unit-hero {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-accent-primary);
+}
+
+.km-progress-wrap {
+  margin-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.km-progress-bar {
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.km-progress-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--color-accent-primary);
+  transition: width 200ms ease-out;
+}
+
+.km-progress-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Inline Live Coach Strips (Pacer / Guardrail / Goal) */
+.live-coach-strips {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+}
+
+.pacer-live-strip {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pacer-live-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.pacer-live-delta {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.pacer-ahead .pacer-live-delta,
+.guardrail-on_pace .pacer-live-delta,
+.goal-live-strip .pacer-live-delta {
+  color: var(--color-accent-primary);
+}
+
+.pacer-behind .pacer-live-delta,
+.guardrail-too_fast .pacer-live-delta {
+  color: var(--color-semantic-warning);
+}
+
+.guardrail-too_slow .pacer-live-delta {
+  color: var(--color-phase-walk);
+}
+
+/* === 2x2 Open Architectural Crosshair Grid === */
+.secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.metric-cell {
+  padding: 10px 4px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.metric-cell:nth-child(odd) {
+  padding-right: 12px;
+  border-right: 1px solid var(--color-hairline);
+}
+
+.metric-cell:nth-child(even) {
+  padding-left: 14px;
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.metric-value-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
+.metric-primary {
+  font-size: var(--type-metric-lg);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--color-text-primary);
+}
+
+.metric-secondary {
+  font-size: var(--type-metric-md);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--color-text-secondary);
+}
+
+.metric-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.metric-subhint {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-semantic-warning);
+  white-space: nowrap;
+}
+
+.app-shell[data-state="PAUSED"] .metric-hero,
+.app-shell[data-state="PAUSED"] .metric-primary {
+  color: var(--color-text-secondary);
+}
+
+/* === Walk Steps Inline Row (Open, Hairline) === */
+.walk-steps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.walk-steps-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.walk-steps-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.walk-steps-status {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+/* === Quick Feedback Strip (Fixed 4-Column Horizontal Row) === */
+.quick-feedback-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-hairline);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.quick-chip i {
+  font-size: 14px;
+}
+
+.quick-chip[aria-pressed="true"] {
+  border-color: rgba(0, 214, 126, 0.35);
+  background-color: var(--color-accent-tint);
+  color: var(--color-text-primary);
+}
+
+.quick-chip[aria-pressed="true"] i {
+  color: var(--color-accent-primary);
+}
+
+.quick-chip.unsupported {
+  opacity: 0.4;
+}
+
+/* === Action Controls === */
+.action-controls {
+  position: relative;
+  flex-shrink: 0;
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.pwa-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.pwa-tip-close {
+  background: transparent;
+  border: 0;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.hold-hint-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  z-index: 25;
+  box-shadow: var(--shadow-modal);
+}
+
+.controls-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.controls-prerun-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.copilot-start-btn {
+  min-height: 40px;
+  font-size: 13px;
+}
+
+.controls-split .btn-major {
+  flex: 1.55;
+}
+
+.controls-split .btn-minor {
+  flex: 1;
+}
+
+.controls-triple {
+  display: grid;
+  grid-template-columns: 0.72fr 1.35fr 0.93fr;
+  gap: 8px;
+}
+
+.btn-lap {
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.controls-locked-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lock-awake-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.hold-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background-color: rgba(239, 68, 68, 0.32);
+  pointer-events: none;
+}
+
+.unlock-progress-fill {
+  background-color: var(--color-accent-tint);
+}
+
+.hold-btn-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+/* === 3-2-1 Countdown Overlay === */
+.countdown-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background-color: var(--color-bg-canvas);
+  animation: backdropFadeIn 160ms ease-out both;
+}
+
+.countdown-card {
+  width: 100%;
+  max-width: 280px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.countdown-digit {
+  font-size: 120px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--color-accent-primary);
+}

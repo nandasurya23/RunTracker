@@ -40,6 +40,7 @@ export interface ActiveSnapshotInputs {
   lastPausedAtMs: number | null;
   accumulatedMovingTimeMs: number;
   accumulatedPausedTimeMs: number;
+  stationaryMs?: number;
   movingDistanceMeters: number;
   stepCounter: StepCounterLike;
   segmentIndex: number;
@@ -82,9 +83,10 @@ export function createActiveSessionRecord(
     lastPausedAtMs: inputs.lastPausedAtMs,
     accumulatedMovingTimeMs: inputs.accumulatedMovingTimeMs,
     accumulatedPausedTimeMs: inputs.accumulatedPausedTimeMs,
+    stationaryMs: Math.max(0, inputs.stationaryMs ?? 0),
     movingDistanceMeters: inputs.movingDistanceMeters,
     steps:
-      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.sensorConfirmed
+      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.steps !== null
         ? stepSnap.steps
         : null,
     stepSensorConfirmed:
@@ -129,6 +131,7 @@ export interface CompletedRecordInputs {
   elevationGainMeters: number | null;
   effortRating: EffortRating;
   shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig: RunWalkConfig;
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
@@ -171,17 +174,18 @@ export function createCompletedActivityRecord(
     averageSpeedKmh,
     maxSpeedKmh: inputs.maxSpeedKmh ?? null,
     steps:
-      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.sensorConfirmed
+      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.steps !== null
         ? stepSnap.steps
         : null,
     stepSource:
-      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.sensorConfirmed
+      inputs.activityMode === ACTIVITY_MODES.WALK && stepSnap.steps !== null
         ? 'device_motion'
         : 'unavailable',
     laps: [...inputs.laps],
     elevationGainMeters: inputs.elevationGainMeters,
     effortRating: inputs.effortRating || null,
     shoeId: inputs.shoeId || null,
+    notes: inputs.notes ? inputs.notes.trim().slice(0, 140) || null : null,
     runWalkConfig:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
     intervalSplits:
@@ -205,6 +209,7 @@ export interface HydratedRecoveryState {
   startedAtMs: number | null;
   accumulatedMovingTimeMs: number;
   accumulatedPausedTimeMs: number;
+  stationaryMs?: number;
   movingDistanceMeters: number;
   segmentIndex: number;
   laps: LapRecord[];
@@ -265,6 +270,10 @@ export function hydrateRecoveryData(
     startedAtMs: session.startedAtMs ?? null,
     accumulatedMovingTimeMs: Math.max(0, recoveredMovingMs),
     accumulatedPausedTimeMs: session.accumulatedPausedTimeMs || 0,
+    stationaryMs:
+      typeof session.stationaryMs === 'number' && Number.isFinite(session.stationaryMs)
+        ? Math.max(0, session.stationaryMs)
+        : 0,
     movingDistanceMeters: session.movingDistanceMeters || 0,
     segmentIndex: session.segmentIndex || 0,
     laps: Array.isArray(session.laps) ? [...session.laps] : [],
