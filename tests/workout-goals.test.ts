@@ -94,6 +94,20 @@ describe('AutoPauseDetector', () => {
       })
     ).toBeNull();
 
+    // Signal DEGRADED -> must NOT false auto-pause
+    expect(
+      detector.evaluateTick({
+        enabled: true,
+        isRecording: true,
+        movingTimeMs: 60000,
+        nowMs: 100000,
+        lastConfirmedMoveMs: 85000,
+        lastRawGpsCallbackMs: 99000,
+        gpsSignalState: 'DEGRADED',
+        motionState: 'STATIONARY',
+      })
+    ).toBeNull();
+
     // Genuine stop under good GPS signal (motionState STATIONARY, callbacks arriving) -> pauses cleanly
     expect(
       detector.evaluateTick({

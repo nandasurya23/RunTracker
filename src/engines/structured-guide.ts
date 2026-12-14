@@ -513,6 +513,10 @@ export class StructuredWorkoutEngine {
   stepStartDistMeters = 0;
   announcedTicks = new Set<number>();
   lastTempoCheckMs = 0;
+  private lastTempoUpdateMs: number | null = null;
+  private tempoOutOfZoneSinceMs: number | null = null;
+  private tempoOutOfZoneType: 'too_fast' | 'too_slow' | null = null;
+  private tempoConsecutiveSlow = 0;
   splits: IntervalSplit[] = [];
 
   reset(): void {
@@ -522,6 +526,10 @@ export class StructuredWorkoutEngine {
     this.stepStartDistMeters = 0;
     this.announcedTicks.clear();
     this.lastTempoCheckMs = 0;
+    this.lastTempoUpdateMs = null;
+    this.tempoOutOfZoneSinceMs = null;
+    this.tempoOutOfZoneType = null;
+    this.tempoConsecutiveSlow = 0;
     this.splits = [];
   }
 
@@ -700,19 +708,51 @@ export class StructuredWorkoutEngine {
           cues.push({ type: 'COUNTDOWN_TICK', step: remSec as 1 | 2 | 3 });
         }
 
-        if (
-          cur.phase === INTERVAL_PHASES.TEMPO &&
-          this.targetPaceSecPerKm !== null &&
-          elapsed >= 45000 &&
-          movingTimeMs - this.lastTempoCheckMs >= 120000
-        ) {
+        if (cur.phase === INTERVAL_PHASES.TEMPO && this.targetPaceSecPerKm !== null) {
+          const dtFromPrevUpdate =
+            this.lastTempoUpdateMs !== null ? movingTimeMs - this.lastTempoUpdateMs : Infinity;
+          this.lastTempoUpdateMs = movingTimeMs;
+
           const zone = evaluateTempoPaceZone(
             currentPaceSecPerKm,
             this.targetPaceSecPerKm,
             this.toleranceSecPerKm
           );
-          if (zone) {
+
+          if (zone === 'too_fast' || zone === 'too_slow') {
+            if (this.tempoOutOfZoneType !== zone || this.tempoOutOfZoneSinceMs === null) {
+              this.tempoOutOfZoneType = zone;
+              this.tempoOutOfZoneSinceMs = movingTimeMs;
+              if (zone === 'too_fast') this.tempoConsecutiveSlow = 0;
+            }
+          } else {
+            this.tempoOutOfZoneSinceMs = null;
+            this.tempoOutOfZoneType = null;
+            if (zone === 'on_pace') this.tempoConsecutiveSlow = 0;
+          }
+
+          // Anti-nagging fatigue backoff: widen tempo slow checks from 2m to 4m after 2 consecutive slow alerts
+          const tempoIntervalMs =
+            zone === 'too_slow' && this.tempoConsecutiveSlow >= 2 ? 240000 : 120000;
+          // Anti-spike sustain guard: on continuous 1 Hz ticks, require >= 10s sustained out-of-zone
+          const isSustainedOrJump =
+            zone === 'on_pace' ||
+            dtFromPrevUpdate > 10000 ||
+            (this.tempoOutOfZoneSinceMs !== null &&
+              movingTimeMs - this.tempoOutOfZoneSinceMs >= 10000);
+
+          if (
+            zone &&
+            elapsed >= 45000 &&
+            movingTimeMs - this.lastTempoCheckMs >= tempoIntervalMs &&
+            isSustainedOrJump
+          ) {
             this.lastTempoCheckMs = movingTimeMs;
+            if (zone === 'too_slow') {
+              this.tempoConsecutiveSlow += 1;
+            } else {
+              this.tempoConsecutiveSlow = 0;
+            }
             cues.push({
               type: 'TEMPO_PACE_CHECK',
               zone,

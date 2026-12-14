@@ -20,10 +20,10 @@
   --color-border-subtle: rgba(255, 255, 255, 0.11);
   --color-border-strong: rgba(255, 255, 255, 0.2);
 
-  /* === Typography Ink Hierarchy === */
+  /* === Typography Ink Hierarchy (WCAG AA compliant) === */
   --color-text-primary: #f5f7fa;
-  --color-text-secondary: #9ba3b0;
-  --color-text-muted: #6c7584;
+  --color-text-secondary: #a7b0be;
+  --color-text-muted: #8d97a8;
 
   /* === Single Primary Accent (Signal Emerald) === */
   --color-accent-primary: #00d67e;
@@ -103,12 +103,12 @@
   --color-border-strong: rgba(15, 23, 42, 0.22);
 
   --color-text-primary: #0b0d10;
-  --color-text-secondary: #475569;
-  --color-text-muted: #64748b;
+  --color-text-secondary: #3f4b5b;
+  --color-text-muted: #4b5563;
 
-  --color-accent-primary: #00995a;
-  --color-accent-pressed: #007f4a;
-  --color-accent-tint: rgba(0, 153, 90, 0.11);
+  --color-accent-primary: #007a47;
+  --color-accent-pressed: #006238;
+  --color-accent-tint: rgba(0, 122, 71, 0.11);
   --color-text-on-accent: #ffffff;
 
   --color-semantic-good: #047857;
@@ -140,18 +140,35 @@
   display: none !important;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--color-bg-outer-backdrop);
+  background-color: var(--color-bg-canvas);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
   font-size: var(--type-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+}
+
+@media (min-width: 900px) {
+  html,
+  body {
+    background-color: var(--color-bg-outer-backdrop);
+  }
+}
+
+html.modal-open,
+html.modal-open body {
+  overflow: hidden;
 }
 
 button,
@@ -177,11 +194,25 @@ select:focus-visible,
 .preset-pill,
 .quick-chip,
 .effort-chip,
+.coach-chip,
+.setting-pill-btn,
+.bottom-nav-item,
+.segmented-tab,
+.tab-chip,
+.rb-tool-chip,
+.rb-mode-btn,
+.metrics-section,
 .metric-hero,
 .metric-primary,
-.metric-secondary {
+.metric-secondary,
+.route-canvas {
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.metrics-section {
+  touch-action: manipulation;
 }
 
 .tabular-nums {

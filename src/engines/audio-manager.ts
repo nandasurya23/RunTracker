@@ -21,6 +21,7 @@ import {
   getAudioCueDurationMs,
   playOscillatorNotes,
   selectBestEnglishVoice,
+  selectBestIndonesianVoice,
 } from './audio-cues';
 import {
   VoicePackPlayer,
@@ -306,9 +307,33 @@ export class AudioHapticManager {
   #ensureAudioContext(): AudioContext | null {
     if (!this.capabilities.audioSupported || !this.capabilities.AudioCtx) return null;
     try {
+      if (this.audioCtx && (this.audioCtx.state as string) === 'closed') {
+        this.audioCtx = null;
+      }
       if (!this.audioCtx) {
         const Ctx = this.capabilities.AudioCtx;
         this.audioCtx = new Ctx();
+        const boundCtx = this.audioCtx;
+        if (typeof boundCtx.addEventListener === 'function') {
+          const onStateChange = () => {
+            if (
+              boundCtx === this.audioCtx &&
+              (boundCtx.state === 'interrupted' || boundCtx.state === 'suspended') &&
+              typeof document !== 'undefined' &&
+              document.visibilityState === 'visible'
+            ) {
+              boundCtx.resume().catch(() => {});
+            }
+          };
+          boundCtx.addEventListener('statechange', onStateChange);
+          this.unbindListeners.push(() => {
+            try {
+              boundCtx.removeEventListener('statechange', onStateChange);
+            } catch {
+              // Ignore
+            }
+          });
+        }
       }
       if (this.audioCtx.state !== 'running') {
         this.audioCtx.resume().catch(() => {});
@@ -394,6 +419,15 @@ export class AudioHapticManager {
       unbind();
     }
     this.unbindListeners = [];
+    if (this.audioCtx) {
+      const ctx = this.audioCtx;
+      this.audioCtx = null;
+      try {
+        void ctx.close?.().catch?.(() => {});
+      } catch {
+        // Ignore close failure
+      }
+    }
   }
 
   /**
@@ -459,21 +493,20 @@ export class AudioHapticManager {
     if (!notes) return false;
 
     try {
-      if (!this.audioCtx) {
-        const Ctx = this.capabilities.AudioCtx;
-        this.audioCtx = new Ctx();
+      const ctx = this.#ensureAudioContext();
+      if (!ctx) return false;
+      if (ctx.state !== 'running') {
+        // Avoid piling oscillators onto frozen currentTime (which would burst loudly on later resume)
+        return false;
       }
-      if (this.audioCtx.state !== 'running') {
-        this.audioCtx.resume().catch(() => {});
-      }
-      playOscillatorNotes(this.audioCtx, notes);
+      playOscillatorNotes(ctx, notes);
       return true;
     } catch {
       return false;
     }
   }
 
-  #selectPreferredVoice(): SpeechSynthesisVoice | null {
+  #selectPreferredVoice(lang?: VoicePackLang): SpeechSynthesisVoice | null {
     if (!this.capabilities.speechSupported) return null;
     if (!this.voices || this.voices.length === 0) {
       try {
@@ -481,6 +514,10 @@ export class AudioHapticManager {
       } catch {
         this.voices = [];
       }
+    }
+    const targetLang = lang ?? this.resolveVoicePackLang();
+    if (targetLang === 'id') {
+      return selectBestIndonesianVoice(this.voices) ?? selectBestEnglishVoice(this.voices);
     }
     return selectBestEnglishVoice(this.voices);
   }
@@ -498,14 +535,15 @@ export class AudioHapticManager {
       return;
     }
     try {
-      const preferredVoice = this.#selectPreferredVoice();
+      const targetLang = this.resolveVoicePackLang();
+      const preferredVoice = this.#selectPreferredVoice(targetLang);
       const synth = window.speechSynthesis;
       if (synth.paused) {
         synth.resume();
       }
 
       const utterance = new window.SpeechSynthesisUtterance(text);
-      utterance.lang = preferredVoice?.lang || 'en-US';
+      utterance.lang = preferredVoice?.lang || (targetLang === 'id' ? 'id-ID' : 'en-US');
       utterance.rate = 0.95;
       utterance.pitch = 1.0;
       utterance.volume = 1.0;
@@ -732,7 +770,7 @@ export class AudioHapticManager {
       this.cueQueue.length = MAX_CUE_QUEUE;
     }
 
-    if (!this.activeCue) {
+    if (!this.activeCue && this.cueTimerId === null) {
       this.#pumpCueQueue();
     }
     return { audioPlayed, voiceSpoken, vibrated };
@@ -789,7 +827,7 @@ export class AudioHapticManager {
     ) {
       try {
         const ctx = this.#ensureAudioContext();
-        if (ctx) {
+        if (ctx && ctx.state === 'running') {
           playOscillatorNotes(ctx, [
             { freq: 523.25, durationSec: 0.09, delaySec: 0, gain: 0.18 },
           ]);
@@ -807,19 +845,22 @@ export class AudioHapticManager {
       this.preferences.coachStyle !== 'chime_only'
     ) {
       const num = Number(step);
+      const gen = this.cueGeneration;
       const ctx = this.#ensureAudioContext();
       if (ctx && Number.isInteger(num) && num >= 1 && num <= 3) {
         void this.voicePack
           .playSequence(ctx, this.resolveVoicePackLang(), [`num_${num}`], audioPlayed ? 100 : 0, true)
           .then((ok) => {
-            if (!ok && !this.activeCue) this.#speakNow(String(step));
+            if (!ok && gen === this.cueGeneration && !this.activeCue) {
+              this.#speakNow(String(step));
+            }
           });
       } else if (this.capabilities.speechSupported) {
         if (audioPlayed) {
           if (this.pendingSpeakTimerId !== null) clearTimeout(this.pendingSpeakTimerId);
           this.pendingSpeakTimerId = setTimeout(() => {
             this.pendingSpeakTimerId = null;
-            if (!this.activeCue) this.#speakNow(String(step));
+            if (gen === this.cueGeneration && !this.activeCue) this.#speakNow(String(step));
           }, 120);
         } else {
           this.#speakNow(String(step));

@@ -48,7 +48,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const isFocusMetrics = Boolean(snap.uiPreferences?.focusMetricsMode);
   const isWalkMode = snap.activityMode === ACTIVITY_MODES.WALK;
-  const smoothDistanceMeters = useSmoothNumber(snap.movingDistanceMeters, 320) ?? 0;
+  const smoothDistanceMeters = useSmoothNumber(snap.movingDistanceMeters, 320, isScreenLocked) ?? 0;
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -58,23 +58,23 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
   let stepsStatus =
     snap.state === WORKOUT_STATES.RECORDING
       ? tr('Waiting for motion sensor...', 'Menunggu sensor gerak...')
-      : tr('Counts during Walk (if sensor supported)', 'Menghitung langkah saat Walk');
+      : tr('Counts during Walk (if sensor supported)', 'Menghitung langkah saat Jalan');
   let showEnableMotion = false;
 
   if (sensor?.sensorConfirmed && typeof snap.steps === 'number' && Number.isFinite(snap.steps)) {
     stepsValue = snap.steps.toLocaleString('en-US');
     stepsStatus = isPaused
       ? tr('Paused • Motion sensor active', 'Jeda • Sensor gerak aktif')
-      : tr('Real motion sensor', 'Sensor gerak aktif');
+      : tr('Motion sensor active', 'Sensor gerak aktif');
   } else if (sensor?.insecureContext) {
-    stepsStatus = tr('HTTPS required for motion sensor', 'Butuh HTTPS untuk sensor gerak');
+    stepsStatus = tr('Secure connection required for step sensor', 'Butuh koneksi aman untuk hitung langkah');
   } else if (sensor?.status === STEP_SENSOR_STATUS.PROMPT) {
     stepsStatus = tr('Motion permission needed', 'Perlu izin sensor gerak');
     showEnableMotion = true;
   } else if (sensor?.status === STEP_SENSOR_STATUS.DENIED) {
     stepsStatus = tr('Motion permission denied', 'Izin sensor gerak ditolak');
   } else if (sensor?.status === STEP_SENSOR_STATUS.UNSUPPORTED) {
-    stepsStatus = tr('Sensor N/A on this device', 'Sensor tidak tersedia di HP ini');
+    stepsStatus = tr('Step sensor unavailable on this phone', 'Sensor langkah tidak tersedia di HP ini');
   }
 
   return (
@@ -169,7 +169,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
                   {snap.paceGuardrailStatus.zone === 'on_pace'
                     ? tr('ON ZONE', 'PAS')
                     : snap.paceGuardrailStatus.zone === 'too_fast'
-                      ? tr('TOO FAST', 'KECEPATAN')
+                      ? tr('TOO FAST', 'TERLALU CEPAT')
                       : snap.paceGuardrailStatus.zone === 'too_slow'
                         ? tr('TOO SLOW', 'TERLALU PELAN')
                         : '--'}

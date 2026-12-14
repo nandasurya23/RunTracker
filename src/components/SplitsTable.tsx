@@ -3,6 +3,7 @@
 import { INTERVAL_PHASES } from '@/engines/interval-guide';
 import type { IntervalSplit, LapRecord } from '@/engines/workout-manager';
 import { formatDuration, formatPaceShort } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 export type SplitsTabMode = 'intervals' | 'laps';
 
@@ -21,18 +22,21 @@ export function SplitsTable({
   totalDistanceMeters,
   movingTimeMs,
 }: SplitsTableProps) {
+  const { tr } = useI18n();
   if (mode === 'intervals') {
     return (
       <>
         <div className="splits-table-header">
-          <span>PHASE</span>
-          <span>TIME</span>
-          <span>DIST</span>
+          <span>{tr('PHASE', 'FASE')}</span>
+          <span>{tr('TIME', 'WAKTU')}</span>
+          <span>{tr('DIST', 'JARAK')}</span>
           <span>PACE</span>
         </div>
         <div className="splits-list tabular-nums">
           {intervalSplits.length === 0 ? (
-            <div className="empty-state">No completed interval phases yet.</div>
+            <div className="empty-state">
+              {tr('No completed interval phases yet.', 'Belum ada fase interval yang selesai.')}
+            </div>
           ) : (
             intervalSplits.map((split, idx) => {
               const phase = split.phase || INTERVAL_PHASES.RUN;
@@ -107,7 +111,9 @@ export function SplitsTable({
       </div>
       <div className="splits-list tabular-nums">
         {laps.length === 0 && !hasPartial ? (
-          <div className="empty-state">No full 1 KM auto laps yet.</div>
+          <div className="empty-state">
+            {tr('No full 1 KM auto laps yet.', 'Belum ada lap 1 KM yang selesai.')}
+          </div>
         ) : (
           <>
             {laps.map((lap) => {

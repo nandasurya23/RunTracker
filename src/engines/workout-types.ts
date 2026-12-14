@@ -76,6 +76,8 @@ export const WORKOUT_STATES = Object.freeze({
 
 export type WorkoutState = (typeof WORKOUT_STATES)[keyof typeof WORKOUT_STATES];
 export type EffortRating = 'easy' | 'moderate' | 'hard' | null;
+export type BodyFeelRating = 'fresh' | 'sore' | 'pain' | null;
+export type RunContextTag = 'normal' | 'hot' | 'tired';
 export type RecoveryAction = 'resume' | 'save_last' | 'discard';
 
 export type GpsPermissionStatus =
@@ -181,6 +183,8 @@ export interface SavedActivityRecord {
   laps: LapRecord[];
   elevationGainMeters?: number | null;
   effortRating: EffortRating;
+  bodyFeel?: BodyFeelRating;
+  runContext?: RunContextTag;
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig: RunWalkConfig | null;
@@ -222,6 +226,10 @@ export interface ActiveSessionRecord {
     goalTriggered: boolean;
   } | null;
   effortRating: EffortRating;
+  bodyFeel?: BodyFeelRating;
+  runContext?: RunContextTag;
+  shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig: RunWalkConfig | null;
   intervalState: Record<string, unknown> | null;
   structuredState?: Record<string, unknown> | null;
@@ -306,6 +314,8 @@ export interface WorkoutSnapshot {
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
   effortRating: EffortRating;
+  bodyFeel?: BodyFeelRating;
+  runContext?: RunContextTag;
   shoeId?: string | null;
   notes?: string | null;
   steps: number | null;
@@ -427,7 +437,13 @@ export interface StorageManagerLike {
   deleteCompletedActivity(activityId: string): Promise<boolean>;
   updateCompletedActivityMetadata?(
     activityId: string,
-    patch: { effortRating?: EffortRating; shoeId?: string | null; notes?: string | null }
+    patch: {
+      effortRating?: EffortRating;
+      bodyFeel?: BodyFeelRating;
+      runContext?: RunContextTag;
+      shoeId?: string | null;
+      notes?: string | null;
+    }
   ): Promise<SavedActivityRecord | null>;
   importCompletedActivities?(records: ReadonlyArray<SavedActivityRecord>): Promise<number>;
   requestPersistentStorage?(): Promise<void>;

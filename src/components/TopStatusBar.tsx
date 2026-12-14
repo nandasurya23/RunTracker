@@ -191,7 +191,7 @@ export const TopStatusBar = memo(TopStatusBarBase, (prev, next) => {
     a.gpsStale === b.gpsStale &&
     a.gpsError === b.gpsError &&
     a.accuracyLevel === b.accuracyLevel &&
-    a.accuracyMeters === b.accuracyMeters &&
+    Math.round(a.accuracyMeters ?? -1) === Math.round(b.accuracyMeters ?? -1) &&
     a.laps.length === b.laps.length &&
     (a.intervalSplits?.length || 0) === (b.intervalSplits?.length || 0)
   );

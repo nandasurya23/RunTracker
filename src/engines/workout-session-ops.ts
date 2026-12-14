@@ -106,6 +106,8 @@ export interface SessionOpsHost {
   lastLapBoundaryMovingMs: number;
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
+  bodyFeel?: 'fresh' | 'sore' | 'pain' | null;
+  runContext?: 'normal' | 'hot' | 'tired';
   shoeId?: string | null;
   notes?: string | null;
   dirtySnapshot: boolean;
@@ -275,6 +277,10 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     lastSplitCueIndex: host.lastSplitCueIndex,
     goalCoachState: host.goalCoachTracker.serialize(),
     effortRating: host.effortRating,
+    bodyFeel: host.bodyFeel ?? null,
+    runContext: host.runContext ?? 'normal',
+    shoeId: host.shoeId,
+    notes: host.notes,
     runWalkConfig: host.runWalkConfig,
     intervalState: host.intervalGuide.serialize() as unknown as Record<string, unknown>,
     structuredState: host.structuredGuide.serialize() as unknown as Record<string, unknown>,
@@ -317,6 +323,8 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       laps: host.laps,
       elevationGainMeters: host.elevationTracker.getGainMeters(),
       effortRating: host.effortRating,
+      bodyFeel: host.bodyFeel ?? null,
+      runContext: host.runContext ?? 'normal',
       shoeId: host.shoeId ?? null,
       notes: host.notes ?? null,
       runWalkConfig: host.runWalkConfig,
@@ -462,6 +470,10 @@ export async function runRecoverSession(
     host.lastSplitCueIndex = h.lastSplitCueIndex;
     host.goalCoachTracker.restore(h.goalCoachState);
     host.effortRating = h.effortRating;
+    host.bodyFeel = h.bodyFeel;
+    host.runContext = h.runContext;
+    host.shoeId = h.shoeId;
+    host.notes = h.notes;
     host.revision = h.revision;
     host.trackPoints = h.trackPoints;
     host.cachedSegments = h.cachedSegments;
@@ -537,11 +549,18 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
       : null;
   const hasActiveRun =
     host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED;
+  const effectiveGuardrail =
+    host.runContext === 'hot' || host.runContext === 'tired'
+      ? {
+          ...host.paceGuardrail,
+          maxPaceSecPerKm: Math.min(900, host.paceGuardrail.maxPaceSecPerKm + 15),
+        }
+      : host.paceGuardrail;
   const paceGuardrailStatus =
     hasActiveRun && host.paceGuardrail.enabled && host.activityMode === ACTIVITY_MODES.RUN
       ? {
-          ...host.paceGuardrail,
-          zone: evaluatePaceGuardrailZone(host.paceGuardrail, currentPaceSecPerKm),
+          ...effectiveGuardrail,
+          zone: evaluatePaceGuardrailZone(effectiveGuardrail, currentPaceSecPerKm),
         }
       : null;
   const workoutGoalStatus =
@@ -571,7 +590,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     workoutGoalStatus,
     metronome: host.metronome,
     virtualPacerStatus:
-      hasActiveRun
+      hasActiveRun && host.activityMode === ACTIVITY_MODES.RUN
         ? computeVirtualPacerSnapshot(host.virtualPacer, movingTimeMs, host.movingDistanceMeters)
         : null,
     structuredGuide: structuredSnap,
@@ -616,6 +635,8 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     intervalSplits: host.state === WORKOUT_STATES.FINISHED ? host.intervalSplits : intervalSnap?.intervalSplits || structuredSnap?.splits || [],
     phaseSummary: host.state === WORKOUT_STATES.FINISHED ? host.phaseSummary : intervalSnap?.phaseSummary || null,
     effortRating: host.effortRating,
+    bodyFeel: host.bodyFeel ?? null,
+    runContext: host.runContext ?? 'normal',
     shoeId: host.shoeId ?? null,
     notes: host.notes ?? null,
     steps: stepSnap.steps,

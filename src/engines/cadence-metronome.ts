@@ -65,6 +65,7 @@ export class CadenceMetronome {
   private config: CadenceMetronomeConfig = { ...DEFAULT_METRONOME_CONFIG };
   private timerId: ReturnType<typeof setInterval> | null = null;
   private burstStopTimerId: ReturnType<typeof setTimeout> | null = null;
+  private lastResumeAttemptMs = 0;
   private nextBeatTimeSec = 0;
   private beatCount = 0;
   private running = false;
@@ -147,15 +148,20 @@ export class CadenceMetronome {
     const ctx = this.getAudioCtx();
     if (!ctx) return;
     if (ctx.state !== 'running') {
-      ctx.resume().catch(() => {});
+      // Throttle resume attempts to at most once every 2s so suspended/interrupted contexts don't burn battery at 20 Hz
+      const nowMs = Date.now();
+      if (nowMs - this.lastResumeAttemptMs >= 2000) {
+        this.lastResumeAttemptMs = nowMs;
+        ctx.resume().catch(() => {});
+      }
       return;
     }
 
     const lookaheadSec = 0.14;
     const intervalSec = 60 / Math.max(140, Math.min(210, this.config.spm));
 
-    // Guard against tab-sleep jump so we don't fire a burst of backlog clicks
-    if (this.nextBeatTimeSec < ctx.currentTime - 0.25) {
+    // Guard against tab-sleep jump or slightly past timestamps so we never schedule clicks in the past
+    if (this.nextBeatTimeSec < ctx.currentTime) {
       this.nextBeatTimeSec = ctx.currentTime + 0.04;
     }
 
@@ -181,6 +187,14 @@ export class CadenceMetronome {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
       osc.start(atSec);
       osc.stop(atSec + 0.03);
     } catch {

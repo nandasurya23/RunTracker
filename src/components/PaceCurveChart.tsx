@@ -101,8 +101,10 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
           strokeLinejoin="round"
         />
 
-        {points.map((p) => {
+        {points.map((p, idx) => {
           const isBest = p.lap.splitPaceSecPerKm === minPace;
+          const labelStep = points.length <= 10 ? 1 : Math.ceil(points.length / 8);
+          const showLabel = idx === 0 || idx === points.length - 1 || idx % labelStep === 0;
           return (
             <g key={`${p.lap.isManual ? 'm' : 'a'}-${p.lap.lapNumber}`}>
               <circle
@@ -113,23 +115,29 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
                 stroke="var(--color-bg-canvas)"
                 strokeWidth="1.5"
               />
-              <text
-                x={p.x}
-                y={H - 5}
-                textAnchor="middle"
-                fontSize="9"
-                fill="var(--color-text-muted)"
-              >
-                {p.lap.isManual ? `L${p.lap.lapNumber}` : `${p.lap.lapNumber}K`}
-              </text>
+              {showLabel && (
+                <text
+                  x={p.x}
+                  y={H - 5}
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fill="var(--color-text-muted)"
+                >
+                  {p.lap.isManual ? `L${p.lap.lapNumber}` : `${p.lap.lapNumber}K`}
+                </text>
+              )}
             </g>
           );
         })}
       </svg>
 
       <div className="pace-chart-footer tabular-nums">
-        <span>Fastest: {formatPaceShort(minPace)} /km</span>
-        <span>Slowest: {formatPaceShort(maxPace)} /km</span>
+        <span>
+          {tr('Fastest', 'Tercepat')}: {formatPaceShort(minPace)} /km
+        </span>
+        <span>
+          {tr('Slowest', 'Terpelan')}: {formatPaceShort(maxPace)} /km
+        </span>
       </div>
     </div>
   );

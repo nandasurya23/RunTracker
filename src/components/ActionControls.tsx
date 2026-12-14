@@ -116,13 +116,29 @@ function HoldButton({
     }
   };
 
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (activePointerRef.current === null || e.pointerId !== activePointerRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pad = 16;
+    if (
+      e.clientX < rect.left - pad ||
+      e.clientX > rect.right + pad ||
+      e.clientY < rect.top - pad ||
+      e.clientY > rect.bottom + pad
+    ) {
+      stopHold(e.pointerId, false);
+    }
+  };
+
   return (
     <button
       type="button"
       className={className}
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={(e) => stopHold(e.pointerId, true)}
       onPointerCancel={(e) => stopHold(e.pointerId, false)}
+      onLostPointerCapture={(e) => stopHold(e.pointerId, false)}
       onKeyDown={handleKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -296,7 +312,7 @@ function ActionControlsBase({
             }
             aria-hidden="true"
           />
-          <span>{!caps.audioSupported ? 'Audio N/A' : 'Audio'}</span>
+          <span>{!caps.audioSupported ? tr('No Audio', 'Tanpa Audio') : 'Audio'}</span>
         </button>
 
         <button
@@ -319,7 +335,7 @@ function ActionControlsBase({
             aria-hidden="true"
           />
           <span>
-            {!(caps.audioSupported || caps.speechSupported) ? tr('Voice N/A', 'Suara N/A') : tr('Voice', 'Suara')}
+            {!(caps.audioSupported || caps.speechSupported) ? tr('No Voice', 'Tanpa Suara') : tr('Voice', 'Suara')}
           </span>
         </button>
 
@@ -333,7 +349,7 @@ function ActionControlsBase({
         >
           <i className="ri-smartphone-line" aria-hidden="true" />
           <span>
-            {!caps.vibrationSupported ? tr('Haptic N/A', 'Getar N/A') : tr('Haptic', 'Getar')}
+            {!caps.vibrationSupported ? tr('No Vibrate', 'Tanpa Getar') : tr('Vibrate', 'Getar')}
           </span>
         </button>
 
@@ -358,8 +374,8 @@ function ActionControlsBase({
             <span>
               <i className="ri-information-line" aria-hidden="true" />{' '}
               {tr(
-                'Beta tip: Keep screen awake (use in-app Lock) so browser GPS stays active.',
-                'Tips Beta: Biarkan layar menyala (pakai Kunci Layar di app) agar GPS tidak berhenti.'
+                'Tip: Keep the screen open (use Screen Lock) so GPS stays active.',
+                'Tips: Biarkan layar terbuka (pakai Kunci Layar di aplikasi) agar GPS tetap aktif.'
               )}
             </span>
             <button
@@ -503,6 +519,7 @@ function ActionControlsBase({
 export const ActionControls = memo(ActionControlsBase, (prev, next) => {
   const a = prev.snap;
   const b = next.snap;
+  const isPreRun = a.state === WORKOUT_STATES.IDLE || a.state === WORKOUT_STATES.READY;
   return (
     prev.isScreenLocked === next.isScreenLocked &&
     prev.onUnlockScreen === next.onUnlockScreen &&
@@ -512,7 +529,7 @@ export const ActionControls = memo(ActionControlsBase, (prev, next) => {
     a.activityMode === b.activityMode &&
     a.intervalConfig.unit === b.intervalConfig.unit &&
     a.gpsPermissionStatus === b.gpsPermissionStatus &&
-    a.accuracyMeters === b.accuracyMeters &&
+    (!isPreRun || Math.round(a.accuracyMeters ?? -1) === Math.round(b.accuracyMeters ?? -1)) &&
     a.stepSensor?.status === b.stepSensor?.status &&
     Boolean(a.uiPreferences?.countdownEnabled) === Boolean(b.uiPreferences?.countdownEnabled) &&
     Boolean(a.uiPreferences?.autoPauseEnabled) === Boolean(b.uiPreferences?.autoPauseEnabled) &&

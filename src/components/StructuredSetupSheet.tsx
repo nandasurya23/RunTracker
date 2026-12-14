@@ -409,10 +409,13 @@ export function StructuredSetupSheet({
                           if (typeof window === 'undefined') return;
                           const encoded = encodeCustomWorkoutToParam(customSteps);
                           const url = `${window.location.origin}${window.location.pathname}?workout=${encodeURIComponent(encoded)}`;
-                          void navigator.clipboard?.writeText(url).then(() => {
-                            setShareCopied(true);
-                            setTimeout(() => setShareCopied(false), 2500);
-                          });
+                          void navigator.clipboard
+                            ?.writeText(url)
+                            .then(() => {
+                              setShareCopied(true);
+                              setTimeout(() => setShareCopied(false), 2500);
+                            })
+                            .catch(() => {});
                         }}
                       >
                         <i className="ri-share-line" aria-hidden="true" />{' '}

@@ -36,10 +36,11 @@ export class ElevationGainTracker {
     if (typeof altitudeMeters !== 'number' || !Number.isFinite(altitudeMeters)) {
       return this.smoothedAltitudeMeters;
     }
-    // Reject unreliable altitude fixes (> 25m vertical uncertainty)
+    // Reject unvalidated or unreliable altitude fixes (null/invalid accuracy or > 25m uncertainty)
     if (
-      typeof altitudeAccuracyMeters === 'number' &&
-      Number.isFinite(altitudeAccuracyMeters) &&
+      typeof altitudeAccuracyMeters !== 'number' ||
+      !Number.isFinite(altitudeAccuracyMeters) ||
+      altitudeAccuracyMeters <= 0 ||
       altitudeAccuracyMeters > MAX_ACCEPTED_ALTITUDE_ACCURACY_METERS
     ) {
       return this.smoothedAltitudeMeters;

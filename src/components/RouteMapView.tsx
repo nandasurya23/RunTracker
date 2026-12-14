@@ -66,9 +66,15 @@ function RouteMapViewBase({
     };
   }, []);
 
+  const isMapHidden =
+    isScreenLocked ||
+    Boolean(snap.uiPreferences?.focusMetricsMode) ||
+    (Boolean(snap.isTimerOnly) &&
+      (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED));
+
   useEffect(() => {
     const renderer = rendererRef.current;
-    if (!renderer || isScreenLocked) return;
+    if (!renderer || isMapHidden) return;
     const isPreRun = snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
     const rafId = requestAnimationFrame(() => {
       renderer.render({
@@ -88,7 +94,7 @@ function RouteMapViewBase({
     snap.isOnline,
     snap.state,
     isDaylight,
-    isScreenLocked,
+    isMapHidden,
     expanded,
     snap.segments,
     snap.userPosition,
@@ -105,8 +111,8 @@ function RouteMapViewBase({
 
   let overlayTitle = tr('Location Permission Required', 'Izin Lokasi Diperlukan');
   let overlayDesc = tr(
-    'Enable device GPS so the app can record your route, distance, and pace accurately.',
-    'Aktifkan GPS HP agar rute, jarak, dan pace tercatat akurat.'
+    'Enable phone GPS so the app can record your route, distance, and pace.',
+    'Aktifkan GPS HP agar aplikasi dapat merekam rute, jarak, dan pace.'
   );
   let showReqBtn = true;
   let reqBtnLabel = tr('Enable GPS', 'Aktifkan GPS');
@@ -225,7 +231,6 @@ function RouteMapViewBase({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".gpx,application/gpx+xml,application/xml,text/xml"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -325,7 +330,9 @@ export const RouteMapView = memo(RouteMapViewBase, (prev, next) => {
     a.gpsSupported === b.gpsSupported &&
     a.gpsPermissionStatus === b.gpsPermissionStatus &&
     a.gpsError === b.gpsError &&
-    Boolean(a.uiPreferences?.daylightMode) === Boolean(b.uiPreferences?.daylightMode)
+    Boolean(a.uiPreferences?.daylightMode) === Boolean(b.uiPreferences?.daylightMode) &&
+    Boolean(a.uiPreferences?.focusMetricsMode) === Boolean(b.uiPreferences?.focusMetricsMode) &&
+    Boolean(a.isTimerOnly) === Boolean(b.isTimerOnly)
   );
 });
 

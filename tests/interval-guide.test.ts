@@ -206,5 +206,24 @@ describe('IntervalGuideEngine state machine', () => {
     expect(prog.completedSessions).toBe(3);
     expect(prog.recommendedStage.stage).toBe(2);
     expect(prog.recommendedStage.runDurationSec).toBe(120);
+
+    // Detraining safety: sessions from 20 days ago (> 14d gap) ease back 1 stage safely
+    const now = new Date('2026-12-14T10:00:00Z').getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const oldSessions = [
+      { activityMode: 'run_walk', startedAtMs: now - 22 * dayMs, movingTimeMs: 1200_000, effortRating: 'easy' },
+      { activityMode: 'run_walk', startedAtMs: now - 20 * dayMs, movingTimeMs: 1200_000, effortRating: 'easy' },
+      { activityMode: 'run_walk', startedAtMs: now - 18 * dayMs, movingTimeMs: 1200_000, effortRating: 'easy' },
+    ];
+    expect(computeRunWalkProgression(oldSessions, now).recommendedStage.stage).toBe(1);
+
+    // Pain safety: recent pain flag holds progression in current stage
+    const painSessions = [
+      { activityMode: 'run_walk', startedAtMs: now - 4 * dayMs, movingTimeMs: 1200_000, effortRating: 'easy' },
+      { activityMode: 'run_walk', startedAtMs: now - 2 * dayMs, movingTimeMs: 1200_000, effortRating: 'easy', bodyFeel: 'pain' },
+    ];
+    const painProg = computeRunWalkProgression(painSessions, now);
+    expect(painProg.recommendedStage.stage).toBe(1);
+    expect(painProg.sessionsInCurrentStage).toBe(0);
   });
 });

@@ -66,8 +66,8 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
                 <strong>{formatTimeOnly(session.updatedAtMs)}</strong>
               </div>
               <div>
-                <span className="metric-label">{tr('GPS POINTS', 'TITIK GPS')}</span>
-                <strong>{session.pointCount || 0} pts</strong>
+                <span className="metric-label">{tr('ROUTE POINTS', 'TITIK RUTE')}</span>
+                <strong>{session.pointCount || 0}</strong>
               </div>
             </>
           )}

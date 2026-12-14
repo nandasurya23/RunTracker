@@ -45,7 +45,15 @@ export function RouteBuilderModal({
   const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<RouteBuilderCanvas | null>(null);
-  const pointerRef = useRef({ active: false, x: 0, y: 0, startX: 0, startY: 0, moved: false });
+  const pointerRef = useRef({
+    active: false,
+    pointerId: -1,
+    x: 0,
+    y: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+  });
 
   const [anchor, setAnchor] = useState<GuideRoutePoint | null>(null);
   const [legs, setLegs] = useState<GuideRoutePoint[][]>([]);
@@ -209,7 +217,7 @@ export function RouteBuilderModal({
     if (!blob) return;
     const outcome = await shareOrDownloadStoryBlob(blob, `paceline-route-${Date.now()}.png`, true);
     if (outcome === 'shared') flashMsg(tr('Route image shared!', 'Gambar rute dibagikan!'));
-    else if (outcome === 'downloaded') flashMsg(tr('Route PNG saved!', 'Gambar rute PNG tersimpan!'));
+    else if (outcome === 'downloaded') flashMsg(tr('Route image saved!', 'Gambar rute tersimpan!'));
   };
 
   const handleSaveLocal = () => {
@@ -275,12 +283,21 @@ export function RouteBuilderModal({
           className={`route-canvas route-fs-canvas ${toolMode === 'draw' ? 'rb-canvas-draw' : 'rb-canvas-pan'}`}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
+            if (pointerRef.current.active) return;
             try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            pointerRef.current = { active: true, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
+            pointerRef.current = {
+              active: true,
+              pointerId: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              startX: e.clientX,
+              startY: e.clientY,
+              moved: false,
+            };
           }}
           onPointerMove={(e) => {
             const p = pointerRef.current;
-            if (!p.active) return;
+            if (!p.active || e.pointerId !== p.pointerId) return;
             const dx = e.clientX - p.x;
             const dy = e.clientY - p.y;
             const threshold = toolMode === 'draw' ? 14 : 4;
@@ -293,8 +310,9 @@ export function RouteBuilderModal({
           }}
           onPointerUp={(e) => {
             const p = pointerRef.current;
-            if (!p.active) return;
+            if (!p.active || e.pointerId !== p.pointerId) return;
             p.active = false;
+            p.pointerId = -1;
             try {
               if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                 e.currentTarget.releasePointerCapture(e.pointerId);
@@ -307,9 +325,13 @@ export function RouteBuilderModal({
               appendPoint(pt);
             }
           }}
-          onPointerCancel={() => {
-            pointerRef.current.active = false;
+          onPointerCancel={(e) => {
+            if (e.pointerId === pointerRef.current.pointerId) {
+              pointerRef.current.active = false;
+              pointerRef.current.pointerId = -1;
+            }
           }}
+          onContextMenu={(e) => e.preventDefault()}
         />
 
         {/* Floating Distance + Mode Toggle + S/F/KM Legend */}
@@ -508,7 +530,7 @@ export function RouteBuilderModal({
           </button>
           <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute} onClick={() => void handleSharePng()}>
             <i className="ri-image-line" aria-hidden="true" />
-            <span>PNG</span>
+            <span>{tr('Image', 'Gambar')}</span>
           </button>
           <button type="button" className="btn btn-primary btn-compact rb-cta-primary" disabled={!hasValidRoute} onClick={handleUseNow}>
             <i className="ri-run-line" aria-hidden="true" />

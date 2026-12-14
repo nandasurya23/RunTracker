@@ -119,6 +119,8 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
         host.state !== WORKOUT_STATES.IDLE &&
         (hiddenDurationMs >= 4000 || silentMs >= 8000)
       ) {
+        host.lastGpsRestartMs = nowMs;
+        host.lastGpsNudgeMs = nowMs;
         host.gpsWatcher.restart?.();
         host.gpsWatcher.nudge?.();
       }
@@ -156,7 +158,9 @@ export function checkGpsWatchdog(host: GpsSessionHost, nowMs: number): void {
   const shouldWatch =
     host.state === WORKOUT_STATES.RECORDING ||
     (host.state === WORKOUT_STATES.IDLE &&
-      (host.gpsPermissionStatus === 'acquiring' || host.gpsPermissionStatus === 'checking'));
+      (host.gpsPermissionStatus === 'acquiring' ||
+        host.gpsPermissionStatus === 'checking' ||
+        host.gpsPermissionStatus === 'granted'));
 
   if (
     !shouldWatch ||
@@ -169,11 +173,19 @@ export function checkGpsWatchdog(host: GpsSessionHost, nowMs: number): void {
 
   // Measure silence from ANY geolocation callback (including stationary duplicates)
   // so standing still never triggers repeated GNSS cold-start thrashing.
+  // Before the first fix arrives, anchor silence to watch start (or first watchdog tick).
   const lastActivityMs = host.lastRawGpsCallbackMs ?? host.lastGpsUpdateMs;
-  const silentMs = lastActivityMs !== null ? nowMs - lastActivityMs : 0;
+  if (lastActivityMs === null && host.lastGpsNudgeMs === 0) {
+    host.lastGpsNudgeMs = nowMs;
+    host.lastGpsRestartMs = nowMs;
+    return;
+  }
+  const silentMs =
+    lastActivityMs !== null ? nowMs - lastActivityMs : nowMs - Math.min(host.lastGpsNudgeMs, host.lastGpsRestartMs || host.lastGpsNudgeMs);
 
   if (silentMs >= 12000 && host.state === WORKOUT_STATES.RECORDING) {
     host.trackProcessor.markSignalLost();
+    host.closeStationary?.(nowMs);
   }
 
   const backoffMs = Math.max(15000, host.gpsRestartBackoffMs || 15000);
@@ -350,7 +362,16 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
         }
         prevLap = lap;
       }
-      host.audioManager.triggerMetronomeKmCheck?.();
+      const activePhase = host.getCurrentPhaseType();
+      const isRestOrWalk =
+        host.activityMode === 'walk' ||
+        activePhase === 'walk' ||
+        activePhase === 'recovery' ||
+        activePhase === 'cooldown' ||
+        activePhase === 'complete';
+      if (!isRestOrWalk) {
+        host.audioManager.triggerMetronomeKmCheck?.();
+      }
       void host.flushActiveSnapshot('auto_lap');
     }
   }
@@ -381,7 +402,9 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       return;
     }
   }
-  host.emit();
+  if (result.reason !== 'invalid' && result.reason !== 'duplicate') {
+    host.emit();
+  }
 }
 
 export function seedSegmentAnchor(

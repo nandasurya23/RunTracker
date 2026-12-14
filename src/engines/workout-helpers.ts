@@ -89,15 +89,6 @@ export function dispatchIntervalCues(
       if (feedback.visualNotice) {
         showBanner(feedback.visualNotice, 4000);
       }
-      if (
-        talkTestEnabled &&
-        cue.phase === INTERVAL_PHASES.RUN &&
-        typeof cue.round === 'number' &&
-        cue.round > 1 &&
-        (cue.round - 1) % 3 === 0
-      ) {
-        audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
-      }
     } else if (cue.type === 'COOLDOWN_HALFWAY') {
       const feedback = audioManager.dispatch(WORKOUT_EVENTS.COOLDOWN_HALFWAY, {
         remainingSec: cue.remainingSec,
@@ -122,7 +113,8 @@ export function dispatchIntervalCues(
 export function dispatchStructuredCues(
   cues: StructuredCue[],
   audioManager: AudioManagerLike,
-  showBanner: (notice: BannerNotice | null | undefined, durationMs?: number) => void
+  showBanner: (notice: BannerNotice | null | undefined, durationMs?: number) => void,
+  experienceLevel?: string
 ): void {
   for (const cue of cues) {
     if (cue.type === 'COUNTDOWN_TICK') {
@@ -145,6 +137,9 @@ export function dispatchStructuredCues(
       });
       if (fb.visualNotice) showBanner(fb.visualNotice, 4000);
     } else if (cue.type === 'TEMPO_PACE_CHECK') {
+      if (cue.zone === 'too_slow' && experienceLevel === 'beginner') {
+        continue;
+      }
       const ev =
         cue.zone === 'on_pace'
           ? WORKOUT_EVENTS.TEMPO_PACE_ON
@@ -157,6 +152,33 @@ export function dispatchStructuredCues(
       const fb = audioManager.dispatch(WORKOUT_EVENTS.GUIDE_COMPLETE);
       if (fb.visualNotice) showBanner(fb.visualNotice, 5000);
     }
+  }
+}
+
+export function isActiveRunningPhase(host: {
+  activityMode: string;
+  intervalGuide?: { phase: string };
+  structuredGuide?: { getCurrentPhase(): string | null };
+}): boolean {
+  if (host.activityMode === ACTIVITY_MODES.WALK) return false;
+  if (host.activityMode === ACTIVITY_MODES.RUN_WALK) {
+    return host.intervalGuide?.phase === INTERVAL_PHASES.RUN;
+  }
+  if (
+    host.activityMode === ACTIVITY_MODES.INTERVAL ||
+    host.activityMode === ACTIVITY_MODES.TEMPO
+  ) {
+    const p = host.structuredGuide?.getCurrentPhase();
+    return p !== INTERVAL_PHASES.RECOVERY && p !== INTERVAL_PHASES.COOLDOWN && p !== INTERVAL_PHASES.COMPLETE;
+  }
+  return true;
+}
+
+function syncContinuousMetronomeForPhase(host: TransitionHost): void {
+  if (isActiveRunningPhase(host)) {
+    host.audioManager.startMetronomeContinuous?.();
+  } else {
+    host.audioManager.stopMetronome?.();
   }
 }
 
@@ -197,8 +219,26 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (phaseChanged) {
         host.intervalSplits = [...host.intervalGuide.intervalSplits];
         host.phaseSummary = computePhaseSummaryFromSplits(host.intervalGuide.intervalSplits);
+        syncContinuousMetronomeForPhase(host);
         host.dirtySnapshot = true;
         void host.flushActiveSnapshot('phase_switch');
+      }
+    }
+    // Mid-run Talk Test check-in (~65% through RUN phase on rounds 4, 7, 10...) so breath check happens while running, not right after walking
+    if (host.uiPreferences.talkTestEnabled) {
+      const igSnap = host.intervalGuide.getSnapshot(movingMs);
+      if (
+        igSnap &&
+        igSnap.phase === INTERVAL_PHASES.RUN &&
+        igSnap.round > 1 &&
+        (igSnap.round - 1) % 3 === 0 &&
+        igSnap.progressPct >= 65 &&
+        igSnap.round > host.lastBreathCheckIndex
+      ) {
+        host.lastBreathCheckIndex = igSnap.round;
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+        host.dirtySnapshot = true;
       }
     }
   } else if (
@@ -212,10 +252,16 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       curPace
     );
     if (cues.length > 0) {
-      dispatchStructuredCues(cues, host.audioManager, (n, d) => host.showBanner(n, d));
+      dispatchStructuredCues(
+        cues,
+        host.audioManager,
+        (n, d) => host.showBanner(n, d),
+        host.uiPreferences.experienceLevel
+      );
     }
     if (phaseChanged) {
       host.intervalSplits = [...host.structuredGuide.splits];
+      syncContinuousMetronomeForPhase(host);
       host.dirtySnapshot = true;
       void host.flushActiveSnapshot('phase_switch');
     }
@@ -228,7 +274,12 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       host.dirtySnapshot = true;
     }
   }
-  if (host.virtualPacer.enabled && movingMs >= 120000) {
+  // Virtual Pacer is contextually meaningful only in continuous RUN mode (not Walk/Run-Walk/Interval/Tempo)
+  if (
+    host.activityMode === ACTIVITY_MODES.RUN &&
+    host.virtualPacer.enabled &&
+    movingMs >= 120000
+  ) {
     const pIdx = Math.floor(movingMs / 120000);
     if (pIdx > host.lastPacerCheckIndex) {
       host.lastPacerCheckIndex = pIdx;
@@ -280,17 +331,27 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       }
     }
     if (activeGuardCfg) {
+      // Relax slow guardrail threshold (+15s/km) when runner flags Hot/Humid or Tired pre-run context
+      const contextRelaxedCfg =
+        host.runContext === 'hot' || host.runContext === 'tired'
+          ? {
+              ...activeGuardCfg,
+              maxPaceSecPerKm: Math.min(900, activeGuardCfg.maxPaceSecPerKm + 15),
+            }
+          : activeGuardCfg;
       const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
-      const guardRes = host.paceGuardrailTracker.evaluate(activeGuardCfg, movingMs, curPace);
+      const guardRes = host.paceGuardrailTracker.evaluate(contextRelaxedCfg, movingMs, curPace, {
+        suppressSlow: host.uiPreferences.experienceLevel === 'beginner',
+      });
       if (guardRes.alert === 'too_fast') {
         const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
         if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
-      } else if (
-        guardRes.alert === 'too_slow' &&
-        host.uiPreferences.experienceLevel !== 'beginner'
-      ) {
+      } else if (guardRes.alert === 'too_slow') {
         const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW);
         if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
+      } else if (guardRes.alert === 'on_pace') {
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_ON);
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 3500);
       }
     }
   }
@@ -320,9 +381,13 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
     }
   }
-  // Audio Coach V4: 500m half-kilometer check-ins when splitCueMeters === 500
+  // Audio Coach V4: 500m half-kilometer check-ins when splitCueMeters === 500 (suppressed in Interval mode so rep cues lead)
   const splitCueMeters = host.audioManager.getPreferences().splitCueMeters ?? 1000;
-  if (splitCueMeters === 500 && host.movingDistanceMeters >= 500) {
+  if (
+    splitCueMeters === 500 &&
+    host.activityMode !== ACTIVITY_MODES.INTERVAL &&
+    host.movingDistanceMeters >= 500
+  ) {
     const halfIdx = Math.floor(host.movingDistanceMeters / 500);
     if (halfIdx > host.lastSplitCueIndex) {
       host.lastSplitCueIndex = halfIdx;
@@ -437,7 +502,10 @@ export function runStartWorkout(
     host.activityMode === ACTIVITY_MODES.RUN_WALK
       ? (host.intervalGuide.configure(host.runWalkConfig), host.intervalGuide.start(0, 0))
       : structuredInitial;
-  if (!timerOnly) {
+  if (timerOnly) {
+    host.stopGpsWatchdog();
+    host.gpsWatcher.stop();
+  } else {
     seedSegmentAnchor(host, 0, nowMs);
     host.startGpsWatcher();
   }
@@ -450,7 +518,7 @@ export function runStartWorkout(
     durationSec: initial?.durationSec,
     distanceTargetMeters: structuredInitial?.distanceTargetMeters,
   });
-  host.audioManager.startMetronomeContinuous?.();
+  syncContinuousMetronomeForPhase(host);
   if (fb.visualNotice) {
     host.showBanner(
       timerOnly
@@ -516,7 +584,7 @@ export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean 
   const fb = host.audioManager.dispatch(
     isAuto ? WORKOUT_EVENTS.AUTO_RESUMED : WORKOUT_EVENTS.WORKOUT_RESUMED
   );
-  host.audioManager.startMetronomeContinuous?.();
+  syncContinuousMetronomeForPhase(host);
   if (fb.visualNotice) host.showBanner(fb.visualNotice, 3000);
   void host.flushActiveSnapshot(isAuto ? 'auto_resume' : 'resume');
   host.emit();

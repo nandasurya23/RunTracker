@@ -59,36 +59,102 @@ export const BEGINNER_5K_LADDER: readonly BeginnerLadderStage[] = Object.freeze(
   { stage: 6, label: 'Wk 6 · 10m/1m ×3', runDurationSec: 600, walkDurationSec: 60, targetRounds: 3, cooldownDurationSec: 180 },
 ]);
 
+const PROGRESSION_RECENCY_WINDOW_MS = 28 * 24 * 60 * 60 * 1000;
+const DETRAINING_GAP_MS = 14 * 24 * 60 * 60 * 1000;
+
 /**
  * Recommends the beginner's current 0-to-5K Run-Walk ladder stage based on
- * completed comfortable (non-hard, >= 10 min) Run-Walk sessions (3 sessions per stage).
+ * recent (last 28 days) completed comfortable (non-hard) Run-Walk sessions
+ * that meet at least 70% of the stage's target duration (3 sessions per stage).
+ * Safely holds or eases back progression after >14 days off or consecutive Hard sessions.
  */
 export function computeRunWalkProgression(
   activities: ReadonlyArray<{
     activityMode?: string;
+    startedAtMs?: number | null;
+    finishedAtMs?: number | null;
+    savedAtMs?: number | null;
     movingTimeMs?: number;
     effortRating?: string | null;
-  }>
+    bodyFeel?: string | null;
+  }>,
+  nowMs = Date.now()
 ): {
   completedSessions: number;
   recommendedStage: BeginnerLadderStage;
   sessionsInCurrentStage: number;
 } {
+  const cutoffMs = nowMs - PROGRESSION_RECENCY_WINDOW_MS;
+  const recentRunWalks = activities
+    .filter((act) => {
+      if (act.activityMode !== ACTIVITY_MODES.RUN_WALK) return false;
+      const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
+      // Preserve compatibility if synthetic records omit timestamps (ts === 0)
+      return ts === 0 || ts >= cutoffMs;
+    })
+    .sort((a, b) => {
+      const ta = a.startedAtMs || a.finishedAtMs || a.savedAtMs || 0;
+      const tb = b.startedAtMs || b.finishedAtMs || b.savedAtMs || 0;
+      return ta - tb;
+    });
+
+  let stageIdx = 0;
+  let sessionsInCurrentStage = 0;
   let completed = 0;
-  for (const act of activities) {
-    if (
-      act.activityMode === ACTIVITY_MODES.RUN_WALK &&
-      (act.movingTimeMs || 0) >= 600_000 &&
-      act.effortRating !== 'hard'
-    ) {
+  let consecutiveHard = 0;
+  let recentPainFlag = false;
+  let lastSessionTs = 0;
+  const painCutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+
+  for (const act of recentRunWalks) {
+    const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
+    if (ts > lastSessionTs) lastSessionTs = ts;
+
+    if (act.bodyFeel === 'pain' && (ts === 0 || ts >= painCutoffMs)) {
+      recentPainFlag = true;
+      sessionsInCurrentStage = 0;
+      continue;
+    }
+
+    if (act.effortRating === 'hard') {
+      consecutiveHard += 1;
+      if (consecutiveHard >= 2) {
+        sessionsInCurrentStage = 0;
+      }
+      continue;
+    }
+
+    const stage = BEGINNER_5K_LADDER[stageIdx];
+    const stageTargetMs =
+      (stage.runDurationSec + stage.walkDurationSec) * stage.targetRounds * 1000;
+    const minRequiredMs = Math.max(600_000, Math.round(stageTargetMs * 0.7));
+
+    if ((act.movingTimeMs || 0) >= minRequiredMs) {
+      consecutiveHard = 0;
       completed += 1;
+      sessionsInCurrentStage += 1;
+      if (sessionsInCurrentStage >= 3 && stageIdx < BEGINNER_5K_LADDER.length - 1) {
+        stageIdx += 1;
+        sessionsInCurrentStage = 0;
+      }
     }
   }
-  const stageIdx = Math.min(BEGINNER_5K_LADDER.length - 1, Math.floor(completed / 3));
+
+  // If runner has been away from Run-Walk for > 14 days, ease back 1 stage safely
+  if (lastSessionTs > 0 && nowMs - lastSessionTs > DETRAINING_GAP_MS && stageIdx > 0) {
+    stageIdx = Math.max(0, stageIdx - 1);
+    sessionsInCurrentStage = 0;
+  }
+
+  // Hold progression if runner recently flagged pain/discomfort
+  if (recentPainFlag) {
+    sessionsInCurrentStage = 0;
+  }
+
   return {
     completedSessions: completed,
     recommendedStage: BEGINNER_5K_LADDER[stageIdx],
-    sessionsInCurrentStage: completed % 3,
+    sessionsInCurrentStage,
   };
 }
 

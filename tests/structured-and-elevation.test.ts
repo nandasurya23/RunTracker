@@ -13,10 +13,12 @@ import {
 import { INTERVAL_PHASES } from '@/engines/interval-presets';
 
 describe('ElevationGainTracker', () => {
-  it('returns null when altitude is missing or accuracy > 25m', () => {
+  it('returns null when altitude is missing or accuracy is null / > 25m', () => {
     const tracker = new ElevationGainTracker();
     expect(tracker.getGainMeters()).toBeNull();
     tracker.update(100, 40);
+    expect(tracker.getGainMeters()).toBeNull();
+    tracker.update(100, null);
     expect(tracker.getGainMeters()).toBeNull();
     tracker.update(null, 10);
     expect(tracker.getGainMeters()).toBeNull();

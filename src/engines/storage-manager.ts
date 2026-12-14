@@ -485,7 +485,13 @@ export class StorageManager {
 
   async updateCompletedActivityMetadata(
     activityId: string,
-    patch: { effortRating?: 'easy' | 'moderate' | 'hard' | null; shoeId?: string | null; notes?: string | null }
+    patch: {
+      effortRating?: 'easy' | 'moderate' | 'hard' | null;
+      bodyFeel?: 'fresh' | 'sore' | 'pain' | null;
+      runContext?: 'normal' | 'hot' | 'tired';
+      shoeId?: string | null;
+      notes?: string | null;
+    }
   ): Promise<CompletedActivity | null> {
     if (!this.available || !this.db || !activityId) return null;
     return this.#enqueue<CompletedActivity | null>(async () => {
@@ -498,6 +504,8 @@ export class StorageManager {
         const updated: CompletedActivity = {
           ...existing,
           ...(patch.effortRating !== undefined ? { effortRating: patch.effortRating } : {}),
+          ...(patch.bodyFeel !== undefined ? { bodyFeel: patch.bodyFeel } : {}),
+          ...(patch.runContext !== undefined ? { runContext: patch.runContext } : {}),
           ...(patch.shoeId !== undefined ? { shoeId: patch.shoeId } : {}),
           ...(patch.notes !== undefined
             ? { notes: patch.notes ? String(patch.notes).trim().slice(0, 140) || null : null }

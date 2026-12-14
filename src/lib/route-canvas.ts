@@ -40,6 +40,11 @@ export class RouteCanvasRenderer {
     number,
     { zoom: number; pointCount: number; runs: Array<{ phase: string; worldPts: ScreenPoint[] }> }
   >();
+  private guidePathCache: {
+    ref: unknown;
+    zoom: number;
+    paths: ScreenPoint[][];
+  } | null = null;
   private followUser = true;
   private zoom = 16;
   private center: { lat: number; lng: number } | null = null;
@@ -62,6 +67,7 @@ export class RouteCanvasRenderer {
     this.lastRenderArgs = null;
     this.tileCache.clear();
     this.segmentPathCache.clear();
+    this.guidePathCache = null;
   }
 
   redraw(): void {
@@ -95,7 +101,8 @@ export class RouteCanvasRenderer {
     this.followUser = false;
     const world = projectToWorldPx(this.center.lat, this.center.lng, this.zoom);
     this.center = unprojectWorldPxToLatLng(world.x - dx, world.y - dy, this.zoom);
-    this.render({ ...this.lastRenderArgs, fitBounds: false });
+    this.lastRenderArgs = { ...this.lastRenderArgs, fitBounds: false };
+    this.#scheduleTileRedraw();
   }
 
   fitRoute(): void {
@@ -126,7 +133,12 @@ export class RouteCanvasRenderer {
 
     const key = `${z}/${wrappedX}/${y}`;
     const existing = this.tileCache.get(key);
-    if (existing) return existing;
+    if (existing) {
+      // Refresh LRU recency on hit
+      this.tileCache.delete(key);
+      this.tileCache.set(key, existing);
+      return existing;
+    }
     if (!isOnline) return null;
 
     const entry: TileCacheEntry = { status: 'loading', img: null };
@@ -141,12 +153,17 @@ export class RouteCanvasRenderer {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (this.destroyed) return;
       entry.status = 'loaded';
       entry.img = img;
       this.#scheduleTileRedraw();
     };
     img.onerror = () => {
       entry.status = 'error';
+      // Evict failed tile entry so transient offline errors retry once back online
+      if (this.tileCache.get(key) === entry) {
+        this.tileCache.delete(key);
+      }
     };
     img.src = `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
     return entry;
@@ -321,25 +338,31 @@ export class RouteCanvasRenderer {
           ? [guideRoute]
           : [];
     if (activeGuideSegs.length > 0) {
+      const guideKeyRef = guideSegments && guideSegments.length > 0 ? guideSegments : guideRoute;
+      let cachedGuide = this.guidePathCache;
+      if (!cachedGuide || cachedGuide.ref !== guideKeyRef || cachedGuide.zoom !== activeZoom) {
+        const paths: ScreenPoint[][] = [];
+        for (const gSeg of activeGuideSegs) {
+          if (gSeg.length < 2) continue;
+          const simplifiedWorld = simplifyScreenPointsRDP(
+            gSeg.map((pt) => projectToWorldPx(pt.lat, pt.lng, activeZoom)),
+            2.0
+          );
+          if (simplifiedWorld.length >= 2) paths.push(simplifiedWorld);
+        }
+        cachedGuide = { ref: guideKeyRef, zoom: activeZoom, paths };
+        this.guidePathCache = cachedGuide;
+      }
       ctx.save();
+      ctx.translate(offsetX, offsetY);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.setLineDash([8, 7]);
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = isDaylight ? 'rgba(15, 23, 42, 0.5)' : 'rgba(248, 250, 252, 0.62)';
-      for (const gSeg of activeGuideSegs) {
-        if (gSeg.length < 2) continue;
-        const guideScreen = simplifyScreenPointsRDP(
-          gSeg.map((pt) => {
-            const wp = projectToWorldPx(pt.lat, pt.lng, activeZoom);
-            return { x: wp.x + offsetX, y: wp.y + offsetY };
-          }),
-          2.0
-        );
-        if (guideScreen.length >= 2) {
-          traceSmoothPath(ctx, guideScreen);
-          ctx.stroke();
-        }
+      for (const worldPath of cachedGuide.paths) {
+        traceSmoothPath(ctx, worldPath);
+        ctx.stroke();
       }
       ctx.restore();
     }
