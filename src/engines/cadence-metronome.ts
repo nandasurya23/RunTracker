@@ -69,7 +69,36 @@ export class CadenceMetronome {
   private nextBeatTimeSec = 0;
   private beatCount = 0;
   private running = false;
+  private volumeMultiplier = 1.0;
+  private ducked = false;
+  private sessionGain: GainNode | null = null;
   private getAudioCtx: (() => AudioContext | null) | null = null;
+
+  setVolumeMultiplier(multiplier: number): void {
+    if (Number.isFinite(multiplier) && multiplier > 0) {
+      this.volumeMultiplier = Math.max(0.5, Math.min(1.6, multiplier));
+    }
+  }
+
+  /**
+   * Ducks metronome volume while Voice Coach announcements play so beats never overpower speech.
+   */
+  setDucked(ducked: boolean): void {
+    this.ducked = ducked;
+    if (this.sessionGain) {
+      try {
+        const ctx = this.getAudioCtx?.();
+        const target = ducked ? 0.25 : 1.0;
+        if (ctx) {
+          this.sessionGain.gain.setTargetAtTime(target, ctx.currentTime, 0.02);
+        } else {
+          this.sessionGain.gain.value = target;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }
 
   getConfig(): CadenceMetronomeConfig {
     return { ...this.config };
@@ -120,6 +149,15 @@ export class CadenceMetronome {
       clearTimeout(this.burstStopTimerId);
       this.burstStopTimerId = null;
     }
+    if (this.sessionGain) {
+      try {
+        this.sessionGain.gain.value = 0;
+        this.sessionGain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.sessionGain = null;
+    }
     this.getAudioCtx = null;
   }
 
@@ -132,6 +170,14 @@ export class CadenceMetronome {
     this.running = true;
     this.beatCount = 0;
     this.nextBeatTimeSec = ctx.currentTime + 0.06;
+    try {
+      const sg = ctx.createGain();
+      sg.gain.value = this.ducked ? 0.25 : 1.0;
+      sg.connect(ctx.destination);
+      this.sessionGain = sg;
+    } catch {
+      this.sessionGain = null;
+    }
 
     this.timerId = setInterval(() => this.#scheduleAhead(), 50);
     this.#scheduleAhead();
@@ -157,7 +203,8 @@ export class CadenceMetronome {
       return;
     }
 
-    const lookaheadSec = 0.14;
+    const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const lookaheadSec = isHidden ? 1.2 : 0.2;
     const intervalSec = 60 / Math.max(140, Math.min(210, this.config.spm));
 
     // Guard against tab-sleep jump or slightly past timestamps so we never schedule clicks in the past
@@ -174,19 +221,23 @@ export class CadenceMetronome {
 
   #scheduleClick(ctx: AudioContext, atSec: number, isAccent: boolean): void {
     try {
+      const dest: AudioNode = this.sessionGain || ctx.destination;
+      const basePeak = isAccent ? 0.44 : 0.32;
+      const peak = Math.min(0.75, basePeak * this.volumeMultiplier);
+
+      // 1. Woodblock body
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(isAccent ? 1180 : 880, atSec);
-      osc.frequency.exponentialRampToValueAtTime(isAccent ? 640 : 480, atSec + 0.022);
+      osc.frequency.setValueAtTime(isAccent ? 1520 : 1120, atSec);
+      osc.frequency.exponentialRampToValueAtTime(isAccent ? 820 : 620, atSec + 0.036);
 
-      const peak = isAccent ? 0.16 : 0.11;
       gain.gain.setValueAtTime(0.0001, atSec);
-      gain.gain.linearRampToValueAtTime(peak, atSec + 0.003);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atSec + 0.026);
+      gain.gain.linearRampToValueAtTime(peak, atSec + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.0001, atSec + 0.044);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.onended = () => {
         try {
           osc.disconnect();
@@ -196,7 +247,28 @@ export class CadenceMetronome {
         }
       };
       osc.start(atSec);
-      osc.stop(atSec + 0.03);
+      osc.stop(atSec + 0.048);
+
+      // 2. Crisp 2.8 kHz percussive transient so click cuts through upbeat running music
+      const hiOsc = ctx.createOscillator();
+      const hiGain = ctx.createGain();
+      hiOsc.type = 'sine';
+      hiOsc.frequency.setValueAtTime(isAccent ? 3100 : 2600, atSec);
+      hiGain.gain.setValueAtTime(0.0001, atSec);
+      hiGain.gain.linearRampToValueAtTime(peak * 0.35, atSec + 0.0015);
+      hiGain.gain.exponentialRampToValueAtTime(0.0001, atSec + 0.014);
+      hiOsc.connect(hiGain);
+      hiGain.connect(dest);
+      hiOsc.onended = () => {
+        try {
+          hiOsc.disconnect();
+          hiGain.disconnect();
+        } catch {
+          // Ignore
+        }
+      };
+      hiOsc.start(atSec);
+      hiOsc.stop(atSec + 0.016);
     } catch {
       // Non-fatal audio scheduling error
     }

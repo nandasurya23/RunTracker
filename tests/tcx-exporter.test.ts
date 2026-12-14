@@ -26,7 +26,16 @@ describe('tcx-exporter', () => {
     });
 
     expect(xml).toContain('TrainingCenterDatabase');
+    expect(xml).toContain('xsi:schemaLocation=');
     expect(xml).toContain('<Activity Sport="Running">');
+    // Strict Device_t XSD compliance required by COROS & Garmin Connect
+    expect(xml).toContain('<UnitId>0</UnitId>');
+    expect(xml).toContain('<ProductID>0</ProductID>');
+    expect(xml).toContain('<VersionMajor>4</VersionMajor>');
+    expect(xml).toContain('<Author xsi:type="Application_t">');
+    // Clean ISO-8601 UTC timestamps without fractional milliseconds
+    expect(xml).toContain('<Id>2026-01-01T06:00:00Z</Id>');
+    expect(xml).not.toMatch(/\.\d{3}Z/);
     // 2 full laps + 1 trailing partial lap (100m)
     expect((xml.match(/<Lap StartTime=/g) || []).length).toBe(3);
     expect(xml).toContain('<AltitudeMeters>12.4</AltitudeMeters>');

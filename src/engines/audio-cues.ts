@@ -102,13 +102,35 @@ export function getAudioCueDurationMs(eventType: WorkoutEvent | string): number 
   return Math.ceil(maxEndSec * 1000);
 }
 
-function formatPaceSpeech(secPerKm: number | null | undefined): string {
+function formatDurationSpeechLocalized(
+  totalSecRaw: number | null | undefined,
+  lang: 'id' | 'en' = 'en'
+): string {
+  if (lang !== 'id') return formatDurationSpeech(totalSecRaw || 0);
+  const totalSec = Math.max(0, Math.round(Number(totalSecRaw) || 0));
+  if (totalSec === 0) return '';
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins > 0 && secs > 0) return `${mins} menit ${secs} detik`;
+  if (mins > 0) return `${mins} menit`;
+  return `${secs} detik`;
+}
+
+function formatPaceSpeech(
+  secPerKm: number | null | undefined,
+  lang: 'id' | 'en' = 'en'
+): string {
   if (typeof secPerKm !== 'number' || !Number.isFinite(secPerKm) || secPerKm <= 0) {
     return '';
   }
   const totalSec = Math.round(secPerKm);
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
+  if (lang === 'id') {
+    return secs === 0
+      ? `${mins} menit per kilometer`
+      : `${mins} menit ${secs} detik per kilometer`;
+  }
   const minLabel = mins === 1 ? 'minute' : 'minutes';
   if (secs === 0) {
     return `${mins} ${minLabel} per kilometer`;
@@ -119,12 +141,20 @@ function formatPaceSpeech(secPerKm: number | null | undefined): string {
 
 export function buildSpeechText(
   eventType: WorkoutEvent | string,
-  payload: SpeechPayload = {}
+  payload: SpeechPayload = {},
+  lang: 'id' | 'en' = 'en'
 ): string {
+  const isId = lang === 'id';
+  const dur = (sec: number) => formatDurationSpeechLocalized(sec, lang);
   switch (eventType) {
     case WORKOUT_EVENTS.WORKOUT_STARTED: {
       if (payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase) {
-        const durText = formatDurationSpeech(payload.durationSec || 60);
+        const durText = dur(payload.durationSec || 60);
+        if (isId) {
+          return payload.initialPhase === 'walk'
+            ? `Sesi dimulai. Jalan, ${durText}.`
+            : `Sesi dimulai. Lari, ${durText}.`;
+        }
         return payload.initialPhase === 'walk'
           ? `Workout started. Walk, ${durText}.`
           : `Workout started. Run, ${durText}.`;
@@ -134,112 +164,165 @@ export function buildSpeechText(
           payload.activityMode === ACTIVITY_MODES.TEMPO) &&
         payload.initialPhase
       ) {
-        const durText = formatDurationSpeech(payload.durationSec || 180);
-        const phaseLabel =
-          payload.initialPhase === 'warmup'
+        const durText = dur(payload.durationSec || 180);
+        const phaseLabel = isId
+          ? payload.initialPhase === 'warmup'
+            ? 'Pemanasan'
+            : payload.initialPhase === 'tempo'
+              ? 'Blok tempo'
+              : payload.initialPhase === 'work'
+                ? 'Interval 1, lari cepat'
+                : payload.initialPhase
+          : payload.initialPhase === 'warmup'
             ? 'Warm up'
             : payload.initialPhase === 'tempo'
               ? 'Tempo block'
               : payload.initialPhase === 'work'
                 ? 'Interval 1, push hard'
                 : payload.initialPhase;
-        return `Workout started. ${phaseLabel}, ${durText}.`;
+        return isId ? `Sesi dimulai. ${phaseLabel}, ${durText}.` : `Workout started. ${phaseLabel}, ${durText}.`;
       }
       if (payload.activityMode === ACTIVITY_MODES.WALK) {
-        return 'Walk started.';
+        return isId ? 'Jalan dimulai.' : 'Walk started.';
       }
-      return 'Workout started.';
+      return isId ? 'Sesi dimulai.' : 'Workout started.';
     }
     case WORKOUT_EVENTS.PHASE_RUN: {
-      const durText = formatDurationSpeech(payload.durationSec || 60);
-      return `Round ${payload.round ?? 1}. Run, ${durText}.`;
+      const durText = dur(payload.durationSec || 60);
+      return isId
+        ? `Ronde ${payload.round ?? 1}. Lari, ${durText}.`
+        : `Round ${payload.round ?? 1}. Run, ${durText}.`;
     }
     case WORKOUT_EVENTS.PHASE_WALK: {
-      const durText = formatDurationSpeech(payload.durationSec || 60);
-      return `Time to walk, ${durText}. Relax.`;
+      const durText = dur(payload.durationSec || 60);
+      return isId ? `Waktunya jalan, ${durText}. Santai.` : `Time to walk, ${durText}. Relax.`;
     }
     case WORKOUT_EVENTS.PHASE_COOLDOWN: {
-      const durText = formatDurationSpeech(payload.durationSec || 120);
-      return `Cool down, ${durText}. Walk slow and relax.`;
+      const durText = dur(payload.durationSec || 120);
+      return isId
+        ? `Pendinginan, ${durText}. Jalan santai dan atur napas.`
+        : `Cool down, ${durText}. Walk slow and relax.`;
     }
     case WORKOUT_EVENTS.COOLDOWN_HALFWAY: {
-      const remText = formatDurationSpeech(payload.remainingSec || 60);
-      return `${remText} left. Keep walking slow.`;
+      const remText = dur(payload.remainingSec || 60);
+      return isId ? `Tersisa ${remText}. Tetap jalan santai.` : `${remText} left. Keep walking slow.`;
     }
     case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
-      return 'Cool down complete. Great work! Hold finish to save.';
+      return isId
+        ? 'Pendinginan selesai. Kerja bagus! Tahan tombol selesai untuk menyimpan.'
+        : 'Cool down complete. Great work! Hold finish to save.';
     case WORKOUT_EVENTS.GUIDE_COMPLETE:
-      return 'All rounds complete. Great work! Hold finish to save.';
+      return isId
+        ? 'Semua ronde selesai. Kerja bagus! Tahan tombol selesai untuk menyimpan.'
+        : 'All rounds complete. Great work! Hold finish to save.';
     case WORKOUT_EVENTS.BREATH_CHECK:
-      return 'Breath check. Can you talk easy? Slow down if it feels hard.';
+      return isId
+        ? 'Cek napas. Masih bisa bicara santai? Pelankan bila terasa berat.'
+        : 'Breath check. Can you talk easy? Slow down if it feels hard.';
     case WORKOUT_EVENTS.AUTO_PAUSED:
-      return 'Auto paused.';
+      return isId ? 'Jeda otomatis.' : 'Auto paused.';
     case WORKOUT_EVENTS.AUTO_RESUMED:
-      return 'Resumed.';
+      return isId ? 'Dilanjutkan.' : 'Resumed.';
     case WORKOUT_EVENTS.PHASE_WARMUP:
-      return `Warm up, ${formatDurationSpeech(payload.durationSec || 180)}. Easy pace.`;
+      return isId
+        ? `Pemanasan, ${dur(payload.durationSec || 180)}. Pace santai.`
+        : `Warm up, ${dur(payload.durationSec || 180)}. Easy pace.`;
     case WORKOUT_EVENTS.PHASE_WORK: {
       if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
         const distStr =
           payload.distanceTargetMeters >= 1000 && payload.distanceTargetMeters % 1000 === 0
-            ? `${payload.distanceTargetMeters / 1000} kilometer${payload.distanceTargetMeters === 1000 ? '' : 's'}`
-            : `${Math.round(payload.distanceTargetMeters)} meters`;
-        return `Interval ${payload.round ?? 1}. Push hard for ${distStr}!`;
+            ? `${payload.distanceTargetMeters / 1000} ${isId ? 'kilometer' : `kilometer${payload.distanceTargetMeters === 1000 ? '' : 's'}`}`
+            : `${Math.round(payload.distanceTargetMeters)} ${isId ? 'meter' : 'meters'}`;
+        return isId
+          ? `Interval ${payload.round ?? 1}. Lari cepat ${distStr}!`
+          : `Interval ${payload.round ?? 1}. Push hard for ${distStr}!`;
       }
-      return `Interval ${payload.round ?? 1}. Push hard for ${formatDurationSpeech(payload.durationSec || 60)}!`;
+      return isId
+        ? `Interval ${payload.round ?? 1}. Lari cepat ${dur(payload.durationSec || 60)}!`
+        : `Interval ${payload.round ?? 1}. Push hard for ${dur(payload.durationSec || 60)}!`;
     }
     case WORKOUT_EVENTS.PHASE_RECOVERY: {
       if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
-        return `Recovery, ${Math.round(payload.distanceTargetMeters)} meters. Jog easy.`;
+        return isId
+          ? `Pemulihan, ${Math.round(payload.distanceTargetMeters)} meter. Joging santai.`
+          : `Recovery, ${Math.round(payload.distanceTargetMeters)} meters. Jog easy.`;
       }
-      return `Recovery, ${formatDurationSpeech(payload.durationSec || 60)}. Jog easy.`;
+      return isId
+        ? `Pemulihan, ${dur(payload.durationSec || 60)}. Joging santai.`
+        : `Recovery, ${dur(payload.durationSec || 60)}. Jog easy.`;
     }
     case WORKOUT_EVENTS.PHASE_TEMPO:
-      return `Tempo block, ${formatDurationSpeech(payload.durationSec || 900)}. Hold your target pace.`;
+      return isId
+        ? `Blok tempo, ${dur(payload.durationSec || 900)}. Jaga pace targetmu.`
+        : `Tempo block, ${dur(payload.durationSec || 900)}. Hold your target pace.`;
     case WORKOUT_EVENTS.TEMPO_PACE_ON:
-      return 'On target tempo pace. Keep it steady.';
+      return isId ? 'Pace tempo sudah pas. Pertahankan.' : 'On target tempo pace. Keep it steady.';
     case WORKOUT_EVENTS.TEMPO_PACE_FAST:
-      return 'Slightly too fast. Ease back to target pace.';
+      return isId ? 'Sedikit terlalu cepat. Pelankan ke pace target.' : 'Slightly too fast. Ease back to target pace.';
     case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
-      return 'Slightly behind target pace. Pick it up gently.';
+      return isId ? 'Sedikit di bawah pace target. Percepat perlahan.' : 'Slightly behind target pace. Pick it up gently.';
     case WORKOUT_EVENTS.MANUAL_LAP: {
       const lapNo = payload.lapNumber ?? 1;
-      const durText = formatDurationSpeech(payload.durationSec || 0);
-      return durText ? `Lap ${lapNo}. ${durText}.` : `Lap ${lapNo} marked.`;
+      const durText = dur(payload.durationSec || 0);
+      return durText
+        ? `Lap ${lapNo}. ${durText}.`
+        : isId
+          ? `Lap ${lapNo} dicatat.`
+          : `Lap ${lapNo} marked.`;
     }
     case WORKOUT_EVENTS.PACER_UPDATE: {
       const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
-      if (payload.pacerStatus === 'ahead') return `Pacer update. ${absM} meters ahead of target.`;
-      if (payload.pacerStatus === 'behind') return `Pacer update. ${absM} meters behind target.`;
-      return 'Pacer update. Right on target pace.';
+      if (payload.pacerStatus === 'ahead') {
+        return isId
+          ? `Info pacer. ${absM} meter di depan target.`
+          : `Pacer update. ${absM} meters ahead of target.`;
+      }
+      if (payload.pacerStatus === 'behind') {
+        return isId
+          ? `Info pacer. ${absM} meter di belakang target.`
+          : `Pacer update. ${absM} meters behind target.`;
+      }
+      return isId ? 'Info pacer. Tepat di pace target.' : 'Pacer update. Right on target pace.';
     }
     case WORKOUT_EVENTS.HYDRATION_REMINDER:
-      return 'Hydration reminder. Take a sip of water.';
+      return isId ? 'Pengingat minum. Minum sedikit air.' : 'Hydration reminder. Take a sip of water.';
     case WORKOUT_EVENTS.PACE_GUARDRAIL_ON:
-      return 'Right on target pace. Keep it steady.';
+      return isId ? 'Pace sudah pas di zona target. Pertahankan.' : 'Right on target pace. Keep it steady.';
     case WORKOUT_EVENTS.PACE_GUARDRAIL_FAST:
-      return 'Too fast. Ease back slightly to stay in your pace zone.';
+      return isId ? 'Terlalu cepat. Sedikit pelankan agar tetap di zonamu.' : 'Too fast. Ease back slightly to stay in your pace zone.';
     case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
-      return 'Too slow. Pick up your pace slightly.';
+      return isId ? 'Terlalu pelan. Sedikit percepat langkahmu.' : 'Too slow. Pick up your pace slightly.';
     case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
-      return 'Halfway there. Time to turn around.';
+      return isId ? 'Setengah jalan tercapai. Waktunya putar balik.' : 'Halfway there. Time to turn around.';
     case WORKOUT_EVENTS.FINAL_KICK:
-      return 'Two hundred meters left. Strong finish!';
+      return isId ? 'Tersisa dua ratus meter. Finis kuat!' : 'Two hundred meters left. Strong finish!';
     case WORKOUT_EVENTS.GOAL_COMPLETED:
       return payload.goalLabel
-        ? `Goal reached! ${payload.goalLabel} completed. Great work!`
-        : 'Goal reached! Great work!';
+        ? isId
+          ? `Target tercapai! ${payload.goalLabel} selesai. Kerja bagus!`
+          : `Goal reached! ${payload.goalLabel} completed. Great work!`
+        : isId
+          ? 'Target tercapai! Kerja bagus!'
+          : 'Goal reached! Great work!';
     case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
       const km = payload.lapNumber ?? 1;
-      const paceText = formatPaceSpeech(payload.splitPaceSecPerKm);
+      const paceText = formatPaceSpeech(payload.splitPaceSecPerKm, lang);
       let base = paceText
-        ? `Kilometer ${km} completed. Pace, ${paceText}.`
-        : `Kilometer ${km} completed.`;
+        ? isId
+          ? `Kilometer ${km} selesai. Pace, ${paceText}.`
+          : `Kilometer ${km} completed. Pace, ${paceText}.`
+        : isId
+          ? `Kilometer ${km} selesai.`
+          : `Kilometer ${km} completed.`;
       if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
         if (payload.splitDeltaSec <= -4) {
-          base += ` ${Math.abs(Math.round(payload.splitDeltaSec))} seconds faster than last kilometer.`;
+          base += isId
+            ? ` ${Math.abs(Math.round(payload.splitDeltaSec))} detik lebih cepat dari kilometer sebelumnya.`
+            : ` ${Math.abs(Math.round(payload.splitDeltaSec))} seconds faster than last kilometer.`;
         } else if (payload.splitDeltaSec >= 4) {
-          base += ` ${Math.round(payload.splitDeltaSec)} seconds slower than last kilometer.`;
+          base += isId
+            ? ` ${Math.round(payload.splitDeltaSec)} detik lebih pelan dari kilometer sebelumnya.`
+            : ` ${Math.round(payload.splitDeltaSec)} seconds slower than last kilometer.`;
         }
       }
       if (
@@ -249,337 +332,39 @@ export function buildSpeechText(
       ) {
         const etaMins = Math.floor(payload.etaFinishSec / 60);
         const etaSecs = Math.round(payload.etaFinishSec % 60);
-        base += ` Estimated finish, ${formatDurationSpeech(etaMins * 60 + etaSecs)}.`;
+        base += isId
+          ? ` Perkiraan finis, ${dur(etaMins * 60 + etaSecs)}.`
+          : ` Estimated finish, ${dur(etaMins * 60 + etaSecs)}.`;
       }
       return base;
     }
     case WORKOUT_EVENTS.WORKOUT_PAUSED:
-      return 'Workout paused.';
+      return isId ? 'Sesi dijeda.' : 'Workout paused.';
     case WORKOUT_EVENTS.WORKOUT_RESUMED:
-      return 'Workout resumed.';
+      return isId ? 'Sesi dilanjutkan.' : 'Workout resumed.';
     case WORKOUT_EVENTS.WORKOUT_FINISHED: {
       const distKm = ((payload.distanceMeters || 0) / 1000).toFixed(2);
-      const unit = distKm === '1.00' ? 'kilometer' : 'kilometers';
-      const avgPaceText = formatPaceSpeech(payload.averagePaceSecPerKm);
+      const unit = isId ? 'kilometer' : distKm === '1.00' ? 'kilometer' : 'kilometers';
+      const avgPaceText = formatPaceSpeech(payload.averagePaceSecPerKm, lang);
       return avgPaceText
-        ? `Workout finished. Total distance, ${distKm} ${unit}. Average pace, ${avgPaceText}.`
-        : `Workout finished. Total distance, ${distKm} ${unit}.`;
+        ? isId
+          ? `Sesi selesai. Total jarak, ${distKm} ${unit}. Pace rata-rata, ${avgPaceText}.`
+          : `Workout finished. Total distance, ${distKm} ${unit}. Average pace, ${avgPaceText}.`
+        : isId
+          ? `Sesi selesai. Total jarak, ${distKm} ${unit}.`
+          : `Workout finished. Total distance, ${distKm} ${unit}.`;
     }
     default:
       return '';
   }
 }
 
-export function buildVisualNotice(
-  eventType: WorkoutEvent | string,
-  payload: SpeechPayload = {},
+export { buildVisualNotice } from './audio-visual-notices';
+
+export function buildLiveStatusSpeech(
+  input: LiveStatusInput = {},
   lang: 'id' | 'en' = 'en'
-): VisualNotice | null {
-  const isId = lang === 'id';
-  const t = (en: string, id: string) => (isId ? id : en);
-  switch (eventType) {
-    case WORKOUT_EVENTS.WORKOUT_STARTED:
-      return {
-        eventType,
-        tone: 'good',
-        title:
-          payload.activityMode === ACTIVITY_MODES.WALK
-            ? t('Walk Started', 'Jalan Dimulai')
-            : payload.activityMode === ACTIVITY_MODES.RUN_WALK
-              ? t('Run-Walk Started', 'Run-Walk Dimulai')
-              : t('Workout Started', 'Sesi Dimulai'),
-        detail:
-          payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase
-            ? t(
-                `Starting with ${payload.initialPhase.toUpperCase()} (${formatDurationSpeech(payload.durationSec || 60)}).`,
-                `Mulai dengan ${payload.initialPhase === 'walk' ? 'JALAN' : 'LARI'} (${formatDurationSpeech(payload.durationSec || 60)}).`
-              )
-            : t('GPS recording is active.', 'Perekaman GPS aktif.'),
-      };
-    case WORKOUT_EVENTS.PHASE_RUN:
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`Round ${payload.round ?? 1} — RUN`, `Ronde ${payload.round ?? 1} — LARI`),
-        detail: t(
-          `Time to run for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-          `Waktunya berlari ${formatDurationSpeech(payload.durationSec || 60)}.`
-        ),
-      };
-    case WORKOUT_EVENTS.PHASE_WALK:
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`Round ${payload.round ?? 1} — WALK`, `Ronde ${payload.round ?? 1} — JALAN`),
-        detail: t(
-          `Walk for ${formatDurationSpeech(payload.durationSec || 60)} and catch your breath.`,
-          `Jalan santai ${formatDurationSpeech(payload.durationSec || 60)} dan atur napas.`
-        ),
-      };
-    case WORKOUT_EVENTS.PHASE_COOLDOWN:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Cool Down Started', 'Pendinginan Dimulai'),
-        detail: t(
-          `Walk slowly for ${formatDurationSpeech(payload.durationSec || 120)} to relax.`,
-          `Jalan pelan ${formatDurationSpeech(payload.durationSec || 120)} agar tubuh rileks.`
-        ),
-      };
-    case WORKOUT_EVENTS.COOLDOWN_HALFWAY:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Cool Down Halfway', 'Setengah Pendinginan'),
-        detail: t(
-          `${formatDurationSpeech(payload.remainingSec || 60)} left. Keep walking easy.`,
-          `Tersisa ${formatDurationSpeech(payload.remainingSec || 60)}. Tetap jalan santai.`
-        ),
-      };
-    case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Cool Down Complete', 'Pendinginan Selesai'),
-        detail: t(
-          'Great work! Hold finish when ready to save.',
-          'Bagus! Tahan tombol Selesai bila siap menyimpan.'
-        ),
-      };
-    case WORKOUT_EVENTS.GUIDE_COMPLETE:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('All Rounds Complete', 'Semua Ronde Selesai'),
-        detail: t(
-          'Great work! Hold finish when ready to save.',
-          'Bagus! Tahan tombol Selesai bila siap menyimpan.'
-        ),
-      };
-    case WORKOUT_EVENTS.BREATH_CHECK:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Talk Test Check-In', 'Cek Napas (Talk Test)'),
-        detail: t(
-          'Try speaking one full sentence. Slow down if gasping.',
-          'Coba ucapkan satu kalimat penuh. Pelankan bila terengah-engah.'
-        ),
-      };
-    case WORKOUT_EVENTS.AUTO_PAUSED:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Auto Paused', 'Jeda Otomatis'),
-        detail: t(
-          'Stopped moving. Start moving again to auto-resume.',
-          'Berhenti bergerak. Mulai bergerak lagi untuk melanjutkan otomatis.'
-        ),
-      };
-    case WORKOUT_EVENTS.AUTO_RESUMED:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Auto Resumed', 'Lanjut Otomatis'),
-        detail: t('Movement detected. Recording resumed.', 'Gerakan terdeteksi. Perekaman dilanjutkan.'),
-      };
-    case WORKOUT_EVENTS.PHASE_WARMUP:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Warm-Up', 'Pemanasan'),
-        detail: t(
-          `Easy pace for ${formatDurationSpeech(payload.durationSec || 180)}.`,
-          `Pace santai selama ${formatDurationSpeech(payload.durationSec || 180)}.`
-        ),
-      };
-    case WORKOUT_EVENTS.PHASE_WORK:
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`Interval ${payload.round ?? 1} — FAST`, `Interval ${payload.round ?? 1} — CEPAT`),
-        detail:
-          payload.distanceTargetMeters && payload.distanceTargetMeters > 0
-            ? t(
-                `Push hard for ${Math.round(payload.distanceTargetMeters)} m.`,
-                `Lari cepat sejauh ${Math.round(payload.distanceTargetMeters)} m.`
-              )
-            : t(
-                `Push hard for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-                `Lari cepat selama ${formatDurationSpeech(payload.durationSec || 60)}.`
-              ),
-      };
-    case WORKOUT_EVENTS.PHASE_RECOVERY:
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`Recovery ${payload.round ?? 1}`, `Pemulihan ${payload.round ?? 1}`),
-        detail:
-          payload.distanceTargetMeters && payload.distanceTargetMeters > 0
-            ? t(
-                `Easy jog for ${Math.round(payload.distanceTargetMeters)} m.`,
-                `Joging santai sejauh ${Math.round(payload.distanceTargetMeters)} m.`
-              )
-            : t(
-                `Easy jog for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-                `Joging santai selama ${formatDurationSpeech(payload.durationSec || 60)}.`
-              ),
-      };
-    case WORKOUT_EVENTS.PHASE_TEMPO:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Tempo Block Started', 'Blok Tempo Dimulai'),
-        detail: t(
-          `Hold steady target pace for ${formatDurationSpeech(payload.durationSec || 900)}.`,
-          `Jaga pace target stabil selama ${formatDurationSpeech(payload.durationSec || 900)}.`
-        ),
-      };
-    case WORKOUT_EVENTS.TEMPO_PACE_ON:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Tempo: On Pace', 'Tempo: Pas'),
-        detail: t('Right in your target zone.', 'Tepat di dalam zona targetmu.'),
-      };
-    case WORKOUT_EVENTS.TEMPO_PACE_FAST:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Tempo: Too Fast', 'Tempo: Terlalu Cepat'),
-        detail: t('Ease back slightly to stay steady.', 'Sedikit pelankan agar tetap stabil.'),
-      };
-    case WORKOUT_EVENTS.TEMPO_PACE_SLOW:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Tempo: Too Slow', 'Tempo: Terlalu Pelan'),
-        detail: t('Pick up your pace slightly.', 'Sedikit percepat langkahmu.'),
-      };
-    case WORKOUT_EVENTS.MANUAL_LAP:
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`Manual Lap ${payload.lapNumber ?? 1}`, `Lap Manual ${payload.lapNumber ?? 1}`),
-        detail: `${((payload.distanceMeters || 0) / 1000).toFixed(2)} km • ${payload.splitPaceLabel || '--:--'} /km`,
-      };
-    case WORKOUT_EVENTS.PACER_UPDATE: {
-      const absM = Math.round(Math.abs(payload.pacerDeltaMeters || 0));
-      return {
-        eventType,
-        tone: payload.pacerStatus === 'behind' ? 'warning' : 'good',
-        title:
-          payload.pacerStatus === 'ahead'
-            ? t(`Pacer: +${absM}m Ahead`, `Pacer: +${absM}m di Depan`)
-            : payload.pacerStatus === 'behind'
-              ? t(`Pacer: -${absM}m Behind`, `Pacer: -${absM}m di Belakang`)
-              : t('Pacer: On Target', 'Pacer: Sesuai Target'),
-        detail: t('Virtual pacer check-in.', 'Pembaruan Virtual Pacer.'),
-      };
-    }
-    case WORKOUT_EVENTS.HYDRATION_REMINDER:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Hydration & Fuel Check', 'Waktunya Minum'),
-        detail: t(
-          'Take a sip of water or fuel up to stay strong.',
-          'Minum sedikit air atau asupan energi agar tetap segar.'
-        ),
-      };
-    case WORKOUT_EVENTS.PACE_GUARDRAIL_ON:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Pace Zone: On Target', 'Zona Pace: Pas'),
-        detail: t('Steady effort inside your target pace band.', 'Usaha stabil di dalam zona pacemu.'),
-      };
-    case WORKOUT_EVENTS.PACE_GUARDRAIL_FAST:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Pace Alert: Too Fast', 'Peringatan Pace: Terlalu Cepat'),
-        detail: t(
-          'Ease back slightly to stay inside your pace zone.',
-          'Sedikit pelankan agar tetap di dalam zona pacemu.'
-        ),
-      };
-    case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Pace Alert: Too Slow', 'Peringatan Pace: Terlalu Pelan'),
-        detail: t(
-          'Pick up your pace gently toward your target band.',
-          'Sedikit percepat menuju zona targetmu.'
-        ),
-      };
-    case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Halfway Reached', 'Setengah Jalan Tercapai'),
-        detail: t(
-          '50% of your goal complete — time to turn around if out-and-back.',
-          '50% target tercapai — waktunya putar balik jika rute pulang-pergi.'
-        ),
-      };
-    case WORKOUT_EVENTS.FINAL_KICK:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Final 200m Kick!', '200 m Terakhir!'),
-        detail: t('Almost at your goal — finish strong!', 'Hampir sampai target — tuntaskan dengan mantap!'),
-      };
-    case WORKOUT_EVENTS.GOAL_COMPLETED:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Goal Reached!', 'Target Tercapai!'),
-        detail: payload.goalLabel
-          ? t(`${payload.goalLabel} completed. Great work!`, `${payload.goalLabel} tercapai. Kerja bagus!`)
-          : t('Target workout goal completed!', 'Target sesi lari tercapai!'),
-      };
-    case WORKOUT_EVENTS.KILOMETER_COMPLETED: {
-      const km = payload.lapNumber ?? 1;
-      const paceLabel = payload.splitPaceLabel || '--:--';
-      return {
-        eventType,
-        tone: 'good',
-        title: t(`KM ${km} Completed`, `KM ${km} Selesai`),
-        detail: t(`Split pace ${paceLabel} /km`, `Pace split ${paceLabel} /km`),
-      };
-    }
-    case WORKOUT_EVENTS.WORKOUT_PAUSED:
-      return {
-        eventType,
-        tone: 'warning',
-        title: t('Workout Paused', 'Sesi Dijeda'),
-        detail: t('Movement is not counted while paused.', 'Gerakan tidak dihitung selama jeda.'),
-      };
-    case WORKOUT_EVENTS.WORKOUT_RESUMED:
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Workout Resumed', 'Sesi Dilanjutkan'),
-        detail: t('Recording resumed.', 'Perekaman dilanjutkan.'),
-      };
-    case WORKOUT_EVENTS.WORKOUT_FINISHED: {
-      const distKm = ((payload.distanceMeters || 0) / 1000).toFixed(2);
-      return {
-        eventType,
-        tone: 'good',
-        title: t('Workout Finished', 'Sesi Selesai'),
-        detail: t(`Total distance ${distKm} km.`, `Total jarak ${distKm} km.`),
-      };
-    }
-    default:
-      return null;
-  }
-}
-
-
-export function buildLiveStatusSpeech(input: LiveStatusInput = {}): { speech: string; detail: string } {
+): { speech: string; detail: string } {
   const {
     distanceMeters = 0,
     currentPaceSecPerKm = null,
@@ -590,11 +375,12 @@ export function buildLiveStatusSpeech(input: LiveStatusInput = {}): { speech: st
     phaseRemainingSec = null,
     steps = null,
   } = input;
+  const isId = lang === 'id';
   const distKm = (Math.max(0, distanceMeters) / 1000).toFixed(2);
-  const unit = distKm === '1.00' ? 'kilometer' : 'kilometers';
-  let speech = `Distance, ${distKm} ${unit}.`;
+  const unit = isId ? 'kilometer' : distKm === '1.00' ? 'kilometer' : 'kilometers';
+  let speech = isId ? `Jarak, ${distKm} ${unit}.` : `Distance, ${distKm} ${unit}.`;
   if (isPaused) {
-    speech = `Workout paused. Distance, ${distKm} ${unit}.`;
+    speech = isId ? `Sesi dijeda. Jarak, ${distKm} ${unit}.` : `Workout paused. Distance, ${distKm} ${unit}.`;
   } else if (
     activityMode === ACTIVITY_MODES.RUN_WALK &&
     intervalPhase &&
@@ -602,27 +388,47 @@ export function buildLiveStatusSpeech(input: LiveStatusInput = {}): { speech: st
     typeof phaseRemainingSec === 'number' &&
     Number.isFinite(phaseRemainingSec)
   ) {
-    const phaseWord = intervalPhase === 'cooldown' ? 'Cooling down' : intervalPhase === 'walk' ? 'Walking' : 'Running';
-    const remSpeech = formatDurationSpeech(phaseRemainingSec);
-    const currentText = formatPaceSpeech(currentPaceSecPerKm);
+    const phaseWord = isId
+      ? intervalPhase === 'cooldown'
+        ? 'Pendinginan'
+        : intervalPhase === 'walk'
+          ? 'Jalan'
+          : 'Lari'
+      : intervalPhase === 'cooldown'
+        ? 'Cooling down'
+        : intervalPhase === 'walk'
+          ? 'Walking'
+          : 'Running';
+    const remSpeech = formatDurationSpeechLocalized(phaseRemainingSec, lang);
+    const currentText = formatPaceSpeech(currentPaceSecPerKm, lang);
     speech = currentText
-      ? `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}. Current pace, ${currentText}.`
-      : `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}.`;
+      ? isId
+        ? `${phaseWord}, tersisa ${remSpeech}. Jarak, ${distKm} ${unit}. Pace saat ini, ${currentText}.`
+        : `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}. Current pace, ${currentText}.`
+      : isId
+        ? `${phaseWord}, tersisa ${remSpeech}. Jarak, ${distKm} ${unit}.`
+        : `${phaseWord}, ${remSpeech} left. Distance, ${distKm} ${unit}.`;
   } else {
-    const currentText = formatPaceSpeech(currentPaceSecPerKm);
-    const avgText = formatPaceSpeech(averagePaceSecPerKm);
+    const currentText = formatPaceSpeech(currentPaceSecPerKm, lang);
+    const avgText = formatPaceSpeech(averagePaceSecPerKm, lang);
     const stepsText =
       activityMode === ACTIVITY_MODES.WALK &&
       typeof steps === 'number' &&
       Number.isFinite(steps)
-        ? ` ${steps} steps.`
+        ? isId
+          ? ` ${steps} langkah.`
+          : ` ${steps} steps.`
         : '';
     if (currentText) {
-      speech = `Distance, ${distKm} ${unit}. Current pace, ${currentText}.${stepsText}`;
+      speech = isId
+        ? `Jarak, ${distKm} ${unit}. Pace saat ini, ${currentText}.${stepsText}`
+        : `Distance, ${distKm} ${unit}. Current pace, ${currentText}.${stepsText}`;
     } else if (avgText) {
-      speech = `Distance, ${distKm} ${unit}. Average pace, ${avgText}.${stepsText}`;
+      speech = isId
+        ? `Jarak, ${distKm} ${unit}. Pace rata-rata, ${avgText}.${stepsText}`
+        : `Distance, ${distKm} ${unit}. Average pace, ${avgText}.${stepsText}`;
     } else if (stepsText) {
-      speech = `Distance, ${distKm} ${unit}.${stepsText}`;
+      speech = isId ? `Jarak, ${distKm} ${unit}.${stepsText}` : `Distance, ${distKm} ${unit}.${stepsText}`;
     }
   }
   const paceDisplaySec = isPaused ? averagePaceSecPerKm : currentPaceSecPerKm || averagePaceSecPerKm;
@@ -659,6 +465,14 @@ export function playOscillatorNotes(
 
     osc.connect(gainNode);
     gainNode.connect(audioCtx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gainNode.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    };
 
     osc.start(startAt);
     osc.stop(stopAt + 0.02);

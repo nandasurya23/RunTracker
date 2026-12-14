@@ -55,6 +55,7 @@ describe('media-session-controller', () => {
       ctrl.deactivate();
       expect(ctrl.isActive()).toBe(false);
       expect(mockMediaSession.playbackState).toBe('none');
+      expect(mockMediaSession.metadata).toBeNull();
       expect(handlers.get('play')).toBeNull();
       expect(handlers.get('pause')).toBeNull();
       expect(handlers.get('nexttrack')).toBeNull();

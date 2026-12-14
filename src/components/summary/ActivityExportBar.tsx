@@ -1,0 +1,166 @@
+'use client';
+
+import { useI18n } from '@/lib/i18n';
+
+interface ActivityExportBarProps {
+  captionCopied: boolean;
+  gpxPrivacyTrim: boolean;
+  totalRoutePoints: number;
+  distanceMeters: number;
+  movingTimeMs: number;
+  onCopyCaption: () => void;
+  onOpenShare: () => void;
+  onExportGpx: () => void;
+  onExportTcx: () => void;
+  onTogglePrivacyTrim: () => void;
+}
+
+export function ActivityExportBar({
+  captionCopied,
+  gpxPrivacyTrim,
+  totalRoutePoints,
+  distanceMeters,
+  movingTimeMs,
+  onCopyCaption,
+  onOpenShare,
+  onExportGpx,
+  onExportTcx,
+  onTogglePrivacyTrim,
+}: ActivityExportBarProps) {
+  const { tr } = useI18n();
+
+  return (
+    <div className="summary-header-actions">
+      <button
+        type="button"
+        className="chip-btn chip-btn-sm"
+        aria-label={tr('Copy Strava summary caption', 'Salin ringkasan untuk Strava')}
+        title={tr('Copy Strava Caption', 'Salin Teks Strava')}
+        onClick={onCopyCaption}
+      >
+        <i className={captionCopied ? 'ri-check-line' : 'ri-file-copy-line'} aria-hidden="true" />
+        <span>{captionCopied ? tr('Copied', 'Disalin') : tr('Copy', 'Salin')}</span>
+      </button>
+      <button
+        type="button"
+        className="chip-btn chip-btn-sm"
+        aria-label="Share activity as Story card image"
+        title="Share Story Card / Sticker"
+        onClick={onOpenShare}
+      >
+        <i className="ri-share-forward-line" aria-hidden="true" />
+        <span>Story</span>
+      </button>
+      <button
+        type="button"
+        className="chip-btn chip-btn-sm"
+        aria-label="Export route as GPX file"
+        disabled={totalRoutePoints === 0}
+        title={
+          totalRoutePoints === 0
+            ? tr('No GPS points to export', 'Tidak ada titik GPS untuk diekspor')
+            : gpxPrivacyTrim
+              ? tr('Export GPX (first & last 200m hidden)', 'Ekspor GPX (200m awal & akhir disembunyikan)')
+              : tr('Export GPX', 'Ekspor GPX')
+        }
+        onClick={onExportGpx}
+      >
+        <i className="ri-download-2-line" aria-hidden="true" />
+        <span>{gpxPrivacyTrim ? 'GPX*' : 'GPX'}</span>
+      </button>
+      <button
+        type="button"
+        className="chip-btn chip-btn-sm"
+        aria-label="Export workout with splits as TCX file"
+        disabled={movingTimeMs <= 0 && totalRoutePoints === 0}
+        title={
+          gpxPrivacyTrim
+            ? tr('Export TCX with Splits (200m privacy trim)', 'Ekspor TCX + Splits (privasi 200m)')
+            : tr('Export TCX with Lap & Interval Splits (Strava/Garmin)', 'Ekspor TCX dengan Lap & Interval Splits (Strava/Garmin)')
+        }
+        onClick={onExportTcx}
+      >
+        <i className="ri-file-list-3-line" aria-hidden="true" />
+        <span>{gpxPrivacyTrim ? 'TCX*' : 'TCX'}</span>
+      </button>
+      {totalRoutePoints > 0 && distanceMeters >= 600 && (
+        <button
+          type="button"
+          className="chip-btn chip-btn-sm"
+          aria-pressed={gpxPrivacyTrim}
+          aria-label={tr('Hide first and last 200m in GPX export', 'Samarkan 200m awal & akhir saat ekspor GPX')}
+          title={tr('Privacy Zone: hide first & last 200m in GPX export', 'Zona Privasi: samarkan 200m awal & akhir di file GPX')}
+          onClick={onTogglePrivacyTrim}
+        >
+          <i
+            className={gpxPrivacyTrim ? 'ri-shield-check-fill' : 'ri-shield-line'}
+            aria-hidden="true"
+          />
+          <span>200m</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface ActivitySummaryFooterProps {
+  isFinished: boolean;
+  saving: boolean;
+  saveError: string | null;
+  detailActivityId: string | null;
+  onSave: () => void;
+  onRequestDiscard: () => void;
+  onCloseDetail: () => void;
+  onRequestDeleteHistory: (activityId: string) => void;
+}
+
+export function ActivitySummaryFooter({
+  isFinished,
+  saving,
+  saveError,
+  detailActivityId,
+  onSave,
+  onRequestDiscard,
+  onCloseDetail,
+  onRequestDeleteHistory,
+}: ActivitySummaryFooterProps) {
+  const { tr } = useI18n();
+
+  return (
+    <div className="sticky-modal-footer">
+      <div className="warning-strip" hidden={!saveError}>
+        {saveError}
+      </div>
+      <div className="modal-stack-actions" hidden={!isFinished}>
+        <button type="button" className="btn btn-primary" disabled={saving} onClick={onSave}>
+          <i className="ri-check-line" aria-hidden="true" />
+          <span>
+            {saving ? tr('SAVING...', 'MENYIMPAN...') : tr('SAVE ACTIVITY', 'SIMPAN AKTIVITAS')}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost-danger"
+          disabled={saving}
+          onClick={onRequestDiscard}
+        >
+          <i className="ri-delete-bin-line" aria-hidden="true" />
+          <span>{tr('Discard Activity', 'Buang Aktivitas')}</span>
+        </button>
+      </div>
+      <div className="modal-stack-actions" hidden={isFinished}>
+        <button type="button" className="btn btn-secondary" onClick={onCloseDetail}>
+          {tr('Close', 'Tutup')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost-danger"
+          onClick={() => detailActivityId && onRequestDeleteHistory(detailActivityId)}
+        >
+          <i className="ri-delete-bin-line" aria-hidden="true" />
+          <span>{tr('Delete Activity', 'Hapus Aktivitas')}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

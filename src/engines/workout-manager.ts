@@ -26,7 +26,7 @@ import {
   type HydrationAlertConfig, type VirtualPacerConfig,
 } from './virtual-pacer';
 import {
-  DEFAULT_METRONOME_CONFIG, normalizeMetronomeConfig, type CadenceMetronomeConfig,
+  DEFAULT_METRONOME_CONFIG, type CadenceMetronomeConfig,
 } from './cadence-metronome';
 import {
   DEFAULT_PACE_GUARDRAIL, DEFAULT_WORKOUT_GOAL,
@@ -35,7 +35,7 @@ import {
   type PaceGuardrailConfig, type WorkoutGoalConfig,
 } from './sportwatch-coach';
 import {
-  dispatchIntervalCues, isActiveRunningPhase, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
+  dispatchIntervalCues, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
   runRecordManualLap, runResumeWorkout, runStartWorkout, runWorkoutTick, type TransitionHost,
 } from './workout-helpers';
 import { checkGpsWatchdog, handleGpsError, handleGpsPosition, type GpsSessionHost } from './workout-gps-handler';
@@ -53,6 +53,16 @@ import type {
   WorkoutListener, WorkoutManagerOptions, WorkoutSnapshot, WorkoutState,
 } from './workout-types';
 
+import {
+  buildRawGpsTelemetryJson,
+  runRestoreActivitiesFromBackup,
+  runSetActivityMode,
+  runUpdateMetronome,
+  runUpdatePreferences,
+  runUpdateSavedActivityMetadata,
+  syncWorkoutMediaSession,
+  type ConfigOpsHost,
+} from './workout-config-ops';
 export * from './workout-types';
 
 export class WorkoutManager {
@@ -411,47 +421,7 @@ export class WorkoutManager {
   }
 
   #syncMediaSession(): void {
-    const prefs = this.audioManager.getPreferences();
-    const isHandsFree = prefs.twsMode === 'hands_free';
-    const isActiveState =
-      this.state === WORKOUT_STATES.RECORDING || this.state === WORKOUT_STATES.PAUSED;
-
-    if (!isHandsFree || !isActiveState) {
-      this.mediaSession.deactivate();
-      return;
-    }
-
-    const playbackState = this.state === WORKOUT_STATES.RECORDING ? 'playing' : 'paused';
-    const distKm = (this.movingDistanceMeters / 1000).toFixed(2);
-    const title =
-      this.state === WORKOUT_STATES.PAUSED
-        ? `PACELINE · Paused (${distKm} km)`
-        : this.isTimerOnly
-          ? 'PACELINE · Co-Pilot Active'
-          : `PACELINE · Running (${distKm} km)`;
-
-    if (!this.mediaSession.isActive()) {
-      this.mediaSession.activate(
-        {
-          onPlay: () => {
-            this.resumeWorkout();
-          },
-          onPause: () => {
-            this.pauseWorkout();
-          },
-          onNextTrack: () => {
-            this.announceLiveStatus();
-          },
-          onPreviousTrack: () => {
-            this.recordManualLap();
-          },
-        },
-        { title },
-        playbackState
-      );
-    } else {
-      this.mediaSession.updateState(playbackState, { title });
-    }
+    syncWorkoutMediaSession(this as unknown as ConfigOpsHost);
   }
 
   startWorkout(options?: { timerOnly?: boolean }): boolean {
@@ -526,17 +496,7 @@ export class WorkoutManager {
   }
 
   async setActivityMode(mode: ActivityMode): Promise<boolean> {
-    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return false;
-    if (!new Set<string>(Object.values(ACTIVITY_MODES)).has(mode)) return false;
-    this.activityMode = mode;
-    this.config = getGpsConfigForMode(mode);
-    this.trackProcessor.setConfig(this.config);
-    if (mode === ACTIVITY_MODES.WALK) this.stepCounter.initPassiveProbe();
-    if (mode === ACTIVITY_MODES.RUN_WALK) this.intervalGuide.configure(this.runWalkConfig);
-    if (mode === ACTIVITY_MODES.INTERVAL) this.structuredGuide.configureInterval(this.intervalConfig);
-    if (mode === ACTIVITY_MODES.TEMPO) this.structuredGuide.configureTempo(this.tempoConfig);
-    await this.updatePreferences({ activityMode: mode });
-    return true;
+    return runSetActivityMode(this as unknown as ConfigOpsHost, mode);
   }
 
   async updateRunWalkConfig(partial: Partial<RunWalkConfig>): Promise<boolean> {
@@ -579,6 +539,7 @@ export class WorkoutManager {
     );
     if (res.ok && res.cue) {
       this.#handleIntervalCues([res.cue], true);
+      this.audioManager.stopMetronome?.();
       this.emit();
       return true;
     }
@@ -643,15 +604,7 @@ export class WorkoutManager {
       notes?: string | null;
     }
   ): Promise<SavedActivityRecord | null> {
-    const updated = await this.storageManager.updateCompletedActivityMetadata?.(activityId, patch);
-    if (updated) {
-      this.savedActivities = await this.storageManager.listCompletedActivities({
-        includeSegments: false,
-      });
-      this.historyVersion += 1;
-      this.emit();
-    }
-    return updated ?? null;
+    return runUpdateSavedActivityMetadata(this as unknown as ConfigOpsHost, activityId, patch);
   }
 
   async updateVirtualPacer(partial: Partial<VirtualPacerConfig>): Promise<void> {
@@ -675,20 +628,7 @@ export class WorkoutManager {
     await this.updatePreferences({ workoutGoal: this.workoutGoal });
   }
   async updateMetronome(partial: Partial<CadenceMetronomeConfig>): Promise<void> {
-    this.metronome = normalizeMetronomeConfig(partial, this.metronome);
-    this.audioManager.setMetronomeConfig?.(this.metronome);
-    if (this.state === WORKOUT_STATES.RECORDING) {
-      if (
-        this.metronome.enabled &&
-        this.metronome.mode === 'continuous' &&
-        isActiveRunningPhase(this)
-      ) {
-        this.audioManager.startMetronomeContinuous?.();
-      } else {
-        this.audioManager.stopMetronome?.();
-      }
-    }
-    await this.updatePreferences({ metronome: this.metronome });
+    return runUpdateMetronome(this as unknown as ConfigOpsHost, partial);
   }
   previewMetronome(): void {
     this.audioManager.unlockAudio();
@@ -723,72 +663,18 @@ export class WorkoutManager {
     );
   }
   async restoreActivitiesFromBackup(records: ReadonlyArray<SavedActivityRecord>): Promise<number> {
-    const count = (await this.storageManager.importCompletedActivities?.(records)) ?? 0;
-    if (count > 0) {
-      this.savedActivities = await this.storageManager.listCompletedActivities({
-        includeSegments: false,
-      });
-      this.historyVersion += 1;
-      this.emit();
-    }
-    return count;
+    return runRestoreActivitiesFromBackup(this as unknown as ConfigOpsHost, records);
   }
 
   async updatePreferences(partial: PreferencesPatch): Promise<void> {
-    this.userMutatedBeforeInit = true;
-    this.audioManager.unlockAudio();
-    this.audioManager.setPreferences(partial);
-    if (partial.twsMode !== undefined) {
-      this.#syncMediaSession();
-    }
-    this.uiPreferences = {
-      countdownEnabled: partial.countdownEnabled ?? this.uiPreferences.countdownEnabled,
-      daylightMode: partial.daylightMode ?? this.uiPreferences.daylightMode,
-      focusMetricsMode: partial.focusMetricsMode ?? this.uiPreferences.focusMetricsMode,
-      talkTestEnabled: partial.talkTestEnabled ?? this.uiPreferences.talkTestEnabled,
-      autoLockEnabled: partial.autoLockEnabled ?? this.uiPreferences.autoLockEnabled,
-      autoPauseEnabled: partial.autoPauseEnabled ?? this.uiPreferences.autoPauseEnabled,
-      experienceLevel:
-        partial.experienceLevel === 'beginner' ||
-        partial.experienceLevel === 'standard' ||
-        partial.experienceLevel === 'pro'
-          ? partial.experienceLevel
-          : this.uiPreferences.experienceLevel ?? 'standard',
-    };
-    this.emit();
-    await this.storageManager.savePreferences({
-      ...this.audioManager.getPreferences(),
-      ...this.uiPreferences,
-      activityMode: this.activityMode,
-      runWalkConfig: this.runWalkConfig,
-      intervalConfig: this.intervalConfig,
-      tempoConfig: this.tempoConfig,
-      virtualPacer: this.virtualPacer,
-      hydrationAlert: this.hydrationAlert,
-      paceGuardrail: this.paceGuardrail,
-      workoutGoal: this.workoutGoal,
-      metronome: this.metronome,
-    });
+    return runUpdatePreferences(this as unknown as ConfigOpsHost, partial);
   }
 
   async updateFeedbackPreferences(partial: PreferencesPatch): Promise<void> { return this.updatePreferences(partial); }
   getSnapshot(): WorkoutSnapshot { return buildWorkoutSnapshot(this as unknown as SessionOpsHost); }
 
   exportRawGpsTelemetryJson(): string {
-    return JSON.stringify(
-      {
-        engineVersion: '3.0',
-        exportedAt: new Date().toISOString(),
-        sessionId: this.sessionId,
-        activityMode: this.activityMode,
-        config: this.config,
-        stats: this.trackProcessor.getDebugStats(),
-        movingDistanceMeters: this.movingDistanceMeters,
-        entries: this.trackProcessor.getRawTelemetry(),
-      },
-      null,
-      2
-    );
+    return buildRawGpsTelemetryJson(this as unknown as ConfigOpsHost);
   }
 
   destroy(): void {

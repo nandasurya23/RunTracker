@@ -1,0 +1,231 @@
+/* ==========================================================================
+   PACELINE Design System — Modals, Sheets, Dashboard, Summary & Studio Views
+   Open editorial sections separated by hairlines. Zero nested cards.
+   ========================================================================== */
+
+/* === Overlays & Sheet Containers === */
+.bottom-sheet-backdrop,
+.center-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background-color: var(--color-bg-overlay);
+  display: flex;
+  overscroll-behavior: contain;
+  animation: backdropFadeIn 160ms ease-out both;
+}
+
+.bottom-sheet-backdrop {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.center-modal-backdrop {
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.bottom-sheet-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(86dvh, calc(100dvh - max(16px, env(safe-area-inset-top))));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow: hidden;
+  padding: 12px var(--space-5) max(20px, env(safe-area-inset-bottom));
+  border-top-left-radius: var(--radius-sheet);
+  border-top-right-radius: var(--radius-sheet);
+  background-color: var(--color-bg-canvas);
+  border-top: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-modal);
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bottom-sheet-tall {
+  max-height: min(90dvh, calc(100dvh - max(12px, env(safe-area-inset-top))));
+}
+
+.sheet-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-strong);
+  margin: 0 auto -4px;
+  flex-shrink: 0;
+}
+
+.center-modal-card {
+  width: 100%;
+  max-width: 420px;
+  max-height: calc(100dvh - max(32px, env(safe-area-inset-top)) - max(32px, env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-canvas);
+  box-shadow: var(--shadow-modal);
+  animation: modalScalePop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.full-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: var(--color-bg-canvas);
+  animation: sheetSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.full-modal-inner {
+  width: 100%;
+  max-width: 820px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: max(14px, env(safe-area-inset-top)) max(var(--space-5), env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(var(--space-5), env(safe-area-inset-left));
+}
+
+@media (min-width: 768px) {
+  .bottom-sheet-backdrop {
+    align-items: center;
+    padding: var(--space-6);
+  }
+  .bottom-sheet-card {
+    max-width: 600px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border-subtle);
+    padding: var(--space-6);
+    max-height: 85dvh;
+    animation: modalScalePop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .sheet-grabber {
+    display: none;
+  }
+}
+
+/* === Sheet Headers & Typography === */
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--type-h1);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--color-text-primary);
+}
+
+.sheet-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.sheet-body {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: var(--type-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.section-heading {
+  margin: 0;
+  font-size: var(--type-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.modal-stack-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dialog-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.dialog-actions .btn {
+  padding: 0 10px;
+  font-size: 13px;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* Scrollable Sheet Bodies (iOS flex-shrink protection) */
+.history-scroll-body,
+.settings-panel,
+.settings-list,
+.guide-scroll,
+.summary-scroll,
+.story-sheet-body,
+.laps-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.laps-scroll-body {
+  gap: var(--space-2);
+}
+
+.history-scroll-body > *,
+.settings-panel > *,
+.settings-list > *,
+.guide-scroll > *,
+.summary-scroll > *,
+.story-sheet-body > *,
+.laps-scroll-body > * {
+  flex-shrink: 0;
+}
+
+/* === Recovery Dialog Stats (Open Hairline Grid) === */
+.recovery-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  margin-bottom: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.recovery-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.recovery-stats strong {
+  font-size: 15px;
+  color: var(--color-text-primary);
+}
+

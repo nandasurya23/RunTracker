@@ -317,6 +317,19 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
     }
   }
+  // In Co-Pilot mode (no GPS distance), trigger periodic 20s metronome rhythm check every 5 minutes
+  if (
+    host.isTimerOnly &&
+    host.metronome.enabled &&
+    host.metronome.mode === 'km_check' &&
+    isActiveRunningPhase(host)
+  ) {
+    const checkIdx = Math.floor(movingMs / (5 * 60 * 1000));
+    if (checkIdx > host.lastSplitCueIndex && checkIdx >= 1) {
+      host.lastSplitCueIndex = checkIdx;
+      host.audioManager.triggerMetronomeKmCheck?.();
+    }
+  }
   // Sportwatch V4: Pace Guardrail (manual Easy/Race Pace Band, or active Race Pacing Strategy band in Run mode)
   if (host.activityMode === ACTIVITY_MODES.RUN && !host.isTimerOnly) {
     let activeGuardCfg = host.paceGuardrail.enabled ? host.paceGuardrail : null;

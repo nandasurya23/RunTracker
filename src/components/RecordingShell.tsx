@@ -1,15 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import dynamic from 'next/dynamic';
-import { ACCURACY_LEVELS, GPS_ERROR_CODES } from '@/engines/gps-engine';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseGpxRouteXml, type ImportedGpxRoute } from '@/engines/gpx-importer';
-import {
-  WORKOUT_STATES,
-  type SavedActivityRecord,
-  type WorkoutSnapshot,
-} from '@/engines/workout-manager';
+import { WORKOUT_STATES, type SavedActivityRecord } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
+import {
+  useAutoScreenLock,
+  useEscapeKeyHandler,
+  useShellDocumentSync,
+} from '@/hooks/useAutoScreenLock';
 import {
   computeNextRunRecommendation,
   loadTrainingPlan,
@@ -17,97 +16,24 @@ import {
   type NextRunApplyAction,
   type UserTrainingPlanConfig,
 } from '@/lib/training-plan';
-import { INTERVAL_WORKOUT_PRESETS } from '@/engines/structured-guide';
+import {
+  decodeCustomWorkoutFromSearch,
+  INTERVAL_WORKOUT_PRESETS,
+} from '@/engines/structured-guide';
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
-import { decodeCustomWorkoutFromSearch } from '@/engines/structured-guide';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { BottomNavBar, type NavTabId } from '@/components/BottomNavBar';
-import { BrandLogo } from '@/components/BrandLogo';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
 import { RouteMapView } from '@/components/RouteMapView';
 import { MetricsGrid } from '@/components/MetricsGrid';
 import { ActionControls } from '@/components/ActionControls';
-import {
-  ConfirmDialog,
-  RecoveryDialog,
-  type ConfirmModalConfig,
-} from '@/components/DialogsAndOverlays';
-import { ActivitySummaryModal } from '@/components/ActivitySummaryModal';
-import { LapListDrawer } from '@/components/LapListDrawer';
+import { RecordingAlerts, RecordingSkeleton } from '@/components/RecordingAlerts';
+import { RecordingOverlays } from '@/components/RecordingOverlays';
+import type { ConfirmModalConfig } from '@/components/DialogsAndOverlays';
 
-const AUTO_LOCK_IDLE_MS = 15000;
 const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
 const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
-
-const WelcomeGuideModal = dynamic(() => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal), { ssr: false });
-const FeedbackSettingsSheet = dynamic(() => import('@/components/FeedbackSettingsSheet').then((m) => m.FeedbackSettingsSheet), { ssr: false });
-const TrainingPlanSheet = dynamic(
-  () => import('@/components/TrainingPlanSheet').then((m) => m.TrainingPlanSheet),
-  { ssr: false }
-);
-const RunWalkSheet = dynamic(() => import('@/components/RunWalkSheet').then((m) => m.RunWalkSheet), { ssr: false });
-const StructuredSetupSheet = dynamic(() => import('@/components/StructuredSetupSheet').then((m) => m.StructuredSetupSheet), { ssr: false });
-const SavedHistorySheet = dynamic(() => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet), { ssr: false });
-const RouteBuilderModal = dynamic(() => import('@/components/RouteBuilderModal').then((m) => m.RouteBuilderModal), { ssr: false });
-
-function computeWarningMessage(snap: WorkoutSnapshot, tr: (en: string, id: string) => string): string | null {
-  if (!snap.storageStatus.available && snap.storageStatus.lastError) {
-    return snap.storageStatus.lastError.message;
-  }
-  if (snap.storageStatus.status === 'error' && snap.storageStatus.lastError) {
-    return snap.storageStatus.lastError.message;
-  }
-  if (snap.state === WORKOUT_STATES.RECORDING && snap.wakeLockNotice) {
-    return snap.wakeLockNotice;
-  }
-  if (snap.isTimerOnly && (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED)) {
-    return null;
-  }
-  if (
-    snap.gpsError &&
-    (snap.gpsError.code === GPS_ERROR_CODES.POSITION_UNAVAILABLE ||
-      snap.gpsError.code === GPS_ERROR_CODES.TIMEOUT) &&
-    snap.state !== WORKOUT_STATES.IDLE
-  ) {
-    return snap.gpsError.message;
-  }
-  if (snap.preciseLocationSuspectedOff) {
-    return tr(
-      'Precise Location appears OFF (±500m+). Enable Precise Location for this browser in phone Settings.',
-      'Lokasi Akurat terdeteksi MATI (±500m+). Aktifkan Lokasi Akurat (Precise Location) di Pengaturan HP.'
-    );
-  }
-  if (
-    snap.gpsStale &&
-    (snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.READY)
-  ) {
-    return tr(
-      'GPS signal stalled (15s+). Reconnecting... Ensure open sky & Precise Location ON.',
-      'Sinyal GPS terhenti (15d+). Menyambungkan ulang... Pastikan di ruang terbuka & Lokasi Akurat aktif.'
-    );
-  }
-  if (
-    snap.state === WORKOUT_STATES.IDLE &&
-    snap.gpsPermissionStatus === 'acquiring' &&
-    typeof snap.accuracyMeters === 'number' &&
-    Number.isFinite(snap.accuracyMeters)
-  ) {
-    const m = Math.round(snap.accuracyMeters);
-    return tr(
-      `GPS accuracy is still coarse (±${m}m). Move to an open area until accuracy is ≤ 35m.`,
-      `Akurasi GPS masih lemah (±${m}m). Pindah ke ruang terbuka hingga akurasi ≤ 35m.`
-    );
-  }
-  if (snap.state === WORKOUT_STATES.READY && snap.accuracyLevel === ACCURACY_LEVELS.POOR) {
-    const m = Math.round(snap.accuracyMeters ?? 0);
-    return tr(
-      `GPS accuracy is weak (±${m}m). Moving to an open area improves accuracy.`,
-      `Sinyal GPS lemah (±${m}m). Pindah ke ruang terbuka agar lebih akurat.`
-    );
-  }
-  return null;
-}
 
 export function RecordingShell() {
   const { snap, manager } = useWorkout();
@@ -134,6 +60,14 @@ export function RecordingShell() {
   const [trainingPlan, setTrainingPlan] = useState<UserTrainingPlanConfig>(() => loadTrainingPlan());
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
   const [appliedHint, setAppliedHint] = useState(false);
+  const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
+  const appliedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (appliedTimerRef.current) clearTimeout(appliedTimerRef.current);
+    };
+  }, []);
 
   const historyVer = snap?.historyVersion ?? 0;
   useEffect(() => {
@@ -166,9 +100,12 @@ export function RecordingShell() {
         await manager.updateRunWalkConfig(action.runWalkConfig);
       }
       if (action.intervalPresetId) {
-        const preset = (INTERVAL_WORKOUT_PRESETS as Record<string, Partial<Parameters<typeof manager.updateIntervalConfig>[0]> | undefined>)[
-          action.intervalPresetId
-        ];
+        const preset = (
+          INTERVAL_WORKOUT_PRESETS as Record<
+            string,
+            Partial<Parameters<typeof manager.updateIntervalConfig>[0]> | undefined
+          >
+        )[action.intervalPresetId];
         if (preset) {
           await manager.updateIntervalConfig({ ...preset });
         }
@@ -185,7 +122,8 @@ export function RecordingShell() {
         });
       }
       setAppliedHint(true);
-      setTimeout(() => setAppliedHint(false), 2200);
+      if (appliedTimerRef.current) clearTimeout(appliedTimerRef.current);
+      appliedTimerRef.current = setTimeout(() => setAppliedHint(false), 2200);
     },
     [manager]
   );
@@ -200,13 +138,12 @@ export function RecordingShell() {
     }
     const sharedWorkout = decodeCustomWorkoutFromSearch(window.location.search);
     if (sharedWorkout && manager) {
-      void manager.setActivityMode('interval').then(() =>
-        manager.updateIntervalConfig({ customSteps: sharedWorkout })
-      );
+      void manager
+        .setActivityMode('interval')
+        .then(() => manager.updateIntervalConfig({ customSteps: sharedWorkout }));
       setGuideOpen(false);
     }
   }, [manager]);
-  const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
 
   useEffect(() => {
     if (!detailActivityId || !manager) {
@@ -246,15 +183,6 @@ export function RecordingShell() {
   const isFocusMetrics = Boolean(snap?.uiPreferences?.focusMetricsMode);
   const autoLockEnabled = snap?.uiPreferences?.autoLockEnabled !== false;
 
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.documentElement.dataset.theme = isDaylight ? 'light' : 'dark';
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute('content', isScreenLocked ? '#000000' : isDaylight ? '#ffffff' : '#0a0b0d');
-    }
-  }, [isDaylight, isScreenLocked]);
-
   const snapState = snap?.state;
   useEffect(() => {
     if (snapState && snapState !== WORKOUT_STATES.RECORDING && isScreenLocked) {
@@ -270,25 +198,38 @@ export function RecordingShell() {
   const closeGuide = useCallback(() => {
     setGuideOpen(false);
     setGuideIsFirstRun(false);
-    try { window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1'); } catch { /* ignore */ }
+    try {
+      window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
+    } catch {
+      /* ignore */
+    }
   }, []);
-  const selectRecordTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); }, []);
-  const selectRouteTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, []);
-  const selectActivityTab = useCallback(() => { setRouteBuilderOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setHistoryOpen(true); }, []);
-  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setGuideIsFirstRun(false); setGuideOpen(true); }, []);
-  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setPlanSheetOpen(false); setSettingsInitialTab('audio'); setSettingsOpen(true); }, []);
-  const openCoachSettings = useCallback((tab: 'audio' | 'workout') => {
+  const closeAllTabs = useCallback(() => {
     setRouteBuilderOpen(false);
     setHistoryOpen(false);
     setGuideOpen(false);
+    setSettingsOpen(false);
+    setPlanSheetOpen(false);
+  }, []);
+  const selectRecordTab = closeAllTabs;
+  const selectRouteTab = useCallback(() => { closeAllTabs(); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, [closeAllTabs]);
+  const selectActivityTab = useCallback(() => { closeAllTabs(); setHistoryOpen(true); }, [closeAllTabs]);
+  const selectGuideTab = useCallback(() => { closeAllTabs(); setGuideIsFirstRun(false); setGuideOpen(true); }, [closeAllTabs]);
+  const selectSettingsTab = useCallback(() => { closeAllTabs(); setSettingsInitialTab('audio'); setSettingsOpen(true); }, [closeAllTabs]);
+  const openCoachSettings = useCallback((tab: 'audio' | 'workout') => {
+    closeAllTabs();
     setSettingsInitialTab(tab);
     setSettingsOpen(true);
-  }, []);
+  }, [closeAllTabs]);
+
   const requestDeleteActivity = useCallback(
     (activityId: string) => {
       setConfirmConfig({
         title: tr('Delete Saved Activity?', 'Hapus Aktivitas Tersimpan?'),
-        desc: tr('This saved workout will be permanently removed from local storage.', 'Aktivitas ini akan dihapus permanen dari penyimpanan HP.'),
+        desc: tr(
+          'This saved workout will be permanently removed from local storage.',
+          'Aktivitas ini akan dihapus permanen dari penyimpanan HP.'
+        ),
         acceptLabel: tr('Delete', 'Hapus'),
         onAccept: async () => {
           await manager?.deleteSavedActivity(activityId);
@@ -302,9 +243,14 @@ export function RecordingShell() {
   const requestPausedFinish = useCallback(() => {
     setConfirmConfig({
       title: tr('Finish Workout?', 'Selesaikan Latihan?'),
-      desc: tr('You will enter the activity summary screen where you can save or discard this workout.', 'Kamu akan masuk ke halaman ringkasan untuk menyimpan atau membuang sesi ini.'),
+      desc: tr(
+        'You will enter the activity summary screen where you can save or discard this workout.',
+        'Kamu akan masuk ke halaman ringkasan untuk menyimpan atau membuang sesi ini.'
+      ),
       acceptLabel: tr('Finish', 'Selesai'),
-      onAccept: () => { manager?.finishWorkout(); },
+      onAccept: () => {
+        manager?.finishWorkout();
+      },
     });
   }, [manager, tr]);
 
@@ -340,40 +286,40 @@ export function RecordingShell() {
     }
   }, [snap?.bannerNotice, dismissedBannerKey]);
 
+  const pendingRecovery = snap?.pendingRecovery;
   const anyModalOpen = Boolean(
-    guideOpen || routeBuilderOpen || settingsOpen || lapsOpen || historyOpen ||
-    runWalkSheetOpen || structuredSheetOpen || planSheetOpen || confirmConfig ||
-    snap?.pendingRecovery || snap?.state === WORKOUT_STATES.FINISHED || detailActivityId
+    guideOpen ||
+      routeBuilderOpen ||
+      settingsOpen ||
+      lapsOpen ||
+      historyOpen ||
+      runWalkSheetOpen ||
+      structuredSheetOpen ||
+      planSheetOpen ||
+      confirmConfig ||
+      pendingRecovery ||
+      snap?.state === WORKOUT_STATES.FINISHED ||
+      detailActivityId
   );
 
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.documentElement.classList.toggle('modal-open', anyModalOpen);
-    return () => {
-      document.documentElement.classList.remove('modal-open');
-    };
-  }, [anyModalOpen]);
+  useShellDocumentSync(isDaylight, isScreenLocked, anyModalOpen);
 
-  useEffect(() => {
-    if (!anyModalOpen || typeof window === 'undefined') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (snap?.pendingRecovery) return;
-      if (confirmConfig) setConfirmConfig(null);
-      else if (guideOpen) closeGuide();
-      else if (routeBuilderOpen) { setRouteBuilderOpen(false); setSharedRouteInitial(null); }
-      else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
-      else if (structuredSheetOpen) setStructuredSheetOpen(false);
-      else if (planSheetOpen) setPlanSheetOpen(false);
-      else if (settingsOpen) setSettingsOpen(false);
-      else if (lapsOpen) setLapsOpen(false);
-      else if (historyOpen) setHistoryOpen(false);
-      else if (detailActivityId) setDetailActivityId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+  const handleEscape = useCallback(() => {
+    if (pendingRecovery) return;
+    if (confirmConfig) setConfirmConfig(null);
+    else if (guideOpen) closeGuide();
+    else if (routeBuilderOpen) {
+      setRouteBuilderOpen(false);
+      setSharedRouteInitial(null);
+    } else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
+    else if (structuredSheetOpen) setStructuredSheetOpen(false);
+    else if (planSheetOpen) setPlanSheetOpen(false);
+    else if (settingsOpen) setSettingsOpen(false);
+    else if (lapsOpen) setLapsOpen(false);
+    else if (historyOpen) setHistoryOpen(false);
+    else if (detailActivityId) setDetailActivityId(null);
   }, [
-    anyModalOpen,
+    pendingRecovery,
     confirmConfig,
     guideOpen,
     closeGuide,
@@ -387,56 +333,18 @@ export function RecordingShell() {
     detailActivityId,
   ]);
 
-  // Automatic Touch Lock during RECORDING after 15s of inactivity (resets on tap while unlocked)
-  const isRecording = snap?.state === WORKOUT_STATES.RECORDING;
-  useEffect(() => {
-    if (!isRecording || !autoLockEnabled || isScreenLocked || anyModalOpen) {
-      return;
-    }
-    if (typeof window === 'undefined') return;
+  useEscapeKeyHandler(anyModalOpen, handleEscape);
 
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    const armTimer = () => {
-      if (timerId !== null) clearTimeout(timerId);
-      timerId = setTimeout(() => {
-        setIsScreenLocked(true);
-      }, AUTO_LOCK_IDLE_MS);
-    };
-
-    armTimer();
-    window.addEventListener('pointerdown', armTimer, { passive: true });
-    return () => {
-      if (timerId !== null) clearTimeout(timerId);
-      window.removeEventListener('pointerdown', armTimer);
-    };
-  }, [isRecording, autoLockEnabled, isScreenLocked, anyModalOpen]);
+  useAutoScreenLock({
+    isRecording: snap?.state === WORKOUT_STATES.RECORDING,
+    autoLockEnabled,
+    isScreenLocked,
+    anyModalOpen,
+    onLock: lockScreen,
+  });
 
   if (!snap || !manager) {
-    return (
-      <div className="app-shell" data-state="IDLE" aria-busy="true">
-        <header className="top-bar top-bar-centered">
-          <div className="top-bar-slot top-bar-slot-left" />
-          <div className="top-bar-brand-center">
-            <BrandLogo size={24} showWordmark />
-          </div>
-          <div className="top-bar-slot top-bar-slot-right">
-            <span className="ui-spinner" aria-hidden="true" />
-          </div>
-        </header>
-        <div className="skeleton-shell-body">
-          <div className="skeleton-box skeleton-mode-bar" />
-          <div className="skeleton-box skeleton-map-card">
-            <span className="ui-spinner ui-spinner-lg" aria-hidden="true" />
-          </div>
-          <div className="skeleton-box skeleton-hero-card" />
-          <div className="skeleton-grid-row">
-            <div className="skeleton-box skeleton-metric-card" />
-            <div className="skeleton-box skeleton-metric-card" />
-          </div>
-          <div className="skeleton-box skeleton-cta-btn" />
-        </div>
-      </div>
-    );
+    return <RecordingSkeleton />;
   }
 
   const detailActivity: SavedActivityRecord | null = detailActivityId
@@ -444,11 +352,6 @@ export function RecordingShell() {
       ? loadedDetailActivity
       : snap.savedActivities.find((a) => a.id === detailActivityId) || null
     : null;
-
-  const warningText = gpxError || computeWarningMessage(snap, tr);
-  const banner = snap.bannerNotice;
-  const bannerKey = banner ? `${banner.eventType}:${banner.title}:${banner.detail}` : null;
-  const showBanner = Boolean(banner && bannerKey !== dismissedBannerKey);
 
   const isCoPilotSession =
     Boolean(snap.isTimerOnly) &&
@@ -473,144 +376,23 @@ export function RecordingShell() {
         onOpenSettings={selectSettingsTab}
       />
 
-      <div className="shell-alerts">
-        <div className="paused-banner" hidden={snap.state !== WORKOUT_STATES.PAUSED}>
-          <i className="ri-pause-circle-fill" aria-hidden="true" />
-          <span>
-            {snap.isAutoPaused
-              ? tr('AUTO-PAUSED — START MOVING TO RESUME', 'JEDA OTOMATIS — BERGERAK UNTUK LANJUT')
-              : tr('WORKOUT PAUSED', 'SESI DIJEDA')}
-          </span>
-        </div>
-
-        <div className="warning-strip" hidden={!isCoPilotSession}>
-          <i className="ri-headphone-line" aria-hidden="true" />
-          <span>
-            {tr(
-              'CO-PILOT MODE · Audio & Timer only (GPS & Map off to save battery)',
-              'MODE CO-PILOT · Audio & Timer saja (GPS & Peta mati agar hemat baterai)'
-            )}
-          </span>
-        </div>
-
-        <div className="warning-strip" hidden={!inAppBrowserHint}>
-          <i className="ri-external-link-line" aria-hidden="true" />
-          <span>
-            {tr(
-              'Opened inside a social app. Tap ⋯ and choose Open in Safari / Chrome so GPS & image saving work smoothly.',
-              'Dibuka dari aplikasi media sosial. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan gambar lancar.'
-            )}
-          </span>
-          <button
-            type="button"
-            className="banner-close"
-            aria-label="Dismiss browser notice"
-            onClick={() => setInAppBrowserHint(false)}
-          >
-            <i className="ri-close-line" aria-hidden="true" />
-          </button>
-        </div>
-
-        {showNextRunCard && nextRunRec && (
-          <div className={`next-run-card tone-${nextRunRec.tone}`}>
-            <div className="next-run-head">
-              <span className="next-run-badge">
-                <i
-                  className={
-                    nextRunRec.tone === 'rest'
-                      ? 'ri-heart-pulse-line'
-                      : nextRunRec.tone === 'caution'
-                        ? 'ri-alert-line'
-                        : 'ri-compass-3-line'
-                  }
-                  aria-hidden="true"
-                />
-                <span>{tr(nextRunRec.badgeEn, nextRunRec.badgeId)}</span>
-              </span>
-              <div className="next-run-head-right">
-                {nextRunRec.weekProgressEn && (
-                  <span className="next-run-progress tabular-nums">
-                    {tr(nextRunRec.weekProgressEn, nextRunRec.weekProgressId || nextRunRec.weekProgressEn)}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="banner-close"
-                  aria-label={tr('Hide next run suggestion', 'Sembunyikan saran latihan')}
-                  onClick={() => setRecoveryNoticeDismissed(true)}
-                >
-                  <i className="ri-close-line" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            <div className="next-run-title">{tr(nextRunRec.titleEn, nextRunRec.titleId)}</div>
-            <div className="next-run-desc">{tr(nextRunRec.detailEn, nextRunRec.detailId)}</div>
-            <div className="next-run-actions">
-              {nextRunRec.applyAction && (
-                <button
-                  type="button"
-                  className="setting-pill-btn"
-                  aria-pressed={appliedHint}
-                  onClick={() => void handleApplyNextRun(nextRunRec.applyAction!)}
-                >
-                  <i className={appliedHint ? 'ri-check-line' : 'ri-play-circle-line'} aria-hidden="true" />
-                  <span>
-                    {appliedHint
-                      ? tr('Applied!', 'Diterapkan!')
-                      : tr(nextRunRec.applyLabelEn || 'Apply', nextRunRec.applyLabelId || 'Terapkan')}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="setting-pill-btn"
-                onClick={() => setPlanSheetOpen(true)}
-              >
-                <i className="ri-calendar-schedule-line" aria-hidden="true" />
-                <span>
-                  {trainingPlan.planId === 'none'
-                    ? tr('Set Plan', 'Atur Program')
-                    : tr('Change Plan', 'Ubah Program')}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="warning-strip" hidden={!warningText}>
-          <i className="ri-alert-line" aria-hidden="true" />
-          <span>{warningText}</span>
-          {gpxError && (
-            <button
-              type="button"
-              className="banner-close"
-              aria-label={tr('Dismiss GPX error', 'Tutup pesan error GPX')}
-              onClick={() => setGpxError(null)}
-            >
-              <i className="ri-close-line" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div
-        className={`feedback-banner${banner?.tone === 'warning' ? ' tone-warning' : ''}${banner?.tone === 'danger' ? ' tone-danger' : ''}`}
-        aria-live="polite"
-        hidden={!showBanner}
-      >
-        <div className="feedback-banner-text">
-          <strong>{banner?.title}</strong>
-          <span>{banner?.detail}</span>
-        </div>
-        <button
-          type="button"
-          className="banner-close"
-          aria-label="Dismiss notification"
-          onClick={() => setDismissedBannerKey(bannerKey)}
-        >
-          <i className="ri-close-line" aria-hidden="true" />
-        </button>
-      </div>
+      <RecordingAlerts
+        snap={snap}
+        isCoPilotSession={isCoPilotSession}
+        inAppBrowserHint={inAppBrowserHint}
+        showNextRunCard={showNextRunCard}
+        nextRunRec={nextRunRec}
+        trainingPlan={trainingPlan}
+        appliedHint={appliedHint}
+        gpxError={gpxError}
+        dismissedBannerKey={dismissedBannerKey}
+        onDismissInAppHint={() => setInAppBrowserHint(false)}
+        onApplyNextRun={(action) => void handleApplyNextRun(action)}
+        onOpenPlanSheet={() => setPlanSheetOpen(true)}
+        onDismissNextRun={() => setRecoveryNoticeDismissed(true)}
+        onDismissGpxError={() => setGpxError(null)}
+        onDismissBanner={setDismissedBannerKey}
+      />
 
       <div className="workspace-grid">
         <div className="workspace-map-pane">
@@ -647,7 +429,17 @@ export function RecordingShell() {
 
       <BottomNavBar
         visible={snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY}
-        activeTab={(routeBuilderOpen ? 'route' : historyOpen ? 'activity' : guideOpen ? 'guide' : settingsOpen ? 'settings' : 'record') as NavTabId}
+        activeTab={
+          (routeBuilderOpen
+            ? 'route'
+            : historyOpen
+              ? 'activity'
+              : guideOpen
+                ? 'guide'
+                : settingsOpen
+                  ? 'settings'
+                  : 'record') as NavTabId
+        }
         activityCount={snap.savedActivities.length}
         onSelectRecord={selectRecordTab}
         onSelectRoute={selectRouteTab}
@@ -656,94 +448,50 @@ export function RecordingShell() {
         onSelectSettings={selectSettingsTab}
       />
 
-      {(snap.state === WORKOUT_STATES.FINISHED || Boolean(detailActivity)) && (
-        <ActivitySummaryModal
-          snap={snap}
-          manager={manager}
-          detailActivity={detailActivity}
-          onCloseDetail={() => setDetailActivityId(null)}
-          onRequestDiscard={() =>
-            setConfirmConfig({
-              title: tr('Discard Activity?', 'Buang Aktivitas?'),
-              desc: tr('This workout has not been saved and will be permanently removed from this device.', 'Latihan ini belum disimpan dan akan dihapus permanen.'),
-              acceptLabel: tr('Discard', 'Buang'),
-              onAccept: async () => { await manager.discardActivity(); },
-            })
-          }
-          onRequestDeleteHistory={requestDeleteActivity}
-        />
-      )}
-
-      {structuredSheetOpen && (
-        <StructuredSetupSheet
-          open={structuredSheetOpen}
-          mode={snap.activityMode}
-          intervalConfig={snap.intervalConfig}
-          tempoConfig={snap.tempoConfig}
-          manager={manager}
-          onClose={() => setStructuredSheetOpen(false)}
-        />
-      )}
-
-      <RecoveryDialog recovery={snap.pendingRecovery} onResolve={(action) => void manager.recoverSession(action)} />
-      <ConfirmDialog config={confirmConfig} onCancel={() => setConfirmConfig(null)} />
-      {settingsOpen && (
-        <FeedbackSettingsSheet
-          open
-          initialTab={settingsInitialTab}
-          onClose={() => setSettingsOpen(false)}
-          snap={snap}
-          manager={manager}
-        />
-      )}
-      {guideOpen && (
-        <WelcomeGuideModal
-          open={guideOpen}
-          isFirstRun={guideIsFirstRun}
-          experienceLevel={snap.uiPreferences.experienceLevel ?? 'standard'}
-          onSelectExperienceLevel={(level) => void manager.updatePreferences({ experienceLevel: level })}
-          onClose={closeGuide}
-        />
-      )}
-      {routeBuilderOpen && (
-        <RouteBuilderModal
-          open
-          isOnline={snap.isOnline}
-          isDaylight={isDaylight}
-          userPosition={snap.userPosition}
-          initialRoute={sharedRouteInitial || guideRoute}
-          isSharedPreview={Boolean(sharedRouteInitial)}
-          onClose={() => { setRouteBuilderOpen(false); setSharedRouteInitial(null); }}
-          onUseRouteForWorkout={(rt) => { setGuideRoute(rt); setRouteBuilderOpen(false); setSharedRouteInitial(null); }}
-        />
-      )}
-      {lapsOpen && <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />}
-      {planSheetOpen && (
-        <TrainingPlanSheet
-          open
-          plan={trainingPlan}
-          onSelectPlan={handleUpdateTrainingPlan}
-          onClose={() => setPlanSheetOpen(false)}
-        />
-      )}
-      {runWalkSheetOpen && (
-        <RunWalkSheet
-          open
-          config={snap.runWalkConfig}
-          activities={snap.savedActivities}
-          manager={manager}
-          onClose={() => setRunWalkSheetOpen(false)}
-        />
-      )}
-      {historyOpen && (
-        <SavedHistorySheet
-          open
-          onClose={() => setHistoryOpen(false)}
-          activities={snap.savedActivities}
-          onSelectActivity={(act) => { setHistoryOpen(false); setDetailActivityId(act.id); }}
-          onRequestDelete={requestDeleteActivity}
-        />
-      )}
+      <RecordingOverlays
+        snap={snap}
+        manager={manager}
+        isDaylight={isDaylight}
+        detailActivity={detailActivity}
+        confirmConfig={confirmConfig}
+        settingsOpen={settingsOpen}
+        settingsInitialTab={settingsInitialTab}
+        guideOpen={guideOpen}
+        guideIsFirstRun={guideIsFirstRun}
+        routeBuilderOpen={routeBuilderOpen}
+        sharedRouteInitial={sharedRouteInitial}
+        guideRoute={guideRoute}
+        lapsOpen={lapsOpen}
+        planSheetOpen={planSheetOpen}
+        trainingPlan={trainingPlan}
+        runWalkSheetOpen={runWalkSheetOpen}
+        structuredSheetOpen={structuredSheetOpen}
+        historyOpen={historyOpen}
+        onCloseDetail={() => setDetailActivityId(null)}
+        onSelectDetailActivity={(act) => {
+          setHistoryOpen(false);
+          setDetailActivityId(act.id);
+        }}
+        onSetConfirmConfig={setConfirmConfig}
+        onRequestDeleteHistory={requestDeleteActivity}
+        onCloseSettings={() => setSettingsOpen(false)}
+        onCloseGuide={closeGuide}
+        onCloseRouteBuilder={() => {
+          setRouteBuilderOpen(false);
+          setSharedRouteInitial(null);
+        }}
+        onUseRouteForWorkout={(rt) => {
+          setGuideRoute(rt);
+          setRouteBuilderOpen(false);
+          setSharedRouteInitial(null);
+        }}
+        onCloseLaps={() => setLapsOpen(false)}
+        onUpdateTrainingPlan={handleUpdateTrainingPlan}
+        onClosePlanSheet={() => setPlanSheetOpen(false)}
+        onCloseRunWalkSheet={() => setRunWalkSheetOpen(false)}
+        onCloseStructuredSheet={() => setStructuredSheetOpen(false)}
+        onCloseHistory={() => setHistoryOpen(false)}
+      />
     </div>
   );
 }

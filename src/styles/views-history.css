@@ -1,0 +1,389 @@
+/* ==========================================================================
+   Activity History & Training Dashboard (Open Sections, Zero Nested Cards)
+   ========================================================================== */
+.dashboard-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.dashboard-kpi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 var(--space-2);
+  min-width: 0;
+}
+
+.dashboard-kpi-item:first-child {
+  padding-left: 0;
+}
+
+.dashboard-kpi-item + .dashboard-kpi-item {
+  border-left: 1px solid var(--color-hairline);
+  padding-left: var(--space-3);
+}
+
+.dashboard-kpi-val {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  line-height: 1.15;
+}
+
+.dashboard-kpi-val.accent {
+  color: var(--color-accent-primary);
+}
+
+/* Recovery Insight Callout (Left Accent Bar) */
+.recovery-insight-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 4px 12px;
+  border-left: 3px solid var(--color-accent-primary);
+}
+
+.recovery-insight-block.tone-caution {
+  border-left-color: var(--color-semantic-warning);
+}
+
+.recovery-insight-block.tone-rest {
+  border-left-color: var(--color-semantic-danger);
+}
+
+.recovery-insight-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.recovery-insight-block.tone-good .recovery-insight-top i {
+  color: var(--color-accent-primary);
+}
+
+.recovery-insight-block.tone-caution .recovery-insight-top i {
+  color: var(--color-semantic-warning);
+}
+
+.recovery-insight-block.tone-rest .recovery-insight-top i {
+  color: var(--color-semantic-danger);
+}
+
+.recovery-insight-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.recovery-insight-note {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+/* Open Dashboard Section Block */
+.dashboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.dashboard-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.shoe-add-row {
+  display: flex;
+  gap: 8px;
+}
+
+.shoe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shoe-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shoe-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 13px;
+}
+
+.shoe-row-top strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shoe-row-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  color: var(--color-text-secondary);
+}
+
+.shoe-delete-btn {
+  background: transparent;
+  border: 0;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 2px;
+  font-size: 15px;
+}
+
+@media (hover: hover) {
+  .shoe-delete-btn:hover {
+    color: var(--color-semantic-danger);
+  }
+}
+
+/* Weekly Mileage Chart */
+.weekly-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+  height: 112px;
+  padding-top: 12px;
+}
+
+.weekly-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+}
+
+.weekly-bar-km {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.weekly-bar-track {
+  width: 100%;
+  max-width: 24px;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  background-color: var(--color-bg-surface);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.weekly-bar-fill {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--color-accent-tint);
+  border-top: 2px solid var(--color-accent-primary);
+  transition: height 280ms ease;
+}
+
+.weekly-bar-col.current .weekly-bar-fill {
+  background-color: var(--color-accent-primary);
+}
+
+.weekly-bar-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.weekly-bar-count {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.weekly-bar-col.current .weekly-bar-label {
+  color: var(--color-accent-primary);
+}
+
+/* Personal Records (Open 2x2 Hairline Grid) */
+.pr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.pr-cell {
+  min-width: 0;
+  padding: 10px 4px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-hairline);
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.pr-cell:nth-child(odd) {
+  padding-right: 12px;
+  border-right: 1px solid var(--color-hairline);
+}
+
+.pr-cell:nth-child(even) {
+  padding-left: 14px;
+}
+
+.pr-cell:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .pr-cell:hover:not(:disabled) {
+    background-color: var(--color-bg-surface);
+  }
+}
+
+.pr-cell:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.pr-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+}
+
+.pr-cell-val {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+
+.pr-cell-sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+/* History Filter Row */
+.history-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+  flex-shrink: 0;
+}
+
+.history-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.history-filter-row .preset-pill {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+}
+
+/* History List (Open Divided Rows, Zero Cards) */
+.history-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.history-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  content-visibility: auto;
+  contain-intrinsic-size: 96px;
+}
+
+.history-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.history-row-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-row-distance {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+
+.history-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.history-row-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.history-row-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-row-metrics strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.settings-panel {
+  gap: 20px;
+  padding-top: 4px;
+  padding-bottom: 16px;
+}
+

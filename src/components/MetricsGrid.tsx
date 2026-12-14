@@ -25,6 +25,17 @@ interface MetricsGridProps {
   isScreenLocked?: boolean;
 }
 
+function AnimatedDistanceValue({
+  meters,
+  disabled,
+}: {
+  meters: number;
+  disabled: boolean;
+}) {
+  const smooth = useSmoothNumber(meters, 320, disabled) ?? 0;
+  return <>{formatDistanceKm(smooth)}</>;
+}
+
 export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGridProps) {
   const { tr } = useI18n();
   const lastTapMsRef = useRef(0);
@@ -48,7 +59,6 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const isFocusMetrics = Boolean(snap.uiPreferences?.focusMetricsMode);
   const isWalkMode = snap.activityMode === ACTIVITY_MODES.WALK;
-  const smoothDistanceMeters = useSmoothNumber(snap.movingDistanceMeters, 320, isScreenLocked) ?? 0;
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -129,7 +139,11 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
         </div>
         <div className="hero-metric-row">
           <span className="metric-hero tabular-nums">
-            {hasSession && snap.isTimerOnly ? '--.--' : formatDistanceKm(smoothDistanceMeters)}
+            {hasSession && snap.isTimerOnly ? (
+              '--.--'
+            ) : (
+              <AnimatedDistanceValue meters={snap.movingDistanceMeters} disabled={isScreenLocked} />
+            )}
           </span>
           <span className="metric-unit-hero">KM</span>
         </div>

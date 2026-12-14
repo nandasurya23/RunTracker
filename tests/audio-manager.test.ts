@@ -270,6 +270,11 @@ describe('audio-manager', () => {
       });
       expect(spoken[0]).toContain('Kilometer 2');
       expect(spoken[0]).not.toContain('6 minutes');
+      // Effort-Only must also suppress explicit pace alerts
+      const guardRes = am.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST, {});
+      expect(guardRes.audioPlayed).toBe(false);
+      expect(guardRes.voiceSpoken).toBe(false);
+      expect(guardRes.visualNotice).toBeNull();
       am.destroy();
     } finally {
       if (origWindow === undefined) {
@@ -278,5 +283,16 @@ describe('audio-manager', () => {
         (globalThis as unknown as Record<string, unknown>).window = origWindow;
       }
     }
+  });
+
+  it('builds Indonesian speech fallback strings when lang is id', () => {
+    expect(
+      buildSpeechText(
+        WORKOUT_EVENTS.KILOMETER_COMPLETED,
+        { lapNumber: 1, splitPaceSecPerKm: 330 },
+        'id'
+      )
+    ).toBe('Kilometer 1 selesai. Pace, 5 menit 30 detik per kilometer.');
+    expect(buildSpeechText(WORKOUT_EVENTS.WORKOUT_PAUSED, {}, 'id')).toBe('Sesi dijeda.');
   });
 });
