@@ -1,5 +1,6 @@
 import { ACTIVITY_MODES, formatDurationCompact } from '@/engines/interval-guide';
 import { buildGpxXml, type CompletedActivity } from '@/engines/storage-manager';
+import { buildTcxXml } from '@/engines/tcx-exporter';
 import {
   formatPaceShort,
   type EffortRating,
@@ -106,6 +107,28 @@ export function downloadGpxFile(
   const a = document.createElement('a');
   a.href = url;
   a.download = `paceline-${stamp}${suffix}.gpx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export function downloadTcxFile(
+  activity: CompletedActivity,
+  options?: { trimPrivacyMeters?: number }
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const xml = buildTcxXml(activity, options);
+  const blob = new Blob([xml], { type: 'application/vnd.garmin.tcx+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const stamp = new Date(activity.startedAtMs || Date.now())
+    .toISOString()
+    .replace(/[:.]/g, '-')
+    .slice(0, 19);
+  const suffix = options?.trimPrivacyMeters ? '-private' : '';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `paceline-${stamp}${suffix}.tcx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

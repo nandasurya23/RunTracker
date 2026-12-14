@@ -5,6 +5,7 @@ import {
   buildSpeechText,
   selectBestEnglishVoice,
 } from '@/engines/audio-manager';
+import { buildVisualNotice } from '@/engines/audio-cues';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 
 describe('audio-manager', () => {
@@ -195,6 +196,80 @@ describe('audio-manager', () => {
       expect(am.getQueueState().activeEvent).toBeNull();
       expect(activeUtterance).toBeNull();
 
+      am.destroy();
+    } finally {
+      if (origWindow === undefined) {
+        delete (globalThis as unknown as Record<string, unknown>).window;
+      } else {
+        (globalThis as unknown as Record<string, unknown>).window = origWindow;
+      }
+    }
+  });
+
+  it('localizes visual banners for Indonesian and English', () => {
+    const idKm = buildVisualNotice(
+      WORKOUT_EVENTS.KILOMETER_COMPLETED,
+      { lapNumber: 1, splitPaceLabel: '05:30' },
+      'id'
+    );
+    expect(idKm?.title).toBe('KM 1 Selesai');
+    expect(idKm?.detail).toBe('Pace split 05:30 /km');
+
+    const enKm = buildVisualNotice(
+      WORKOUT_EVENTS.KILOMETER_COMPLETED,
+      { lapNumber: 1, splitPaceLabel: '05:30' },
+      'en'
+    );
+    expect(enKm?.title).toBe('KM 1 Completed');
+
+    const idPaused = buildVisualNotice(WORKOUT_EVENTS.WORKOUT_PAUSED, {}, 'id');
+    expect(idPaused?.title).toBe('Sesi Dijeda');
+  });
+
+  it('omits pace numbers when coachStyle is effort_only', () => {
+    const spoken: string[] = [];
+    class MockUtterance {
+      text: string;
+      lang = 'en-US';
+      rate = 1;
+      pitch = 1;
+      volume = 1;
+      voice: unknown = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(t: string) {
+        this.text = t;
+      }
+    }
+    const origWindow = globalThis.window;
+    (globalThis as unknown as Record<string, unknown>).window = {
+      speechSynthesis: {
+        speaking: false,
+        pending: false,
+        paused: false,
+        getVoices: () => [{ name: 'Samantha', lang: 'en-US', localService: true }],
+        speak: (u: MockUtterance) => {
+          spoken.push(u.text);
+          u.onend?.();
+        },
+        cancel: () => {},
+        resume: () => {},
+      },
+      SpeechSynthesisUtterance: MockUtterance,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    try {
+      const am = new AudioHapticManager();
+      am.setPreferences({ coachStyle: 'effort_only', audioEnabled: false, voiceEnabled: true });
+      am.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
+        lapNumber: 2,
+        splitPaceSecPerKm: 360,
+        splitPaceLabel: '06:00',
+      });
+      expect(spoken[0]).toContain('Kilometer 2');
+      expect(spoken[0]).not.toContain('6 minutes');
       am.destroy();
     } finally {
       if (origWindow === undefined) {

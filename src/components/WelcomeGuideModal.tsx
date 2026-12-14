@@ -81,6 +81,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
             desc: 'Suara panduan berbahasa Indonesia & Inggris yang bisa diunduh untuk lari tanpa internet, pengumuman rapi bergantian, serta laporan tiap 500 m, 1 KM, atau 2 KM.',
           },
           {
+            icon: 'ri-headphone-line',
+            title: 'Mode TWS & Volume Suara Lantang',
+            desc: 'Pilih "Bareng Musik" agar suara coach jalan mulus di atas Spotify (aktifkan Volume Lantang bila perlu), atau "Kontrol TWS" untuk jeda/lanjut, cek status (Next), & lap manual (Prev) langsung dari earbuds saat lari tanpa musik.',
+          },
+          {
             icon: 'ri-shield-check-line',
             title: 'Zona Pace 5K & Strategi Pacing',
             desc: 'Hitung perkiraan zona Santai, Stabil, dan Tempo dari waktu 5K-mu, pilih pacing merata atau Negative Split, serta pengingat setengah jalan, 200 m terakhir, dan perkiraan waktu finis.',
@@ -97,8 +102,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-timer-2-line',
-            title: 'Run-Walk & Tahapan Pemula 0 → 5K',
-            desc: '6 tahap bertahap (1m/1m hingga 10m/1m) yang naik setelah 3 sesi nyaman dan otomatis menahan progresi jika kamu baru istirahat >2 minggu atau menandai nyeri.',
+            title: 'Saran Lari Berikutnya & Program Mingguan (0→5K / 5K / 10K)',
+            desc: 'Kartu saran latihan adaptif di layar utama (1 ketuk langsung terapkan), pilihan program mingguan lokal 3–4x/minggu, serta rem pengaman otomatis bila menandai nyeri atau lelah.',
           },
           {
             icon: 'ri-flashlight-line',
@@ -117,8 +122,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
           },
           {
             icon: 'ri-share-forward-line',
-            title: 'Ekspor Rute (Privasi 200m), Salin Ringkasan & Story',
-            desc: 'Potong 200m awal/akhir saat ekspor file rute (GPX), salin ringkasan untuk Strava dalam 1 ketukan, buat rute di peta, dan cadangkan data kapan saja.',
+            title: 'Ekspor GPX & TCX (Splits + Privasi 200m), Story & Filter Riwayat',
+            desc: 'Ekspor rute GPX atau file TCX lengkap dengan lap & interval splits untuk Strava/Garmin (opsi potong 200m awal/akhir), salin ringkasan 1 ketuk, filter riwayat, dan cadangkan data kapan saja.',
           },
         ],
       },
@@ -189,6 +194,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
             desc: 'Downloadable Indonesian & English voice cues, clear turn-by-turn announcements, and 500m, 1 KM, or 2 KM split updates.',
           },
           {
+            icon: 'ri-headphone-line',
+            title: 'Earbuds Mode & Boosted Coach Voice',
+            desc: 'Use "With Music" so cues play cleanly over Spotify (with optional Boosted volume), or "Earbuds Control" for hands-free Pause/Resume, Live Status (Next), and Manual Lap (Prev) when running without music.',
+          },
+          {
             icon: 'ri-shield-check-line',
             title: '5K Pace Zones & Pacing Strategy',
             desc: 'Estimate Easy, Steady, and Tempo zones from your 5K time, run Even or Negative Split pacing, plus Halfway, Final 200m, and finish ETA cues.',
@@ -205,8 +215,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-timer-2-line',
-            title: 'Run-Walk & 0 → 5K Beginner Ladder',
-            desc: '6 gradual stages (1m/1m up to 10m/1m) advancing after 3 comfortable runs — and holding steady if you take >2 weeks off or flag discomfort.',
+            title: 'Smart Next Run & Weekly Plans (0→5K / 5K / 10K)',
+            desc: 'Adaptive next-run suggestion on the home screen (1-tap apply), optional local 3–4x/week plans, and automatic recovery holds if you flag discomfort.',
           },
           {
             icon: 'ri-flashlight-line',
@@ -225,8 +235,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
           },
           {
             icon: 'ri-share-forward-line',
-            title: 'Route Export (200m Privacy), Summary & Story',
-            desc: 'Trim the first/last 200m when exporting GPX routes, copy a Strava-ready summary in 1 tap, draw routes on the map, and back up your data anytime.',
+            title: 'GPX & TCX Export (Splits + 200m Privacy), Story & Filters',
+            desc: 'Export GPX routes or TCX files with full lap & interval splits for Strava/Garmin (optional 200m privacy trim), 1-tap summary copy, history filters, and JSON backups.',
           },
         ],
       },
@@ -441,7 +451,7 @@ export function WelcomeGuideModal({
             aria-selected={tab === 'features'}
             onClick={() => setTab('features')}
           >
-            <i className="ri-sparkling-line" aria-hidden="true" />
+            <i className="ri-apps-2-line" aria-hidden="true" />
             <span>{t.tabFeatures}</span>
           </button>
           <button

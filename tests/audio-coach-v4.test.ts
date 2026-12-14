@@ -314,6 +314,13 @@ describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distan
     expect(mid?.remainingDistanceMeters).toBe(150);
     expect(mid?.progressPct).toBeCloseTo(62.5, 1);
 
+    // 50m approaching cue fires once when <= 50m remain
+    const approach = engine.update(84_000, 360, 240);
+    expect(approach.phaseChanged).toBe(false);
+    expect(approach.cues).toEqual([{ type: 'DISTANCE_APPROACHING', remainingMeters: 50 }]);
+    const approachRepeat = engine.update(88_000, 380, 240);
+    expect(approachRepeat.cues).toEqual([]);
+
     // Hit 400m -> switches to 200m recovery
     const sw = engine.update(96_000, 405, 240);
     expect(sw.phaseChanged).toBe(true);

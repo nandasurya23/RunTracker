@@ -1,8 +1,10 @@
 import type { AccuracyLevel, GpsConfig, GpsFilterReasons, LapSplit } from './gps-math';
 import type {
   AudioCoachStyle,
+  CoachVolumeLevel,
   FeedbackCapabilities,
   FeedbackPreferences,
+  TwsAudioMode,
   VoiceCoachLanguage,
 } from './audio-patterns';
 import type { CadenceMetronomeConfig } from './cadence-metronome';
@@ -41,6 +43,7 @@ export type {
   ActivityMode,
   AudioCoachStyle,
   CadenceMetronomeConfig,
+  CoachVolumeLevel,
   FeedbackCapabilities,
   FeedbackPreferences,
   GpsConfig,
@@ -59,6 +62,7 @@ export type {
   StructuredGuideSnapshot,
   TempoPaceZone,
   TempoWorkoutConfig,
+  TwsAudioMode,
   VirtualPacerConfig,
   VirtualPacerSnapshot,
   VoiceCoachLanguage,
@@ -342,6 +346,8 @@ export interface PreferencesPatch {
   voiceLanguage?: VoiceCoachLanguage;
   coachStyle?: AudioCoachStyle;
   splitCueMeters?: 500 | 1000 | 2000;
+  twsMode?: TwsAudioMode;
+  coachVolume?: CoachVolumeLevel;
   countdownEnabled?: boolean;
   daylightMode?: boolean;
   focusMetricsMode?: boolean;
