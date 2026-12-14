@@ -119,6 +119,8 @@ export class AudioHapticManager {
     voiceLanguage: 'auto',
     coachStyle: 'standard',
     splitCueMeters: 1000,
+    twsMode: 'with_music',
+    coachVolume: 'normal',
   };
   private capabilities: InternalCapabilities;
 
@@ -260,6 +262,7 @@ export class AudioHapticManager {
           : this.preferences.voiceLanguage ?? 'auto',
       coachStyle:
         nextPrefs.coachStyle === 'chime_only' ||
+        nextPrefs.coachStyle === 'effort_only' ||
         nextPrefs.coachStyle === 'standard' ||
         nextPrefs.coachStyle === 'race'
           ? nextPrefs.coachStyle
@@ -268,7 +271,16 @@ export class AudioHapticManager {
         splitVal === 500 || splitVal === 1000 || splitVal === 2000
           ? splitVal
           : this.preferences.splitCueMeters ?? 1000,
+      twsMode:
+        nextPrefs.twsMode === 'hands_free' || nextPrefs.twsMode === 'with_music'
+          ? nextPrefs.twsMode
+          : this.preferences.twsMode ?? 'with_music',
+      coachVolume:
+        nextPrefs.coachVolume === 'boost' || nextPrefs.coachVolume === 'normal'
+          ? nextPrefs.coachVolume
+          : this.preferences.coachVolume ?? 'normal',
     };
+    this.voicePack.setVolumeMultiplier(this.preferences.coachVolume === 'boost' ? 1.5 : 1.05);
     // Immediately silence active voice if user disables voice or switches to chime_only mid-run
     if (!this.preferences.voiceEnabled || this.preferences.coachStyle === 'chime_only') {
       this.stopAll({ includeMetronome: false });
@@ -499,7 +511,8 @@ export class AudioHapticManager {
         // Avoid piling oscillators onto frozen currentTime (which would burst loudly on later resume)
         return false;
       }
-      playOscillatorNotes(ctx, notes);
+      const gainMult = this.preferences.coachVolume === 'boost' ? 1.4 : 1;
+      playOscillatorNotes(ctx, notes, gainMult);
       return true;
     } catch {
       return false;
@@ -878,8 +891,12 @@ export class AudioHapticManager {
     if (interrupt) {
       this.unlockAudio();
     }
-    const { speech, detail } = buildLiveStatusSpeech(input);
-    const clips = buildLiveStatusClipIds(input);
+    const isEffortOnly = this.preferences.coachStyle === 'effort_only';
+    const effectiveInput: LiveStatusInput = isEffortOnly
+      ? { ...input, currentPaceSecPerKm: null, averagePaceSecPerKm: null }
+      : input;
+    const { speech, detail } = buildLiveStatusSpeech(effectiveInput);
+    const clips = buildLiveStatusClipIds(effectiveInput);
     const { audioPlayed, voiceSpoken } = this.#enqueueCue(
       {
         eventType: 'LIVE_STATUS',
@@ -937,8 +954,19 @@ export class AudioHapticManager {
    */
   dispatch(eventType: WorkoutEvent | string, payload: SpeechPayload = {}): DispatchResult {
     const interrupt = SYSTEM_INTERRUPT_EVENTS.has(eventType);
-    const clips = buildEventClipIds(eventType, payload);
-    const text = buildSpeechText(eventType, payload);
+    const isEffortOnly = this.preferences.coachStyle === 'effort_only';
+    const spokenPayload: SpeechPayload = isEffortOnly
+      ? {
+          ...payload,
+          splitPaceSecPerKm: null,
+          splitPaceLabel: null,
+          averagePaceSecPerKm: null,
+          splitDeltaSec: null,
+          etaFinishSec: null,
+        }
+      : payload;
+    const clips = buildEventClipIds(eventType, spokenPayload);
+    const text = buildSpeechText(eventType, spokenPayload);
     const { audioPlayed, voiceSpoken, vibrated } = this.#enqueueCue(
       {
         eventType,
@@ -950,7 +978,7 @@ export class AudioHapticManager {
       },
       { interrupt }
     );
-    const visualNotice = buildVisualNotice(eventType, payload);
+    const visualNotice = buildVisualNotice(eventType, payload, this.resolveVoicePackLang());
 
     return {
       audioPlayed,

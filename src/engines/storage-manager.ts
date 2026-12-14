@@ -32,6 +32,7 @@ export class StorageManager {
   private lastSavedAtMs: number | null = null;
   private lastError: StorageError | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private initPromise: Promise<StorageStatus> | null = null;
   private persistenceRequested = false;
 
   #enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -65,6 +66,25 @@ export class StorageManager {
   }
 
   async init(): Promise<StorageStatus> {
+    if (this.available && this.db) {
+      return this.getStatus();
+    }
+    if (this.initPromise) {
+      return this.initPromise;
+    }
+    this.initPromise = this.#openDb().finally(() => {
+      this.initPromise = null;
+    });
+    return this.initPromise;
+  }
+
+  async #ensureReady(): Promise<boolean> {
+    if (this.available && this.db) return true;
+    const status = await this.init();
+    return Boolean(status.available && this.db);
+  }
+
+  async #openDb(): Promise<StorageStatus> {
     if (typeof indexedDB === 'undefined') {
       this.available = false;
       this.status = STORAGE_STATUS.UNAVAILABLE;
@@ -130,6 +150,12 @@ export class StorageManager {
         };
       };
 
+      // Mobile browsers (especially iOS Safari) can close idle IDB connections after backgrounding
+      this.db.onclose = () => {
+        this.db = null;
+        this.available = false;
+      };
+
       this.available = true;
       this.status = STORAGE_STATUS.IDLE;
       this.lastError = null;
@@ -171,7 +197,7 @@ export class StorageManager {
     sessionRecord: ActiveSessionRecord,
     bufferedPoints: StoredTrackPoint[] = []
   ): Promise<SaveSnapshotResult> {
-    if (!this.available || !this.db) {
+    if (!(await this.#ensureReady())) {
       return { ok: false, status: this.getStatus() };
     }
 
@@ -306,38 +332,59 @@ export class StorageManager {
   async saveCompletedActivity(
     activityRecord: CompletedActivity
   ): Promise<SaveCompletedResult> {
-    if (!this.available || !this.db) {
+    if (!(await this.#ensureReady())) {
       return { ok: false, status: this.getStatus() };
     }
 
+    const writeOnce = async (): Promise<void> => {
+      if (!this.db) throw new Error('Local database connection unavailable.');
+      const tx = this.db.transaction(
+        [STORES.COMPLETED_ACTIVITIES, STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+        'readwrite'
+      );
+      const txDone = promisifyTransaction(tx);
+      const completedStore = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+      const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
+      const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+      completedStore.put(activityRecord);
+      activeStore.delete('current');
+
+      const index = pointsStore.index('by_session');
+      const keysReq = index.getAllKeys(activityRecord.id);
+      keysReq.onsuccess = () => {
+        const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+        for (const key of keys) {
+          pointsStore.delete(key);
+        }
+      };
+
+      await txDone;
+    };
+
     return this.#enqueue<SaveCompletedResult>(async () => {
-      if (!this.db) {
+      if (!(await this.#ensureReady())) {
         return { ok: false, status: this.getStatus() };
       }
       this.status = STORAGE_STATUS.SAVING;
       try {
-        const tx = this.db.transaction(
-          [STORES.COMPLETED_ACTIVITIES, STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
-          'readwrite'
-        );
-        const txDone = promisifyTransaction(tx);
-        const completedStore = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
-        const activeStore = tx.objectStore(STORES.ACTIVE_SESSION);
-        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
-
-        completedStore.put(activityRecord);
-        activeStore.delete('current');
-
-        const index = pointsStore.index('by_session');
-        const keysReq = index.getAllKeys(activityRecord.id);
-        keysReq.onsuccess = () => {
-          const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
-          for (const key of keys) {
-            pointsStore.delete(key);
+        try {
+          await writeOnce();
+        } catch (firstErr: unknown) {
+          const name = (firstErr as { name?: string } | null)?.name || '';
+          if (name === 'InvalidStateError') {
+            // Reconnect once if mobile browser silently closed the idle IDB handle
+            this.db = null;
+            this.available = false;
+            if (await this.#ensureReady()) {
+              await writeOnce();
+            } else {
+              throw firstErr;
+            }
+          } else {
+            throw firstErr;
           }
-        };
-
-        await txDone;
+        }
         this.status = STORAGE_STATUS.SAVED;
         this.lastSavedAtMs = Date.now();
         this.lastError = null;
@@ -406,7 +453,7 @@ export class StorageManager {
   async listCompletedActivities(
     options?: { includeSegments?: boolean }
   ): Promise<CompletedActivity[]> {
-    if (!this.available || !this.db) return [];
+    if (!(await this.#ensureReady())) return [];
     const includeSegments = options?.includeSegments !== false;
 
     return this.#enqueue<CompletedActivity[]>(async () => {
@@ -414,19 +461,44 @@ export class StorageManager {
       try {
         const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readonly');
         const store = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+        const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
+
+        const normalizeRecord = (act: CompletedActivity): CompletedActivity => ({
+          ...act,
+          segments: includeSegments && Array.isArray(act.segments) ? act.segments : [],
+          activityMode:
+            act.activityMode && validModes.has(act.activityMode)
+              ? act.activityMode
+              : ACTIVITY_MODES.RUN,
+        });
+
+        // Stream via cursor when stripping segments so large histories don't materialize all GPS points in RAM at once
+        if (!includeSegments && typeof store.openCursor === 'function') {
+          const results: CompletedActivity[] = [];
+          await new Promise<void>((resolve, reject) => {
+            const req = store.openCursor();
+            req.onsuccess = () => {
+              const cursor = req.result;
+              if (!cursor) {
+                resolve();
+                return;
+              }
+              const act = cursor.value as CompletedActivity | undefined;
+              if (act && typeof act === 'object' && typeof act.id === 'string') {
+                results.push(normalizeRecord(act));
+              }
+              cursor.continue();
+            };
+            req.onerror = () => reject(req.error || new Error('Cursor read failed'));
+          });
+          return results.sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+        }
+
         const list = await promisifyRequest<CompletedActivity[]>(store.getAll());
         if (!Array.isArray(list)) return [];
-        const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
         return list
           .filter((act): act is CompletedActivity => Boolean(act && typeof act === 'object' && typeof act.id === 'string'))
-          .map((act) => ({
-            ...act,
-            segments: includeSegments && Array.isArray(act.segments) ? act.segments : [],
-            activityMode:
-              act.activityMode && validModes.has(act.activityMode)
-                ? act.activityMode
-                : ACTIVITY_MODES.RUN,
-          }))
+          .map(normalizeRecord)
           .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
       } catch {
         return [];

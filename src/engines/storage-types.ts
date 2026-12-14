@@ -48,7 +48,12 @@ import {
   type PaceGuardrailConfig,
   type WorkoutGoalConfig,
 } from './sportwatch-coach';
-import type { AudioCoachStyle, VoiceCoachLanguage } from './audio-patterns';
+import type {
+  AudioCoachStyle,
+  CoachVolumeLevel,
+  TwsAudioMode,
+  VoiceCoachLanguage,
+} from './audio-patterns';
 
 export const DB_NAME = 'runners_db';
 export const DB_VERSION = 1;
@@ -220,6 +225,8 @@ export interface UserPreferencesRecord {
   voiceLanguage: VoiceCoachLanguage;
   coachStyle: AudioCoachStyle;
   splitCueMeters: 500 | 1000 | 2000;
+  twsMode: TwsAudioMode;
+  coachVolume: CoachVolumeLevel;
   countdownEnabled: boolean;
   daylightMode: boolean;
   focusMetricsMode: boolean;
@@ -351,6 +358,8 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     voiceLanguage: 'auto',
     coachStyle: 'standard',
     splitCueMeters: 1000,
+    twsMode: 'with_music',
+    coachVolume: 'normal',
     countdownEnabled: false,
     daylightMode: false,
     focusMetricsMode: false,
@@ -383,6 +392,7 @@ export function normalizeStoredPreferences(
       : 'auto';
   const coachStyle: AudioCoachStyle =
     saved.coachStyle === 'chime_only' ||
+    saved.coachStyle === 'effort_only' ||
     saved.coachStyle === 'standard' ||
     saved.coachStyle === 'race'
       ? saved.coachStyle
@@ -391,6 +401,10 @@ export function normalizeStoredPreferences(
     saved.splitCueMeters === 500 || saved.splitCueMeters === 1000 || saved.splitCueMeters === 2000
       ? saved.splitCueMeters
       : 1000;
+  const twsMode: TwsAudioMode =
+    saved.twsMode === 'hands_free' ? 'hands_free' : 'with_music';
+  const coachVolume: CoachVolumeLevel =
+    saved.coachVolume === 'boost' ? 'boost' : 'normal';
   const experienceLevel: 'beginner' | 'standard' | 'pro' =
     saved.experienceLevel === 'beginner' ||
     saved.experienceLevel === 'standard' ||
@@ -405,6 +419,8 @@ export function normalizeStoredPreferences(
     voiceLanguage,
     coachStyle,
     splitCueMeters,
+    twsMode,
+    coachVolume,
     countdownEnabled: typeof saved.countdownEnabled === 'boolean' ? saved.countdownEnabled : false,
     daylightMode: typeof saved.daylightMode === 'boolean' ? saved.daylightMode : false,
     focusMetricsMode: typeof saved.focusMetricsMode === 'boolean' ? saved.focusMetricsMode : false,

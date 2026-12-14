@@ -13,6 +13,7 @@ import {
   ACTIVITY_MODES, DEFAULT_RUN_WALK_CONFIG, INTERVAL_PHASES, IntervalGuideEngine, computePhaseSummaryFromSplits,
 } from './interval-guide';
 import { WakeLockController } from './wake-lock';
+import { MediaSessionController } from './media-session-controller';
 import { AutoPauseDetector } from './workout-goals';
 import { ElevationGainTracker } from './gps-elevation';
 import {
@@ -152,6 +153,7 @@ export class WorkoutManager {
   trackPoints: TrackPoint[] = [];
   bufferedPoints: TrackPoint[] = [];
   cachedSegments: RouteSegment[] = [];
+  mediaSession: MediaSessionController;
   routeVersion = 0;
   positionVersion = 0;
 
@@ -176,6 +178,7 @@ export class WorkoutManager {
       });
     this.intervalGuide = new IntervalGuideEngine(DEFAULT_RUN_WALK_CONFIG);
     this.wakeLock = new WakeLockController(() => this.emit());
+    this.mediaSession = new MediaSessionController();
     this.gpsSupported = this.gpsWatcher.isSupported();
     this.gpsPermissionStatus = this.gpsSupported ? 'prompt' : 'unsupported';
     this.isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -407,14 +410,80 @@ export class WorkoutManager {
     return runFlushActiveSnapshot(this as unknown as SessionOpsHost);
   }
 
-  startWorkout(options?: { timerOnly?: boolean }): boolean { return runStartWorkout(this as unknown as TransitionHost, options); }
-  pauseWorkout(isAuto = false): boolean { return runPauseWorkout(this as unknown as TransitionHost, isAuto); }
-  resumeWorkout(isAuto = false): boolean { return runResumeWorkout(this as unknown as TransitionHost, isAuto); }
-  finishWorkout(): boolean { return runFinishWorkout(this as unknown as TransitionHost); }
+  #syncMediaSession(): void {
+    const prefs = this.audioManager.getPreferences();
+    const isHandsFree = prefs.twsMode === 'hands_free';
+    const isActiveState =
+      this.state === WORKOUT_STATES.RECORDING || this.state === WORKOUT_STATES.PAUSED;
+
+    if (!isHandsFree || !isActiveState) {
+      this.mediaSession.deactivate();
+      return;
+    }
+
+    const playbackState = this.state === WORKOUT_STATES.RECORDING ? 'playing' : 'paused';
+    const distKm = (this.movingDistanceMeters / 1000).toFixed(2);
+    const title =
+      this.state === WORKOUT_STATES.PAUSED
+        ? `PACELINE · Paused (${distKm} km)`
+        : this.isTimerOnly
+          ? 'PACELINE · Co-Pilot Active'
+          : `PACELINE · Running (${distKm} km)`;
+
+    if (!this.mediaSession.isActive()) {
+      this.mediaSession.activate(
+        {
+          onPlay: () => {
+            this.resumeWorkout();
+          },
+          onPause: () => {
+            this.pauseWorkout();
+          },
+          onNextTrack: () => {
+            this.announceLiveStatus();
+          },
+          onPreviousTrack: () => {
+            this.recordManualLap();
+          },
+        },
+        { title },
+        playbackState
+      );
+    } else {
+      this.mediaSession.updateState(playbackState, { title });
+    }
+  }
+
+  startWorkout(options?: { timerOnly?: boolean }): boolean {
+    const ok = runStartWorkout(this as unknown as TransitionHost, options);
+    if (ok) this.#syncMediaSession();
+    return ok;
+  }
+  pauseWorkout(isAuto = false): boolean {
+    const ok = runPauseWorkout(this as unknown as TransitionHost, isAuto);
+    if (ok) this.#syncMediaSession();
+    return ok;
+  }
+  resumeWorkout(isAuto = false): boolean {
+    const ok = runResumeWorkout(this as unknown as TransitionHost, isAuto);
+    if (ok) this.#syncMediaSession();
+    return ok;
+  }
+  finishWorkout(): boolean {
+    const ok = runFinishWorkout(this as unknown as TransitionHost);
+    if (ok) this.#syncMediaSession();
+    return ok;
+  }
   recordManualLap(): boolean { return runRecordManualLap(this as unknown as TransitionHost); }
   saveActivity(): Promise<SaveActivityResult> { return runSaveActivity(this as unknown as SessionOpsHost); }
-  discardActivity(): Promise<void> { return runDiscardActivity(this as unknown as SessionOpsHost); }
-  recoverSession(action: RecoveryAction): Promise<void> { return runRecoverSession(this as unknown as SessionOpsHost, action); }
+  async discardActivity(): Promise<void> {
+    await runDiscardActivity(this as unknown as SessionOpsHost);
+    this.#syncMediaSession();
+  }
+  async recoverSession(action: RecoveryAction): Promise<void> {
+    await runRecoverSession(this as unknown as SessionOpsHost, action);
+    this.#syncMediaSession();
+  }
 
   async deleteSavedActivity(activityId: string): Promise<boolean> {
     const ok = await this.storageManager.deleteCompletedActivity(activityId);
@@ -669,6 +738,9 @@ export class WorkoutManager {
     this.userMutatedBeforeInit = true;
     this.audioManager.unlockAudio();
     this.audioManager.setPreferences(partial);
+    if (partial.twsMode !== undefined) {
+      this.#syncMediaSession();
+    }
     this.uiPreferences = {
       countdownEnabled: partial.countdownEnabled ?? this.uiPreferences.countdownEnabled,
       daylightMode: partial.daylightMode ?? this.uiPreferences.daylightMode,
@@ -738,6 +810,7 @@ export class WorkoutManager {
       this.audioManager.stopMetronome?.();
     }
     this.stepCounter.destroy?.();
+    this.mediaSession.destroy();
     void this.wakeLock.release();
     if (this.unbindPlatformListeners) {
       this.unbindPlatformListeners();

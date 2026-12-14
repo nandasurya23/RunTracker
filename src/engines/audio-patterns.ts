@@ -41,7 +41,9 @@ export const WORKOUT_EVENTS = Object.freeze({
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
 
 export type VoiceCoachLanguage = 'auto' | 'id' | 'en';
-export type AudioCoachStyle = 'chime_only' | 'standard' | 'race';
+export type AudioCoachStyle = 'chime_only' | 'effort_only' | 'standard' | 'race';
+export type TwsAudioMode = 'with_music' | 'hands_free';
+export type CoachVolumeLevel = 'normal' | 'boost';
 
 export interface FeedbackPreferences {
   audioEnabled: boolean;
@@ -50,6 +52,8 @@ export interface FeedbackPreferences {
   voiceLanguage?: VoiceCoachLanguage;
   coachStyle?: AudioCoachStyle;
   splitCueMeters?: 500 | 1000 | 2000;
+  twsMode?: TwsAudioMode;
+  coachVolume?: CoachVolumeLevel;
 }
 
 export interface FeedbackCapabilities {

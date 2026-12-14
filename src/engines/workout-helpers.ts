@@ -119,6 +119,17 @@ export function dispatchStructuredCues(
   for (const cue of cues) {
     if (cue.type === 'COUNTDOWN_TICK') {
       audioManager.playCountdownTick(cue.step);
+    } else if (cue.type === 'DISTANCE_APPROACHING') {
+      audioManager.playCountdownTick(1);
+      showBanner(
+        {
+          eventType: 'DISTANCE_APPROACHING',
+          tone: 'info',
+          title: `${cue.remainingMeters}m Left`,
+          detail: 'Prepare for the next phase.',
+        },
+        2500
+      );
     } else if (cue.type === 'PHASE_SWITCH') {
       const ev =
         cue.phase === INTERVAL_PHASES.WARMUP

@@ -327,7 +327,7 @@
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   width: calc(100% + max(var(--space-4), env(safe-area-inset-left)) + max(var(--space-4), env(safe-area-inset-right)));
   margin: auto calc(max(var(--space-4), env(safe-area-inset-right)) * -1) 0 calc(max(var(--space-4), env(safe-area-inset-left)) * -1);
@@ -343,6 +343,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
+  min-width: 0;
   min-height: var(--touch-min);
   padding: 4px 2px;
   border: 0;

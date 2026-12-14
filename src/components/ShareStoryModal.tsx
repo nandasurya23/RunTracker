@@ -29,7 +29,7 @@ const THEME_OPTIONS: ReadonlyArray<{ id: StoryCardTheme; label: string; icon: st
   { id: 'glass', label: 'Glass', icon: 'ri-contrast-drop-2-line' },
   { id: 'polaroid', label: 'Polaroid', icon: 'ri-polaroid-line' },
   { id: 'dark', label: 'Classic', icon: 'ri-moon-clear-line' },
-  { id: 'minimal', label: 'Minimal', icon: 'ri-sparkling-line' },
+  { id: 'minimal', label: 'Minimal', icon: 'ri-layout-line' },
   { id: 'transparent', label: 'Sticker', icon: 'ri-sticky-note-line' },
 ];
 
@@ -39,7 +39,7 @@ export function ShareStoryModal({
   data,
   onClose,
 }: ShareStoryModalProps) {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [theme, setTheme] = useState<StoryCardTheme>(
@@ -53,8 +53,8 @@ export function ShareStoryModal({
 
   useEffect(() => {
     if (!open || !canvasRef.current) return;
-    renderStoryCardCanvas(canvasRef.current, data, theme, bgImg, toneMode, photoSample);
-  }, [open, data, theme, bgImg, toneMode, photoSample]);
+    renderStoryCardCanvas(canvasRef.current, { ...data, lang }, theme, bgImg, toneMode, photoSample);
+  }, [open, data, lang, theme, bgImg, toneMode, photoSample]);
 
   useEffect(() => {
     if (!open) {

@@ -81,6 +81,8 @@ export function FeedbackSettingsSheet({
     voiceLanguage = 'auto',
     coachStyle = 'standard',
     splitCueMeters = 1000,
+    twsMode = 'with_music',
+    coachVolume = 'normal',
   } = snap.feedbackPreferences;
   const caps = snap.feedbackCapabilities;
   const uiPrefs = snap.uiPreferences;
@@ -261,43 +263,72 @@ export function FeedbackSettingsSheet({
                     </label>
                     {voiceEnabled && voiceAvailable && (
                       <div className="setting-inline-stack">
-                        <div className="setting-pill-row" role="group" aria-label="Voice Coach language">
-                          <span className="setting-inline-label">{tr('Voice', 'Suara')}</span>
-                          {(['auto', 'id', 'en'] as const).map((vl) => (
-                            <button
-                              key={vl}
-                              type="button"
-                              className="setting-pill-btn"
-                              aria-pressed={voiceLanguage === vl}
-                              onClick={() => void manager.updateFeedbackPreferences({ voiceLanguage: vl })}
-                            >
-                              {vl === 'auto' ? tr('Auto', 'Otomatis') : vl.toUpperCase()}
-                            </button>
-                          ))}
+                        <div className="setting-control-row" role="group" aria-label="Voice Coach language">
+                          <span className="setting-inline-label">{tr('Voice Language', 'Bahasa Suara')}</span>
+                          <div className="setting-segment-grid">
+                            {(['auto', 'id', 'en'] as const).map((vl) => (
+                              <button
+                                key={vl}
+                                type="button"
+                                className="setting-pill-btn"
+                                aria-pressed={voiceLanguage === vl}
+                                onClick={() => void manager.updateFeedbackPreferences({ voiceLanguage: vl })}
+                              >
+                                {vl === 'auto' ? tr('Auto', 'Otomatis') : vl.toUpperCase()}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="setting-pill-row" role="group" aria-label="Audio Coach style">
-                          <span className="setting-inline-label">{tr('Style', 'Gaya')}</span>
-                          {(
-                            [
-                              ['chime_only', tr('Chime', 'Nada')],
-                              ['standard', tr('Coach', 'Coach')],
-                              ['race', tr('Race+ETA', 'Race+ETA')],
-                            ] as const
-                          ).map(([st, label]) => (
-                            <button
-                              key={st}
-                              type="button"
-                              className="setting-pill-btn"
-                              aria-pressed={coachStyle === st}
-                              onClick={() => void manager.updateFeedbackPreferences({ coachStyle: st })}
-                            >
-                              {label}
-                            </button>
-                          ))}
+                        <div className="setting-control-row" role="group" aria-label="Audio Coach style">
+                          <span className="setting-inline-label">{tr('Coach Style', 'Gaya Panduan')}</span>
+                          <div className="setting-segment-grid">
+                            {(
+                              [
+                                ['chime_only', tr('Chime', 'Nada')],
+                                ['effort_only', tr('Effort', 'Santai')],
+                                ['standard', tr('Coach', 'Coach')],
+                                ['race', tr('Race+ETA', 'Race+ETA')],
+                              ] as const
+                            ).map(([st, label]) => (
+                              <button
+                                key={st}
+                                type="button"
+                                className="setting-pill-btn"
+                                aria-pressed={coachStyle === st}
+                                onClick={() => void manager.updateFeedbackPreferences({ coachStyle: st })}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          {coachStyle === 'effort_only' && (
+                            <span className="setting-desc">
+                              {tr(
+                                'No pace numbers spoken — only distance, phase transitions & breath checks.',
+                                'Tanpa angka pace di suara — hanya jarak, pergantian fase & cek napas.'
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <div className="setting-control-row" role="group" aria-label="Split announcement interval">
+                          <span className="setting-inline-label">{tr('Split Interval', 'Frekuensi Laporan')}</span>
+                          <div className="setting-segment-grid">
+                            {([500, 1000, 2000] as const).map((dist) => (
+                              <button
+                                key={dist}
+                                type="button"
+                                className="setting-pill-btn"
+                                aria-pressed={splitCueMeters === dist}
+                                onClick={() => void manager.updateFeedbackPreferences({ splitCueMeters: dist })}
+                              >
+                                {dist === 500 ? '500m' : dist === 1000 ? '1 KM' : '2 KM'}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                         {offlinePack?.supported && (
-                          <div className="setting-pill-row">
-                            <span className="setting-inline-label">Offline</span>
+                          <div className="setting-control-row">
+                            <span className="setting-inline-label">{tr('Offline Voice Pack', 'Paket Suara Offline')}</span>
                             {offlinePack.ready ? (
                               <span className="setting-desc tabular-nums">
                                 <i className="ri-checkbox-circle-line" aria-hidden="true" />{' '}
@@ -353,21 +384,80 @@ export function FeedbackSettingsSheet({
                         {packError && <div className="setting-desc">{packError}</div>}
                       </div>
                     )}
-                    <div className="setting-inline-stack">
-                      <div className="setting-pill-row" role="group" aria-label="Split announcement interval">
-                        <span className="setting-inline-label">{tr('Split', 'Laporan')}</span>
-                        {([500, 1000, 2000] as const).map((dist) => (
-                          <button
-                            key={dist}
-                            type="button"
-                            className="setting-pill-btn"
-                            aria-pressed={splitCueMeters === dist}
-                            onClick={() => void manager.updateFeedbackPreferences({ splitCueMeters: dist })}
-                          >
-                            {dist === 500 ? '500m' : dist === 1000 ? '1 KM' : '2 KM'}
-                          </button>
-                        ))}
+                  </div>
+
+                  <div className="setting-item-block">
+                    <div className="setting-row-left">
+                      <span className="setting-icon-inline" aria-hidden="true">
+                        <i className="ri-headphone-line" />
+                      </span>
+                      <div className="setting-copy">
+                        <div className="setting-title">{tr('Earbuds & TWS Mode', 'Mode TWS & Earbuds')}</div>
+                        <div className="setting-desc">
+                          {twsMode === 'hands_free'
+                            ? tr(
+                                'Play/Pause = Pause/Resume · Next = Live Status · Prev = Manual Lap. Pauses other music apps while active.',
+                                'Play/Pause = Jeda/Lanjut · Next = Cek Status · Prev = Lap Manual. Akan menjeda musik lain selama aktif.'
+                              )
+                            : tr(
+                                'Coach cues play alongside Spotify/music; earbud buttons keep controlling your music.',
+                                'Suara coach jalan bareng Spotify/musik; tombol TWS tetap mengontrol lagu.'
+                              )}
+                        </div>
                       </div>
+                    </div>
+                    <div className="setting-segment-grid-2" role="group" aria-label={tr('Earbuds mode', 'Mode TWS')}>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        aria-pressed={twsMode === 'with_music'}
+                        onClick={() => void manager.updateFeedbackPreferences({ twsMode: 'with_music' })}
+                      >
+                        {tr('With Music', 'Bareng Musik')}
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        aria-pressed={twsMode === 'hands_free'}
+                        onClick={() => void manager.updateFeedbackPreferences({ twsMode: 'hands_free' })}
+                      >
+                        {tr('Earbuds Control', 'Kontrol TWS')}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="setting-item-block">
+                    <div className="setting-row-left">
+                      <span className="setting-icon-inline" aria-hidden="true">
+                        <i className="ri-volume-vibrate-line" />
+                      </span>
+                      <div className="setting-copy">
+                        <div className="setting-title">{tr('Coach Voice Volume', 'Volume Suara Coach')}</div>
+                        <div className="setting-desc">
+                          {tr(
+                            'Use Boosted so spoken cues stay clear over upbeat music or street noise.',
+                            'Pilih Lantang agar suara panduan tetap jelas di atas musik atau bising jalanan.'
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="setting-segment-grid-2" role="group" aria-label={tr('Coach voice volume', 'Volume suara coach')}>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        aria-pressed={coachVolume === 'normal'}
+                        onClick={() => void manager.updateFeedbackPreferences({ coachVolume: 'normal' })}
+                      >
+                        {tr('Normal', 'Normal')}
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        aria-pressed={coachVolume === 'boost'}
+                        onClick={() => void manager.updateFeedbackPreferences({ coachVolume: 'boost' })}
+                      >
+                        {tr('Boosted', 'Lantang')}
+                      </button>
                     </div>
                   </div>
 
@@ -439,7 +529,7 @@ export function FeedbackSettingsSheet({
                                 aria-pressed={metronome.spm === suggestedSpm}
                                 onClick={() => void manager.updateMetronome({ spm: suggestedSpm })}
                               >
-                                <i className="ri-magic-line" aria-hidden="true" />{' '}
+                                <i className="ri-equalizer-line" aria-hidden="true" />{' '}
                                 {tr(
                                   `Match pace ${formatPaceShort(refPace)}/km → ${suggestedSpm} SPM`,
                                   `Sesuaikan pace ${formatPaceShort(refPace)}/km → ${suggestedSpm} SPM`

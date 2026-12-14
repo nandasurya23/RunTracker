@@ -16,7 +16,7 @@ function escapeXml(str: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
-function trimSegmentsForPrivacy(
+export function trimSegmentsForPrivacy(
   segments: ReadonlyArray<StoredRouteSegment>,
   trimMeters: number
 ): StoredRouteSegment[] {

@@ -10,7 +10,14 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
-import { computeRecoveryInsight } from '@/lib/activity-analytics';
+import {
+  computeNextRunRecommendation,
+  loadTrainingPlan,
+  saveTrainingPlan,
+  type NextRunApplyAction,
+  type UserTrainingPlanConfig,
+} from '@/lib/training-plan';
+import { INTERVAL_WORKOUT_PRESETS } from '@/engines/structured-guide';
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
 import { decodeCustomWorkoutFromSearch } from '@/engines/structured-guide';
@@ -35,6 +42,10 @@ const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
 
 const WelcomeGuideModal = dynamic(() => import('@/components/WelcomeGuideModal').then((m) => m.WelcomeGuideModal), { ssr: false });
 const FeedbackSettingsSheet = dynamic(() => import('@/components/FeedbackSettingsSheet').then((m) => m.FeedbackSettingsSheet), { ssr: false });
+const TrainingPlanSheet = dynamic(
+  () => import('@/components/TrainingPlanSheet').then((m) => m.TrainingPlanSheet),
+  { ssr: false }
+);
 const RunWalkSheet = dynamic(() => import('@/components/RunWalkSheet').then((m) => m.RunWalkSheet), { ssr: false });
 const StructuredSetupSheet = dynamic(() => import('@/components/StructuredSetupSheet').then((m) => m.StructuredSetupSheet), { ssr: false });
 const SavedHistorySheet = dynamic(() => import('@/components/SavedHistorySheet').then((m) => m.SavedHistorySheet), { ssr: false });
@@ -120,6 +131,9 @@ export function RecordingShell() {
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
   const [recoveryNoticeDismissed, setRecoveryNoticeDismissed] = useState(false);
+  const [trainingPlan, setTrainingPlan] = useState<UserTrainingPlanConfig>(() => loadTrainingPlan());
+  const [planSheetOpen, setPlanSheetOpen] = useState(false);
+  const [appliedHint, setAppliedHint] = useState(false);
 
   const historyVer = snap?.historyVersion ?? 0;
   useEffect(() => {
@@ -129,15 +143,52 @@ export function RecordingShell() {
   const isPreRunHome =
     snap?.state === WORKOUT_STATES.IDLE || snap?.state === WORKOUT_STATES.READY;
   const savedActs = snap?.savedActivities;
-  const preRunRecovery = useMemo(
-    () => (isPreRunHome && savedActs ? computeRecoveryInsight(savedActs) : null),
-    [isPreRunHome, savedActs]
+  const experienceLevel = snap?.uiPreferences?.experienceLevel ?? 'standard';
+  const nextRunRec = useMemo(
+    () =>
+      isPreRunHome && savedActs
+        ? computeNextRunRecommendation(savedActs, trainingPlan, experienceLevel)
+        : null,
+    [isPreRunHome, savedActs, trainingPlan, experienceLevel]
   );
-  const showPreRunRecovery =
-    isPreRunHome &&
-    !recoveryNoticeDismissed &&
-    preRunRecovery !== null &&
-    (preRunRecovery.tone === 'rest' || preRunRecovery.tone === 'caution');
+  const showNextRunCard = isPreRunHome && !recoveryNoticeDismissed && nextRunRec !== null;
+
+  const handleUpdateTrainingPlan = useCallback((next: UserTrainingPlanConfig) => {
+    setTrainingPlan(next);
+    saveTrainingPlan(next);
+  }, []);
+
+  const handleApplyNextRun = useCallback(
+    async (action: NextRunApplyAction) => {
+      if (!manager) return;
+      await manager.setActivityMode(action.activityMode);
+      if (action.runWalkConfig) {
+        await manager.updateRunWalkConfig(action.runWalkConfig);
+      }
+      if (action.intervalPresetId) {
+        const preset = (INTERVAL_WORKOUT_PRESETS as Record<string, Partial<Parameters<typeof manager.updateIntervalConfig>[0]> | undefined>)[
+          action.intervalPresetId
+        ];
+        if (preset) {
+          await manager.updateIntervalConfig({ ...preset });
+        }
+      }
+      if (action.goalConfig) {
+        await manager.updateWorkoutGoal({
+          type: action.goalConfig.type,
+          ...(action.goalConfig.targetDistanceMeters
+            ? { targetDistanceKm: action.goalConfig.targetDistanceMeters / 1000 }
+            : {}),
+          ...(action.goalConfig.targetDurationSec
+            ? { targetDurationMin: Math.max(1, Math.round(action.goalConfig.targetDurationSec / 60)) }
+            : {}),
+        });
+      }
+      setAppliedHint(true);
+      setTimeout(() => setAppliedHint(false), 2200);
+    },
+    [manager]
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -221,11 +272,11 @@ export function RecordingShell() {
     setGuideIsFirstRun(false);
     try { window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1'); } catch { /* ignore */ }
   }, []);
-  const selectRecordTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); }, []);
-  const selectRouteTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, []);
-  const selectActivityTab = useCallback(() => { setRouteBuilderOpen(false); setGuideOpen(false); setSettingsOpen(false); setHistoryOpen(true); }, []);
-  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setGuideIsFirstRun(false); setGuideOpen(true); }, []);
-  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsInitialTab('audio'); setSettingsOpen(true); }, []);
+  const selectRecordTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); }, []);
+  const selectRouteTab = useCallback(() => { setHistoryOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setSharedRouteInitial(null); setRouteBuilderOpen(true); }, []);
+  const selectActivityTab = useCallback(() => { setRouteBuilderOpen(false); setGuideOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setHistoryOpen(true); }, []);
+  const selectGuideTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setSettingsOpen(false); setPlanSheetOpen(false); setGuideIsFirstRun(false); setGuideOpen(true); }, []);
+  const selectSettingsTab = useCallback(() => { setRouteBuilderOpen(false); setHistoryOpen(false); setGuideOpen(false); setPlanSheetOpen(false); setSettingsInitialTab('audio'); setSettingsOpen(true); }, []);
   const openCoachSettings = useCallback((tab: 'audio' | 'workout') => {
     setRouteBuilderOpen(false);
     setHistoryOpen(false);
@@ -291,7 +342,7 @@ export function RecordingShell() {
 
   const anyModalOpen = Boolean(
     guideOpen || routeBuilderOpen || settingsOpen || lapsOpen || historyOpen ||
-    runWalkSheetOpen || structuredSheetOpen || confirmConfig ||
+    runWalkSheetOpen || structuredSheetOpen || planSheetOpen || confirmConfig ||
     snap?.pendingRecovery || snap?.state === WORKOUT_STATES.FINISHED || detailActivityId
   );
 
@@ -313,6 +364,7 @@ export function RecordingShell() {
       else if (routeBuilderOpen) { setRouteBuilderOpen(false); setSharedRouteInitial(null); }
       else if (runWalkSheetOpen) setRunWalkSheetOpen(false);
       else if (structuredSheetOpen) setStructuredSheetOpen(false);
+      else if (planSheetOpen) setPlanSheetOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (lapsOpen) setLapsOpen(false);
       else if (historyOpen) setHistoryOpen(false);
@@ -328,6 +380,7 @@ export function RecordingShell() {
     routeBuilderOpen,
     runWalkSheetOpen,
     structuredSheetOpen,
+    planSheetOpen,
     settingsOpen,
     lapsOpen,
     historyOpen,
@@ -458,27 +511,71 @@ export function RecordingShell() {
           </button>
         </div>
 
-        <div className="warning-strip" hidden={!showPreRunRecovery}>
-          <i
-            className={
-              preRunRecovery?.tone === 'rest' ? 'ri-heart-pulse-line' : 'ri-alert-line'
-            }
-            aria-hidden="true"
-          />
-          <span>
-            {preRunRecovery
-              ? `${tr(preRunRecovery.titleEn, preRunRecovery.titleId)} — ${tr(preRunRecovery.detailEn, preRunRecovery.detailId)}`
-              : ''}
-          </span>
-          <button
-            type="button"
-            className="banner-close"
-            aria-label={tr('Dismiss recovery notice', 'Tutup saran pemulihan')}
-            onClick={() => setRecoveryNoticeDismissed(true)}
-          >
-            <i className="ri-close-line" aria-hidden="true" />
-          </button>
-        </div>
+        {showNextRunCard && nextRunRec && (
+          <div className={`next-run-card tone-${nextRunRec.tone}`}>
+            <div className="next-run-head">
+              <span className="next-run-badge">
+                <i
+                  className={
+                    nextRunRec.tone === 'rest'
+                      ? 'ri-heart-pulse-line'
+                      : nextRunRec.tone === 'caution'
+                        ? 'ri-alert-line'
+                        : 'ri-compass-3-line'
+                  }
+                  aria-hidden="true"
+                />
+                <span>{tr(nextRunRec.badgeEn, nextRunRec.badgeId)}</span>
+              </span>
+              <div className="next-run-head-right">
+                {nextRunRec.weekProgressEn && (
+                  <span className="next-run-progress tabular-nums">
+                    {tr(nextRunRec.weekProgressEn, nextRunRec.weekProgressId || nextRunRec.weekProgressEn)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="banner-close"
+                  aria-label={tr('Hide next run suggestion', 'Sembunyikan saran latihan')}
+                  onClick={() => setRecoveryNoticeDismissed(true)}
+                >
+                  <i className="ri-close-line" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="next-run-title">{tr(nextRunRec.titleEn, nextRunRec.titleId)}</div>
+            <div className="next-run-desc">{tr(nextRunRec.detailEn, nextRunRec.detailId)}</div>
+            <div className="next-run-actions">
+              {nextRunRec.applyAction && (
+                <button
+                  type="button"
+                  className="setting-pill-btn"
+                  aria-pressed={appliedHint}
+                  onClick={() => void handleApplyNextRun(nextRunRec.applyAction!)}
+                >
+                  <i className={appliedHint ? 'ri-check-line' : 'ri-play-circle-line'} aria-hidden="true" />
+                  <span>
+                    {appliedHint
+                      ? tr('Applied!', 'Diterapkan!')
+                      : tr(nextRunRec.applyLabelEn || 'Apply', nextRunRec.applyLabelId || 'Terapkan')}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="setting-pill-btn"
+                onClick={() => setPlanSheetOpen(true)}
+              >
+                <i className="ri-calendar-schedule-line" aria-hidden="true" />
+                <span>
+                  {trainingPlan.planId === 'none'
+                    ? tr('Set Plan', 'Atur Program')
+                    : tr('Change Plan', 'Ubah Program')}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="warning-strip" hidden={!warningText}>
           <i className="ri-alert-line" aria-hidden="true" />
@@ -621,6 +718,14 @@ export function RecordingShell() {
         />
       )}
       {lapsOpen && <LapListDrawer open onClose={() => setLapsOpen(false)} snap={snap} />}
+      {planSheetOpen && (
+        <TrainingPlanSheet
+          open
+          plan={trainingPlan}
+          onSelectPlan={handleUpdateTrainingPlan}
+          onClose={() => setPlanSheetOpen(false)}
+        />
+      )}
       {runWalkSheetOpen && (
         <RunWalkSheet
           open

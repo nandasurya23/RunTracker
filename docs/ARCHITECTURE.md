@@ -1,14 +1,14 @@
 # Technical Architecture Document
-## PACELINE — Mobile-First PWA GPS Running Tracker (V3.0)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.0)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 3.0 (GPS Engine 3.0 — Run, Walk, Run-Walk, Interval & Tempo) |
+| **Versi Dokumen** | 4.0 (GPS Engine 3.0 + Audio Coach V4 + Coaching Intelligence) |
 | **Sumber Kebenaran Utama** | [docs/PRD.md](./PRD.md) |
 | **Status** | Production Implementation Reference (Synced with Codebase) |
-| **Tanggal** | 10 Desember 2026 |
-| **Platform Target** | Mobile Web Browser & PWA (Android Chrome & iOS Safari / Standalone PWA) |
-| **Fokus Fase** | GPS Engine 3.0 (ENU Kalman, Signal/Motion FSM, Dual Telemetry), Multi-Mode & Offline Resilience |
+| **Tanggal** | 14 Desember 2026 |
+| **Platform Target** | Mobile Web Browser & Installable PWA (Android Chrome & iOS Safari) |
+| **Fokus Fase** | GPS Engine 3.0, Audio Coach V4 (Offline Neural ID/EN), Mode Co-Pilot, Coaching Intelligence & IndexedDB Cursor |
 
 ---
 
@@ -18,7 +18,7 @@
 
 Berdasarkan [docs/PRD.md](./PRD.md), arsitektur sistem dirancang dengan prinsip utama berikut:
 
-1. **Headless Core Engines Terpisah dari React UI**: Seluruh logika bisnis (*GPS filtering*, kalkulasi jarak/pace/lap, state machine sesi lari, manajemen audio/haptik, persistensi IndexedDB, dan kontrol MapLibre) berada di modul TypeScript murni yang independen dari siklus *render* React.
+1. **Headless Core Engines Terpisah dari React UI**: Seluruh logika bisnis (*GPS filtering*, kalkulasi jarak/pace/lap, state machine sesi lari, manajemen audio/voice pack/metronom/haptik, persistensi IndexedDB, dan rendering peta Canvas 2D) berada di modul TypeScript murni yang independen dari siklus *render* React.
 2. **Offline-First & Zero Backend Dependency**: Tidak ada ketergantungan pada server backend, autentikasi, atau API eksternal untuk merekam, menghitung, maupun menyimpan aktivitas. Ketergantungan jaringan hanya bersifat opsional untuk pemuatan *raster/vector map tiles* OpenStreetMap.
 3. **Minimal Dependency Budget**: Memakai API standar browser (*Geolocation*, *IndexedDB*, *Web Audio*, *SpeechSynthesis*, *Vibration*, *Screen Wake Lock*) dengan *wrapper* TypeScript tipis tanpa menambahkan pustaka berat (tanpa Redux/Zustand, tanpa Dexie/ORM, tanpa Turf.js, tanpa Axios).
 4. **Foreground-Active Priority & Crash Resilience**: Fokus pada keandalan perekaman selama halaman aktif di layar, disertai *Screen Wake Lock* (bila didukung) dan penyimpanan *append-only* berkala ke IndexedDB untuk pemulihan setelah *refresh* atau gangguan yang dapat dipulihkan.
@@ -71,7 +71,7 @@ flowchart TD
         AudioAPI["Web Audio and SpeechSynthesis API"]
         VibAPI["Vibration API"]
         IDB["IndexedDB (runners_db)"]
-        MapLibre["MapLibre GL JS WebGL Canvas"]
+        Canvas2D["HTML5 Canvas 2D (RouteCanvasRenderer)"]
     end
 
     subgraph External["Optional Online Resource"]
@@ -94,8 +94,8 @@ flowchart TD
     FeedbackMgr --> AudioAPI
     FeedbackMgr --> VibAPI
     StorageMgr --> IDB
-    MapMgr --> MapLibre
-    MapLibre -. "Best-effort tiles (non-blocking)" .-> OSM
+    MapMgr --> Canvas2D
+    Canvas2D -. "Best-effort tiles (non-blocking)" .-> OSM
 ```
 
 ---
@@ -121,17 +121,16 @@ Arsitektur komponen memisahkan **UI tipis (stateless/presentational + subscriber
 4. **`D. Local Storage Manager` (`src/engines/storage/`)**
    - Mengelola koneksi tunggal IndexedDB (`runners_db`) dengan *serialized transaction queue*.
    - Menangani *periodic auto-save* berbasis *dirty flag* & *buffer* titik GPS baru (*append-only*), penulisan segera pada transisi penting, pemulihan sesi tertunda (*pending recovery*) saat startup, penyimpanan transaksi atomik untuk *Save Activity*, dan verifikasi integritas data.
-5. **`E. Map Manager` (`src/engines/map/`)**
-   - Membungkus instance `maplibregl.Map` secara imperatif di luar React.
-   - Mengelola GeoJSON `Source` untuk garis rute multi-segmen (`MultiLineString` / segmen terpisah per sesi jeda-lanjut dan per fase `Run` / `Walk` / `Cool Down`) serta titik posisi pelari + lingkaran radius akurasi GPS.
-   - Menerapkan *throttling* pembaruan kamera/sumber agar *frame rate* tetap stabil tanpa memicu *re-render* React atau mengulang pemuatan gaya peta.
-6. **`F. Step Counter Engine` (`prototype/step-counter.js`)**
+5. **`E. Route Canvas Renderer` (`src/lib/route-canvas.ts`, `route-geometry.ts`)**
+   - Merender peta Web Mercator secara imperatif di HTML5 Canvas 2D di luar siklus React (*zero external map SDK dependency*).
+   - Mengelola garis rute multi-segmen (terpisah per sesi jeda-lanjut dan berwarna per fase `Run` / `Walk` / `Cool Down`), *world-pixel Ramer-Douglas-Peucker cache*, titik posisi pelari + lingkaran radius akurasi GPS, serta *grid + scale bar* bersih saat offline.
+   - Otomatis menjeda redraw saat OLED Touch Lock aktif untuk menghemat CPU/GPU/baterai.
+6. **`F. Step Counter Engine` (`src/engines/step-counter.ts`)**
    - Membaca `DeviceMotionEvent` (`accelerationIncludingGravity` 3-sumbu) pada mode `Walk`.
-   - Menghitung magnitudo $\sqrt{a_x^2 + a_y^2 + a_z^2}$, menerapkan *low-pass baseline filter* untuk membuang komponen gravitasi statis, serta deteksi puncak dinamis dengan ambang batas (`>= 1.15 m/s^2`) dan *refractory window* (`>= 280 ms`) agar goyangan acak tidak terhitung ganda.
+   - Menghitung magnitudo $\sqrt{a_x^2 + a_y^2 + a_z^2}$, menerapkan *dt-adaptive low-pass baseline filter* (60Hz) untuk membuang komponen gravitasi statis, serta deteksi puncak dinamis dengan ambang batas dan *refractory window* agar goyangan acak tidak terhitung ganda.
    - Hanya menghitung saat state `RECORDING`, menangani izin eksplisit iOS (`DeviceMotionEvent.requestPermission()`), dan menandai `sensorConfirmed = false` hingga sampel akselerometer nyata diterima (mengembalikan status jujur `--` / `Sensor N/A` pada desktop/browser tanpa sensor gerak).
-7. **`G. Interval Guide Engine` (`prototype/interval-guide.js`)**
-   - Mengelola siklus fase `RUN` ↔ `WALK` → `COOLDOWN` → `COMPLETE` berbasis **`movingTimeMs`** (otomatis membeku saat `PAUSED` dan lanjut presisi saat `RESUME`).
-   - Memicu *cue* hitungan mundur `3-2-1` menjelang pergantian fase, transisi fase otomatis, *halfway cool down cue* (jika durasi cool down $\ge 2$ menit), pemicu manual `triggerCooldownNow()`, serta pencatatan **Interval Splits** (durasi, jarak, pace per fase) yang terpisah dari *Auto Lap 1 KM*.
+7. **`G. Interval, Structured & Sportwatch Coach Engines` (`src/engines/interval-guide.ts`, `structured-guide.ts`, `sportwatch-coach.ts`, `cadence-metronome.ts`, `virtual-pacer.ts`)**
+   - Mengelola siklus fase `RUN` ↔ `WALK` → `COOLDOWN` → `COMPLETE` berbasis **`movingTimeMs`** (termasuk 6 tahap progresi 0→5K dengan rem pengaman cedera/jeda >14 hari), interval waktu & jarak (`400m`/`800m`/`1K` + cue peringatan **50 m terakhir**), Tempo (`±15 dtk/km`, adaptif terhadap konteks `Panas`/`Lelah`), Pace Guardrail & kalibrasi zona 5K, Workout Goal + ETA finis, serta **Cadence Metronome** yang otomatis jeda saat fase Jalan/Istirahat/Pendinginan.
    - Mendukung `serialize()` / `restore()` penuh untuk pemulihan setelah *refresh*.
 
 ### 2.2 Hirarki Komponen UI (Single-Screen Mobile-First)
@@ -202,7 +201,7 @@ sequenceDiagram
     participant Geo as "Geolocation API"
     participant GPS as "GPS Recording Engine"
     participant WSM as "Workout State Manager"
-    participant MAP as "Map Manager (MapLibre)"
+    participant MAP as "Route Canvas Renderer (Canvas 2D)"
     participant AHM as "Audio and Haptic Manager"
     participant LSM as "Local Storage Manager (IDB)"
     participant UI as "React UI (useSyncExternalStore)"
@@ -595,8 +594,8 @@ Prinsip utama penanganan galat: **kegagalan fitur sekunder tidak boleh menghenti
 | **Audio & Haptic** | `SpeechSynthesis` kosong / suara offline tidak tersedia | `getVoices().length === 0` atau event `onerror` | Catat status degradasi, tetap jalankan nada *Web Audio* (jika aktif) + *fallback* visual banner; jangan pernah melempar *unhandled exception*. |
 | **Audio & Haptic** | `Vibration API` tidak didukung (mis. iOS Safari) | `!('vibrate' in navigator)` | Tandai toggle *Vibration* sebagai *Tidak didukung di perangkat ini* di UI pengaturan dan gunakan *fallback* visual singkat. |
 | **Wake Lock** | Permintaan ditolak (baterai lemah/hemat daya OS) atau dilepas otomatis saat pindah tab | `wakeLock.request` *reject* / event `release` | Tidak menghentikan perekaman; tampilkan catatan informatif non-intrusif agar layar tetap dijaga menyala, dan otomatis coba akuisisi ulang saat `visibilitychange` kembali `visible`. |
-| **Map Manager** | Gagal memuat *map tiles* (offline) | Event `error` pada MapLibre untuk permintaan tile | Tangani event error tile secara tenang (*suppress fatal crash*), biarkan kanvas menampilkan latar netral bersih beserta garis rute (*polyline*) dan posisi pelari secara penuh. |
-| **Map Manager** | WebGL tidak didukung / *WebGL context lost* | `webglcontextlost` atau error inisialisasi MapLibre | Hentikan *map rendering* sementara dan tampilkan pesan ringan pada area peta, sementara seluruh panel metrik dan perekaman GPS terus berjalan normal. |
+| **Route Canvas** | Gagal memuat *map tiles* (offline) | Event `onerror` pada pemuatan tile OSM | Tangani error tile secara tenang (*suppress fatal crash*), biarkan kanvas menampilkan *grid* bersih + *scale bar* beserta garis rute (*polyline*) dan posisi pelari secara penuh. |
+| **Route Canvas** | Mode Co-Pilot (tanpa GPS) atau 0 titik rute | `coPilotMode === true` atau `totalRoutePoints === 0` | Tidak menunggu sinyal GPS; ringkasan & Story card menyembunyikan kotak peta kosong dan menonjolkan **Moving Time** sebagai angka utama. |
 
 ---
 
@@ -612,14 +611,13 @@ Prinsip utama penanganan galat: **kegagalan fitur sekunder tidak boleh menghenti
 | **SpeechSynthesis API** | Didukung (termasuk suara lokal & jaringan) | Didukung (sering terikat *mute/silent switch* fisik iPhone) | Didukung | Didukung | Prioritaskan suara lokal (`localService: true`) + antrean + fallback. |
 | **Vibration API** | Didukung penuh | **Tidak didukung** (`navigator.vibrate` tidak ada) | **Tidak didukung** | Bervariasi (umumnya *no-op* di desktop) | Deteksi kapabilitas; nonaktifkan/tandai jujur di UI + fallback visual. |
 | **Screen Wake Lock API** | Didukung penuh (Chrome 84+) | Didukung (mulai iOS 16.4+) | Didukung sebagian (ada catatan *bug* historis di mode standalone versi iOS tertentu) | Didukung | *Feature detection*, *re-acquire* saat `visibilitychange`, + fallback pesan. |
-| **WebGL (MapLibre GL JS)** | Didukung penuh | Didukung penuh | Didukung penuh | Didukung penuh | Penanganan *context lost* & fallback tile offline (prototype memakai Canvas 2D Web Mercator ringan). |
+| **HTML5 Canvas 2D (Route Map)** | Didukung penuh | Didukung penuh | Didukung penuh | Didukung penuh | Rendering Web Mercator tanpa dependensi WebGL eksternal; fallback *grid + scale bar* otomatis saat offline. |
 | **DeviceMotionEvent (Steps di Walk)** | Didukung (butuh HTTPS, halaman aktif) | Didukung (wajib `requestPermission()` via klik tombol) | Didukung (wajib `requestPermission()`) | Umumnya **tidak ada** akselerometer | Hanya hitung saat `RECORDING`; tunggu konfirmasi sampel nyata sebelum menampilkan angka, atau tampilkan `--` (`Sensor N/A`) secara jujur. |
 
-### 8.1b Strategi Antrean Suara (*Speech Queue* & Talk Test)
-- Event berurutan (`Kilometer Completed`, transisi fase `PHASE_RUN` / `PHASE_WALK` / `PHASE_COOLDOWN` / `COOLDOWN_HALFWAY`, dan `BREATH_CHECK`) dimasukkan ke `speechQueue` dengan jeda nada Web Audio + `140ms` sehingga pengumuman tidak saling memotong.
-- Event mendesak (`WORKOUT_PAUSED`, `WORKOUT_RESUMED`, `WORKOUT_FINISHED`, countdown ticks `3-2-1`, dan `testFeedback`) mengosongkan antrean dan membatalkan suara yang sedang aktif agar respons instan.
-- Dilengkapi *watchdog timer* (`9000 ms`) untuk mencegah antrean macet apabila event `onend` `SpeechSynthesis` gagal terpanggil pada browser tertentu.
-- **Kalimat Bahasa Inggris (`en-US`) Ultra-Singkat & Jelas**: Seluruh pengumuman suara menggunakan frasa Bahasa Inggris sehari-hari yang pendek (`selectBestEnglishVoice` memprioritaskan suara natural/lokal dan memfilter suara *novelty* OS) agar artikulasi selalu jelas saat berlari tanpa bergantung pada *TTS pack* Bahasa Indonesia.
+### 8.1b Strategi Antrean Suara (*Audio Coach V4* — Neural Voice Pack, Priority Queue & Bilingual)
+- **Offline Neural Voice Packs (`ID` & `EN`)** (`src/engines/audio-voice-pack.ts`, `public/audio/`): Memutar klip suara neural (Bahasa Indonesia & Inggris) berbasis Web Audio *buffer concatenation* dengan *sample-accurate silence trimming* dan caching offline via Service Worker.
+- **Priority Queue**: Event berurutan (`Kilometer Completed`, transisi fase, `DISTANCE_APPROACHING`, `BREATH_CHECK`, `PACER_UPDATE`) masuk antrean terurut prioritas sehingga tidak saling memotong; event kontrol (`WORKOUT_PAUSED`, `WORKOUT_RESUMED`, `WORKOUT_FINISHED`, countdown `3-2-1`) memotong segera agar respons instan.
+- **Fallback Berlapis**: Jika Voice Pack belum diunduh/gagal, sistem fallback ke `SpeechSynthesis` (dengan filter suara robotik + *watchdog timer*) → nada Web Audio → **visual banner lokal (ID & EN)**.
 
 ### 8.2 Dokumentasi Keterbatasan Platform (Wajib Diketahui Tim & Pengguna)
 
@@ -652,9 +650,8 @@ Meskipun MVP V1 tidak memiliki backend maupun akun pengguna, data lokasi (*GPS t
    - Geolocation API dan Screen Wake Lock API diblokir oleh browser modern pada konteks non-HTTPS (kecuali `localhost` untuk pengembangan). Deployment produksi wajib menggunakan **HTTPS** penuh dengan header `Strict-Transport-Security` (HSTS).
 2. **Content Security Policy (CSP) & Header Keamanan**:
    - Terapkan `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, dan `Permissions-Policy` yang hanya mengizinkan `geolocation=(self)` serta `screen-wake-lock=(self)`.
-   - Untuk mendukung **MapLibre GL JS** secara aman tanpa melonggarkan eksekusi skrip sembarangan:
-     - `worker-src 'self' blob:` (diperlukan oleh *WebGL worker* MapLibre).
-     - `img-src 'self' data: blob: <origin-tile-OSM>` dan `connect-src 'self' <origin-tile-OSM>`.
+   - Untuk mendukung *tile* peta dan *snap-to-road* opsional secara aman tanpa melonggarkan eksekusi skrip:
+     - `img-src 'self' data: blob: <origin-tile-OSM>` dan `connect-src 'self' <origin-tile-OSM> <origin-OSRM>`.
      - Hindari `unsafe-eval` dan batasi `script-src` seminimal mungkin sesuai build Next.js.
 3. **Privasi Data Lokasi (Local-Only Guarantee)**:
    - Koordinat GPS pengguna tidak pernah dikirim ke server aplikasi maupun layanan analitik pihak ketiga.
@@ -689,7 +686,7 @@ Strategi pengujian dirancang berjenjang dari fungsi matematika murni hingga uji 
 
 ### 10.3 E2E & Offline Resilience Testing
 - Mensimulasikan sesi lari lengkap di browser *headless* mobile viewport (`390×844`): izin GPS diberikan → *Start* → injeksi *mock geolocation stream* melintasi >1.0 km → *offline network mode* diaktifkan → *Pause* & *Resume* → *Finish* → *Save Activity*.
-- Memverifikasi bahwa saat jaringan diputus di tengah lari: tidak ada error fatal dari MapLibre tile, garis rute tetap tergambar, notifikasi event lokal terpanggil, *auto-save* berjalan, dan setelah *reload* halaman (dalam skenario uji lokal) sesi terpulihkan dengan utuh.
+- Memverifikasi bahwa saat jaringan diputus di tengah lari: tidak ada error fatal dari pemuatan tile OSM, garis rute tetap tergambar di atas grid bersih, notifikasi event lokal terpanggil, *auto-save* berjalan, dan setelah *reload* halaman sesi terpulihkan dengan utuh.
 
 ### 10.4 Real-Device Field Testing Protocol
 - Pengujian lapangan wajib pada minimal **1 perangkat Android (Chrome)** dan **1 perangkat iPhone (iOS Safari)** di luar ruangan (langit terbuka & area urban ringan):
@@ -698,19 +695,20 @@ Strategi pengujian dirancang berjenjang dari fungsi matematika murni hingga uji 
 
 ---
 
-## 11. Folder Structure (Actual Codebase — V3.0)
+## 11. Folder Structure (Actual Codebase — V4.0)
 
-Struktur direktori aktual berbasis **Next.js App Router** dengan pemisahan tegas antara lapisan UI (`app/`, `components/`, `hooks/`) dan modul *headless* (`engines/`, `lib/`):
+Struktur direktori aktual berbasis **Next.js 16 App Router + React 19** dengan pemisahan tegas antara lapisan UI (`app/`, `components/`, `hooks/`) dan modul *headless* (`engines/`, `lib/`):
 
 ```text
 RunTracker/
 ├── docs/
-│   ├── PRD.md                                  # Dokumen kebutuhan produk
-│   ├── ARCHITECTURE.md                         # Dokumen arsitektur teknis (GPS Engine 3.0)
-│   └── UI-UX.md                                # Panduan desain UI/UX
+│   ├── PRD.md                                  # PRD V4.0 (Positioning, Fitur & Batasan)
+│   ├── ARCHITECTURE.md                         # Dokumen arsitektur teknis V4.0
+│   └── UI-UX.md                                # Spesifikasi UI/UX V4.0
 ├── public/
+│   ├── audio/                                  # Offline Neural Voice Packs (ID & EN) + manifest.json
 │   ├── manifest.webmanifest                    # PWA manifest
-│   └── sw.js                                   # Service Worker (paceline-v6, Network-First navigasi)
+│   └── sw.js                                   # Service Worker (offline app shell & audio cache)
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx, page.tsx, error.tsx     # Static shell, viewport, error boundary
@@ -721,52 +719,50 @@ RunTracker/
 │   │   ├── gps-math.ts                         # Haversine, config per mode, Auto Lap 1 KM, validasi
 │   │   ├── gps-pace.ts                         # Pace Engine 3.0 (rolling window + median3 + adaptive EMA)
 │   │   ├── gps-watcher.ts                      # Single-owner Geolocation watcher (lat/lng/speed/heading/alt)
-│   │   ├── gps-elevation.ts                    # ElevationGainTracker (EMA + 3.5m deadband hysteresis)
-│   │   ├── workout-manager.ts                  # WorkoutManager singleton + destroy() + raw trace export
+│   │   ├── gps-elevation.ts                    # ElevationGainTracker (EMA + deadband hysteresis)
+│   │   ├── workout-manager.ts                  # WorkoutManager singleton (GPS + Mode Co-Pilot) + destroy()
 │   │   ├── workout-gps-handler.ts              # Smart watchdog (backoff), visibilitychange, anchor seeding
-│   │   ├── workout-helpers.ts                  # Transisi FSM, manual lap terpisah, 1 Hz tick
+│   │   ├── workout-helpers.ts                  # Transisi FSM, dispatch cue (termasuk 50m), manual lap, 1 Hz tick
 │   │   ├── workout-session-ops.ts              # Init, flush (sessionId guard), save, discard, recovery
 │   │   ├── workout-persistence.ts              # Serialisasi active/completed + recovery hydration
 │   │   ├── workout-goals.ts                    # AutoPauseDetector 3.0 (mode-calibrated + tick silence)
-│   │   ├── workout-types.ts                    # Kontrak state, snapshot & interfaces
-│   │   ├── storage-manager.ts, storage-types.ts# IndexedDB (runners_db) + deterministic distance & lap replay
-│   │   ├── interval-guide.ts, interval-presets.ts # Run-Walk Guide (resilient 3-2-1 countdown)
-│   │   ├── structured-guide.ts                 # Interval & Tempo Coach (multi-step catch-up + serialize/restore)
+│   │   ├── workout-types.ts                    # Kontrak state, ExperienceLevel, BodyFeel, RunContextTag
+│   │   ├── storage-manager.ts, storage-types.ts# IndexedDB (runners_db), openCursor streaming & lap replay
+│   │   ├── interval-guide.ts, interval-presets.ts # Run-Walk Guide & 6 tahap 0→5K (rem cedera/jeda >14 hari)
+│   │   ├── structured-guide.ts                 # Interval (Waktu/Jarak + cue 50m) & Tempo Coach
+│   │   ├── sportwatch-coach.ts                 # Pace Guardrail, Kalibrasi 5K, Even/Negative Split, Goal & ETA
+│   │   ├── cadence-metronome.ts                # Web Audio lookahead metronome (auto-pause saat jalan/istirahat)
 │   │   ├── virtual-pacer.ts                    # Virtual Pacer, split pacing verdict & hydration alerts
-│   │   ├── step-counter.ts                     # DeviceMotion accelerometer step detector
-│   │   ├── audio-manager.ts, audio-cues.ts, audio-patterns.ts # Web Audio, SpeechSynthesis queue & haptics
+│   │   ├── step-counter.ts                     # DeviceMotion accelerometer step detector (60Hz dt-adaptive)
+│   │   ├── audio-manager.ts, audio-cues.ts, audio-patterns.ts, audio-voice-pack.ts # Audio Coach V4 (ID/EN + Boost)
+│   │   ├── media-session-controller.ts         # Hands-free TWS MediaSession (Play/Pause, Next=Status, Prev=Lap)
 │   │   ├── wake-lock.ts                        # Screen Wake Lock controller
-│   │   └── gpx-exporter.ts, gpx-importer.ts    # GPX 1.1 export (<ele>/<trkseg>) & per-segment GPX import
+│   │   └── gpx-exporter.ts, tcx-exporter.ts, gpx-importer.ts # GPX 1.1 & TCX v2 (Lap/Interval Splits + privasi 200m)
 │   ├── hooks/
 │   │   ├── useWorkout.ts                       # External store hook (useSyncExternalStore)
 │   │   └── useSmoothNumber.ts                  # 60fps ease-out interpolator angka live
 │   ├── lib/
 │   │   ├── route-canvas.ts, route-geometry.ts  # HTML5 Canvas 2D renderer + world-pixel RDP cache
 │   │   ├── route-builder-canvas.ts, route-builder-codec.ts, route-snap.ts # Route Builder & OSRM snap
-│   │   ├── story-card.ts, story-templates.ts, story-templates-extra.ts, photo-tone.ts # Story PNG generator
-│   │   ├── activity-analytics.ts               # Weekly mileage, streak & auto PR (non-manual 1K)
+│   │   ├── story-card.ts, story-templates.ts, story-templates-extra.ts, photo-tone.ts # Story PNG (ID/EN + Co-Pilot)
+│   │   ├── activity-analytics.ts, training-plan.ts # Beban mingguan, Auto PR, Coach Verdict & Program Mingguan Adaptif
+│   │   ├── shoe-tracker.ts                     # Pelacak rotasi & jarak tempuh sepatu lokal
 │   │   ├── backup-manager.ts                   # Validated JSON backup & restore
 │   │   └── formatters.ts, i18n.tsx, numeric-input.ts
-│   └── components/                             # RecordingShell, RouteMapView, MetricsGrid, SplitsTable, dll.
-├── tests/                                      # Vitest unit & regression test suites (16+ files)
+│   └── components/                             # RecordingShell, WelcomeGuideModal, BottomNavBar, dll.
+├── tests/                                      # Vitest unit & regression test suites (22 files, 125 tests)
 ├── next.config.ts                              # CSP & security headers
 └── package.json
 ```
 
 ---
 
-## Lampiran: Asumsi Arsitektural & Poin Konfirmasi Sebelum Fase 3
+## Lampiran: Status Verifikasi Arsitektur (V4.0)
 
-Berikut klasifikasi status keputusan arsitektur sebelum memulai implementasi kode pada Fase 3:
-
-1. **Terverifikasi dari Persyaratan (`VERIFIED`)**:
-   - Seluruh *tech stack* utama (Next.js App Router, React, TypeScript, Tailwind CSS, Geolocation API, IndexedDB, MapLibre GL JS, OpenStreetMap, Web Audio, SpeechSynthesis, Vibration, Screen Wake Lock).
-   - 5 state sesi (`IDLE`, `READY`, `RECORDING`, `PAUSED`, `FINISHED`), 5 event notifikasi, perhitungan jarak Haversine, *average pace* berbasis `Moving Time / Moving Distance`, pemisahan *moving* vs *elapsed time*, *auto lap* 1 KM berbasis jarak kumulatif, serta prioritas perekaman saat halaman aktif (bukan background PWA).
-2. **Keputusan Desain Rekomendasi (`INFERENCE` — Dapat Disesuaikan Saat Review)**:
-   - Penggunaan *typed native IndexedDB wrapper* internal (bukan Dexie) dan `useSyncExternalStore` (bukan Redux/Zustand) untuk mematuhi batas dependensi minimal.
-   - Pemisahan `active_session` + *append-only* `active_track_points` agar *auto-save* tidak menulis ulang seluruh titik GPS tiap 5 detik.
-   - Nilai default pada `DEFAULT_GPS_CONFIG` (Bagian 6.7) dan pemulihan sesi startup ke state `PAUSED` alih-alih langsung `RECORDING`.
-3. **Poin Konfirmasi Terbuka (`UNKNOWN` — Perlu Arahan Owner Sebelum Fase 3)**:
-   - **Test Runner Pilihan**: Apakah tim memilih `Vitest` + `Playwright` untuk pengujian unit/integrasi/E2E pada Fase 3?
-   - **Dukungan Offline Cold-Start (Service Worker)**: Arsitektur ini menjamin *offline recording* penuh selama halaman aktif; apakah *Service Worker* ringan untuk *app-shell caching* (agar halaman bisa dibuka ulang saat offline) juga diinginkan pada Fase 3?
-   - **Endpoint Tile OpenStreetMap**: Untuk pengembangan awal dapat memakai *tile* publik OSM sesuai batas wajar + atribusi, sedangkan untuk rilis produksi disarankan menggunakan URL *tile server* terkonfigurasi agar sesuai dengan *OSM Tile Usage Policy*.
+1. **Terverifikasi di Produksi (`VERIFIED`)**:
+   - *Tech stack*: Next.js 16 App Router, React 19, TypeScript Strict, Tailwind CSS v4, Geolocation API, Native IndexedDB (`openCursor` streaming), HTML5 Canvas 2D (`RouteCanvasRenderer`), OpenStreetMap tiles (opsional), Web Audio API + Neural Voice Packs (ID/EN), SpeechSynthesis fallback, Vibration API (Android), Screen Wake Lock, dan PWA Service Worker (`public/sw.js`).
+   - 5 state sesi (`IDLE`, `READY`, `RECORDING`, `PAUSED`, `FINISHED`), 5 mode aktivitas + Mode Co-Pilot, Haversine + ENU Kalman, *average pace* berbasis `Moving Time / Moving Distance`, *auto lap* 1 KM interpolasi linier, dan *crash/refresh recovery*.
+   - Teruji otomatis via **Vitest** (`npm run typecheck && npm test` — 22 file test, 125 test lulus).
+2. **Keputusan Desain Kunci**:
+   - *Zero heavy runtime dependencies* (tanpa Redux/Zustand, tanpa Dexie, tanpa MapLibre/Leaflet, tanpa backend) demi ukuran bundle ringan dan privasi 100% lokal.
+   - Pemisahan `active_session` + *append-only* `active_track_points` serta `openCursor` pada riwayat selesai agar konsumsi RAM dan I/O tetap rendah hingga ratusan sesi.

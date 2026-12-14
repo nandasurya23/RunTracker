@@ -44,6 +44,7 @@ export type StoryCardTheme =
   | 'transparent';
 
 export interface StoryCardData {
+  lang?: 'id' | 'en';
   activityMode: string;
   startedAtMs: number | null;
   distanceMeters: number;
@@ -409,21 +410,42 @@ export function renderStoryCardCanvas(
   ctx.fill();
   ctx.stroke();
 
+  const isId = data.lang === 'id';
+  const totalPts = data.segments.reduce((acc, s) => acc + (s.points?.length || 0), 0);
+  const isCoPilot = totalPts === 0 && data.distanceMeters < 10 && data.movingTimeMs > 0;
+
   ctx.textAlign = 'center';
   ctx.fillStyle = isTransparent ? 'rgba(248, 250, 252, 0.78)' : secondaryText;
   ctx.font = '700 28px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText('TOTAL DISTANCE', STORY_W / 2, metricsY + 86);
+  ctx.fillText(
+    isCoPilot
+      ? isId
+        ? 'SESI CO-PILOT · WAKTU GERAK'
+        : 'CO-PILOT · MOVING TIME'
+      : isId
+        ? 'TOTAL JARAK'
+        : 'TOTAL DISTANCE',
+    STORY_W / 2,
+    metricsY + 86
+  );
 
-  const distStr = formatDistanceKm(data.distanceMeters);
-  ctx.fillStyle = primaryText;
-  ctx.font = '800 184px -apple-system, BlinkMacSystemFont, sans-serif';
-  const distWidth = ctx.measureText(distStr).width;
-  ctx.fillText(distStr, STORY_W / 2 - 42, metricsY + 258);
+  if (isCoPilot) {
+    const durStr = formatDuration(data.movingTimeMs);
+    ctx.fillStyle = primaryText;
+    ctx.font = '800 164px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(durStr, STORY_W / 2, metricsY + 258, STORY_W - 220);
+  } else {
+    const distStr = formatDistanceKm(data.distanceMeters);
+    ctx.fillStyle = primaryText;
+    ctx.font = '800 184px -apple-system, BlinkMacSystemFont, sans-serif';
+    const distWidth = Math.min(ctx.measureText(distStr).width, STORY_W - 340);
+    ctx.fillText(distStr, STORY_W / 2 - 42, metricsY + 258, STORY_W - 340);
 
-  ctx.fillStyle = accentText;
-  ctx.font = '800 52px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('KM', STORY_W / 2 - 42 + distWidth / 2 + 16, metricsY + 254);
+    ctx.fillStyle = accentText;
+    ctx.font = '800 52px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('KM', STORY_W / 2 - 42 + distWidth / 2 + 16, metricsY + 254);
+  }
 
   // Divider line
   ctx.strokeStyle = borderStroke;
@@ -438,15 +460,15 @@ export function renderStoryCardCanvas(
   const hasBestKm = typeof data.bestLapPaceSecPerKm === 'number' && Number.isFinite(data.bestLapPaceSecPerKm);
   const hasElev = typeof data.elevationGainMeters === 'number' && Number.isFinite(data.elevationGainMeters);
   const baseCols = [
-    { label: 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
-    { label: 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
+    { label: isId ? 'PACE RATA' : 'AVG PACE', value: `${formatPaceShort(data.averagePaceSecPerKm)} /km` },
+    { label: isId ? 'WAKTU GERAK' : 'MOVING TIME', value: formatDuration(data.movingTimeMs) },
   ];
   const thirdCol = hasSteps
-    ? { label: 'STEPS', value: data.steps!.toLocaleString('en-US') }
+    ? { label: isId ? 'LANGKAH' : 'STEPS', value: data.steps!.toLocaleString('en-US') }
     : hasBestKm
-      ? { label: 'BEST KM', value: `${formatPaceShort(data.bestLapPaceSecPerKm)} /km` }
+      ? { label: isId ? 'KM TERBAIK' : 'BEST KM', value: `${formatPaceShort(data.bestLapPaceSecPerKm)} /km` }
       : hasElev
-        ? { label: 'ELEV GAIN', value: `+${data.elevationGainMeters} m` }
+        ? { label: isId ? 'ELEVASI' : 'ELEV GAIN', value: `+${data.elevationGainMeters} m` }
         : null;
   const cols = thirdCol ? [...baseCols, thirdCol] : baseCols;
 

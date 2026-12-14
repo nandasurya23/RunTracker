@@ -91,9 +91,75 @@ describe('storage-manager', () => {
     expect(discardRes).toBe(true);
   });
 
-  it('preserves experienceLevel across stored preference normalization', () => {
+  it('reconnects and retries once when IndexedDB throws InvalidStateError on a closed connection', async () => {
+    const sm = new StorageManager();
+    const putRecords: unknown[] = [];
+
+    const workingDb = {
+      transaction: () => {
+        const tx: Record<string, unknown> = {
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            put: (rec: unknown) => {
+              putRecords.push(rec);
+            },
+            delete: () => {},
+            index: () => ({
+              getAllKeys: () => {
+                const req: Record<string, unknown> = { result: [], onsuccess: null };
+                queueMicrotask(() => {
+                  (req.onsuccess as (() => void) | null)?.();
+                  (tx.oncomplete as (() => void) | null)?.();
+                });
+                return req;
+              },
+            }),
+          }),
+        };
+        return tx;
+      },
+    };
+
+    const closedDb = {
+      transaction: () => {
+        const err = new Error('The database connection is closing.');
+        err.name = 'InvalidStateError';
+        throw err;
+      },
+    };
+
+    (sm as unknown as { db: unknown; available: boolean }).db = closedDb;
+    (sm as unknown as { db: unknown; available: boolean }).available = true;
+    sm.init = async () => {
+      (sm as unknown as { db: unknown; available: boolean }).db = workingDb;
+      (sm as unknown as { db: unknown; available: boolean }).available = true;
+      return sm.getStatus();
+    };
+
+    const res = await sm.saveCompletedActivity({
+      id: 'copilot_reconnect_1',
+      activityMode: 'run',
+      startedAtMs: 1000,
+      finishedAtMs: 31000,
+      movingTimeMs: 30000,
+      elapsedTimeMs: 30000,
+      distanceMeters: 0,
+      segments: [],
+    });
+
+    expect(res.ok).toBe(true);
+    expect(putRecords).toHaveLength(1);
+  });
+
+  it('preserves experienceLevel, twsMode, and coachVolume across stored preference normalization', () => {
     expect(normalizeStoredPreferences({ experienceLevel: 'beginner' }).experienceLevel).toBe('beginner');
     expect(normalizeStoredPreferences({ experienceLevel: 'pro' }).experienceLevel).toBe('pro');
     expect(normalizeStoredPreferences(undefined).experienceLevel).toBe('standard');
+    expect(normalizeStoredPreferences({ twsMode: 'hands_free', coachVolume: 'boost' }).twsMode).toBe('hands_free');
+    expect(normalizeStoredPreferences({ twsMode: 'hands_free', coachVolume: 'boost' }).coachVolume).toBe('boost');
+    expect(normalizeStoredPreferences(undefined).twsMode).toBe('with_music');
+    expect(normalizeStoredPreferences(undefined).coachVolume).toBe('normal');
   });
 });

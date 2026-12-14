@@ -476,6 +476,7 @@ export interface StructuredGuideSnapshot {
 
 export type StructuredCue =
   | { type: 'COUNTDOWN_TICK'; step: 1 | 2 | 3 }
+  | { type: 'DISTANCE_APPROACHING'; remainingMeters: number }
   | {
       type: 'PHASE_SWITCH';
       phase: IntervalPhase;
@@ -661,6 +662,11 @@ export class StructuredWorkoutEngine {
         const targetDist = cur.distanceTargetMeters!;
         const stepDist = Math.max(0, distMeters - this.stepStartDistMeters);
         if (stepDist < targetDist) {
+          const remMeters = targetDist - stepDist;
+          if (targetDist >= 150 && remMeters <= 50 && remMeters > 0 && !this.announcedTicks.has(50)) {
+            this.announcedTicks.add(50);
+            cues.push({ type: 'DISTANCE_APPROACHING', remainingMeters: 50 });
+          }
           break;
         }
         const totalDeltaMs = Math.max(0, movingTimeMs - this.stepStartMovingMs);

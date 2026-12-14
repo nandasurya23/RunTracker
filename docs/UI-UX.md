@@ -1,16 +1,14 @@
 # UI/UX Design Specification
-## Mobile-First Web Running Tracker — MVP V1.1
-
-> **Catatan Status Dokumen**: Dokumen ini merupakan **baseline historis MVP V1.1** untuk sistem desain awal. Implementasi produksi terkini (**PACELINE V3**, termasuk Design System v2, navigasi 5-tab, Daylight Mode, OLED Touch Lock, Route Builder, dan Story Studio) didokumentasikan pada [docs/ARCHITECTURE.md](./ARCHITECTURE.md).
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.0)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 1.1 (MVP V1.1 — Multi-Mode: Run, Walk & Run-Walk + Cooldown) |
+| **Versi Dokumen** | 4.0 (Synced with Production Codebase — Daylight Mode, OLED Touch Lock, 5 Modes + Co-Pilot, Story Studio) |
 | **Acuan Utama** | [docs/PRD.md](./PRD.md) & [docs/ARCHITECTURE.md](./ARCHITECTURE.md) |
-| **Status** | Approved untuk Implementasi Prototype & Produksi |
-| **Tanggal** | 9 Desember 2026 |
-| **Prioritas Perangkat** | 1. iPhone · 2. Android · 3. Tablet · 4. Desktop |
-| **Fokus Fase** | Sistem Desain Visual, Multi-Mode UI, Wireframe & Spesifikasi Interaksi |
+| **Status** | Active Production Reference |
+| **Tanggal** | 14 Desember 2026 |
+| **Prioritas Perangkat** | 1. iPhone (Safari / PWA) · 2. Android (Chrome / PWA) · 3. Tablet · 4. Desktop |
+| **Fokus Fase** | Sistem Desain Visual, Ergonomi Satu Tangan, Adaptasi Level Pelari & Spesifikasi Interaksi |
 
 ---
 
@@ -21,8 +19,8 @@ Sistem antarmuka dibangun untuk satu skenario kritis: **pelari melihat dan mengo
 1. **Glanceability at Speed (Terbaca dalam Sekilas)**
    - Saat berlari, pengguna hanya punya waktu < 1 detik untuk melirik layar.
    - Angka **Distance (KM)** menjadi jangkar visual paling dominan; *pace* dan *duration* menjadi informasi sekunder yang tersusun dalam grid simetris; seluruh metrik angka wajib memakai `tabular-nums` agar lebar karakter tidak bergeser tiap detik.
-2. **Single-Screen Zero-Friction Flow (Satu Layar Tanpa Navigasi Rumit)**
-   - Seluruh siklus lari (`IDLE` → `READY` → `RECORDING` → `PAUSED` → `FINISHED`) berlangsung di dalam `RecordingShell` tanpa *tab bar*, *hamburger menu*, atau perpindahan halaman. Panel pendukung (*Settings*, *Auto Lap*, *History*) hadir sebagai *sheet/drawer* ringan yang dapat ditutup seketika.
+2. **Recording-First Zero-Friction Flow (Fokus Layar Lari + Navigasi Bawah Ringkas)**
+   - Seluruh siklus lari aktif (`RECORDING` → `PAUSED` → `FINISHED`) terkunci fokus pada layar `RecordingShell` agar bebas distraksi. Saat pra-lari (`IDLE` / `READY`), `BottomNavBar` menyediakan akses 1-ketuk ke panel pendukung (*Record*, *History & Dashboard*, *Route Builder*, *Settings*, dan *Panduan*). Panel pendukung hadir sebagai *sheet/modal* ringan yang dapat ditutup seketika.
 3. **One-Handed Ergonomics & Accidental-Touch Safety**
    - Kontrol utama (*Start*, *Pause*, *Resume*, *Finish*) selalu berada di zona ibu jari bawah (*bottom thumb zone*). Aksi destruktif/pengakhiran sesi (*Finish*, *Buang*) dilindungi mekanisme tahan (*Hold-to-Finish*) atau konfirmasi dua langkah agar tidak terhenti karena layar basah keringat atau tersentuh di saku.
 4. **Data Honesty & Signal Transparency (Kejujuran Data)**
@@ -53,7 +51,7 @@ Sistem antarmuka dibangun untuk satu skenario kritis: **pelari melihat dan mengo
 | **Text Primary** | Chalk White | `#F8FAFC` | Angka **Distance**, **Pace**, **Duration**, dan judul utama | ~`18.8:1` di atas `#0B0D10` (WCAG AAA) |
 | **Text Secondary** | Cool Silver | `#94A3B8` | Label metrik (`CURRENT PACE`, `AVG PACE`, `MOVING TIME`), satuan (`KM`, `/km`) | ~`7.1:1` di atas `#14181F` (WCAG AAA) |
 | **Text Muted** | Ash Grey | `#64748B` | Timestamp sekunder, placeholder `--:--`, keterangan fitur nonaktif | ~`4.5:1` di atas `#0B0D10` (WCAG AA teks normal) |
-| **Accent Primary** | **Kinetic Emerald** | `#00DC82` | Tombol `START`, `RESUME`, `SAVE ACTIVITY`, garis rute MapLibre, status `RECORDING`, GPS `Baik` | Warna aksen tunggal |
+| **Accent Primary** | **Kinetic Emerald** | `#00DC82` | Tombol `START`, `RESUME`, `SAVE ACTIVITY`, garis rute Canvas 2D, status `RECORDING`, GPS `Baik` | Warna aksen tunggal |
 | **Accent Pressed** | Deep Emerald | `#00C070` | Keadaan ditekan (*active/pressed*) tombol utama | Umpan balik taktil visual |
 | **Accent Tint** | Emerald Tint | `rgba(0, 220, 130, 0.14)` | Latar badge `REC`, *highlight* banner `Kilometer Completed` (permukaan solid semi-transparan tanpa blur) | Pemisahan semantik |
 | **Text On-Accent** | Midnight Ink | `#07130E` | Teks & ikon di atas tombol berlatar `#00DC82` | ~`10.9:1` di atas `#00DC82` (WCAG AAA) |
@@ -529,22 +527,24 @@ Setelah `Finish` dikonfirmasi (melalui *Hold-to-Finish* `1.5 detik` atau modal k
 
 ---
 
-## Lampiran: Asumsi Desain & Poin Konfirmasi Sebelum Fase 4
+## 12. Pembaruan UI/UX Produksi (V4.0 — Synced with Codebase)
 
-1. **Terverifikasi dari Dokumen Acuan (`VERIFIED`)**:
-   - Seluruh nama komponen (`RecordingShell`, `TopStatusBar`, `GpsAccuracyBadge`, `RouteMapView`, `MetricsGrid`, `ActionControls`, `FeedbackBanner`, `LapListDrawer`, `FeedbackSettingsSheet`, `RecoveryDialog`, `ActivitySummaryModal`, `SavedHistorySheet`), 5 state (`IDLE`, `READY`, `RECORDING`, `PAUSED`, `FINISHED`), 5 event notifikasi, dan daftar fitur terlarang (*Out of Scope*) selaras 100% dengan [docs/PRD.md](./PRD.md) dan [docs/ARCHITECTURE.md](./ARCHITECTURE.md).
-2. **Keputusan Desain Rekomendasi (`INFERENCE` — Dapat Disesuaikan Sebelum Fase 4)**:
-   - **Tema Default `Sport Dark Mode` (`#0B0D10`)** dengan satu aksen **`Kinetic Emerald` (`#00DC82`)** dipilih dibanding mode terang untuk efisiensi baterai OLED saat *Wake Lock* aktif dan kontras luar ruangan.
-   - **Durasi *Hold-to-Finish* `1.5 detik`** saat `RECORDING` dan **modal konfirmasi 2 langkah** saat `PAUSED`.
-   - **Tinggi Peta Fleksibel** (`~26–32%` default, opsi perluas ke `~50%` sambil mempertahankan visibilitas `Distance`).
-3. **Poin Konfirmasi Owner Sebelum Fase 4 (`UNKNOWN`)**:
-   - Apakah tema **Sport Dark Mode** dengan aksen `#00DC82` disetujui sebagai tampilan tunggal MVP V1 (tanpa tombol *switch* tema terang/gelap untuk menjaga kesederhanaan), atau apakah Owner menginginkan mode terang (*Light Mode*)?
-6. **Multi-Mode Ergonomis (`Run` | `Walk` | `Run-Walk` + `Cool Down`)**:
-   - **Pre-Run Mode Selector**: Kontrol tersegmentasi 3 pilihan (`Run`, `Walk`, `Run-Walk`) tampil tepat di atas metrik saat `IDLE`/`READY` dan tersembunyi/terkunci begitu `RECORDING` dimulai.
-   - **Mode `Walk` (`Steps` Strip)**: Menampilkan metrik **`STEPS`** tepat di bawah grid pace/durasi bersama indikator status sensor (*Active*, tombol **`Enable Steps`** bila iOS membutuhkan izin motion, atau `--` / *Sensor N/A* secara jujur jika perangkat tidak mendukung).
-   - **Mode `Run-Walk` (Pre-Run Presets & Custom Sheet)**: Menyediakan strip preset 1-ketuk (`1m/1m`, `2m/1m`, `3m/1m`, `5m/1m`) + tombol **`Custom`** yang membuka *bottom sheet* untuk mengatur durasi Run, Walk, dan **Cool Down** (menit & detik), jumlah **Rounds** (`Open` atau target putaran), serta **Start With** (`Run` atau `Walk`).
-   - **Live Interval Guide Card**: Saat `RECORDING` atau `PAUSED` di mode `Run-Walk`, kartu panduan muncul di atas peta/metrik menampilkan badge fase (`RUN` / `WALK` / `COOL DOWN`), timer mundur `MM:SS`, nomor *Round*, pratinjau fase berikutnya (`Next: WALK 1:00`), progress bar fase, dan tombol cepat **`Cool Down`** untuk masuk sesi pendinginan kapan saja.
-   - **Dual-Tab Splits & Phase Breakdown**: Baik di `LapListDrawer` maupun `ActivitySummaryModal`, pengguna dapat beralih cepat antara tab **`Intervals`** (daftar tiap segmen `#1 RUN`, `#2 WALK`, ..., `COOL DOWN`) dan **`1 KM Laps`**, serta melihat total durasi/jarak/pace per fase (`Run Total`, `Walk Total`, `Cool Down`) dan legenda warna fase pada peta ringkasan.
-7. **Talk Test Check-In & Post-Run Effort Tag**:
-   - **Settings Sheet**: Menyediakan toggle **`Talk Test Check-In`** dengan pengumuman suara bahasa Inggris (`en-US`) yang singkat dan jelas.
-   - **Summary Effort Tag (`HOW DID IT FEEL?`)**: Pada layar selesai (`FINISHED`), menampilkan 3 tombol kompak **`Easy`** (*Full sentences*), **`Moderate`** (*Short phrases*), dan **`Hard`** (*Few words*) tanpa mengarang BPM; tag tersimpan ke riwayat lokal (`SavedHistorySheet`).
+1. **Tema & Perlindungan Layar Luar Ruangan**:
+   - **Sport Dark Mode (`#0B0D10`)** sebagai default hemat OLED, ditambah **Daylight Mode** (kontras terang WCAG AA) yang dapat diaktifkan 1-ketuk untuk lari di bawah terik matahari langsung.
+   - **OLED Touch Lock (Auto-Lock 15 detik)**: Meredupkan layar menjadi gelap pekat dengan tampilan angka minimal dan mengunci sentuhan saku/keringat (tahan 1 detik untuk membuka), sekaligus menjeda redraw kanvas peta agar hemat baterai tanpa mematikan GPS.
+   - **Hold-to-Finish `1.5 detik`** saat `RECORDING` dan konfirmasi aman saat `PAUSED`.
+2. **Adaptasi Level Pelari (`ExperienceLevel`) & Panduan Jujur**:
+   - **WelcomeGuideModal** tampil saat pertama kali membuka aplikasi (dan dapat dibuka ulang kapan saja) dengan 3 tab (`Mulai`, `Fitur`, `Penting`), pemilihan level (**Beginner** / **Standard** / **Pro**) yang menyederhanakan kontrol lanjutan bagi pemula, serta penjelasan jujur mengenai keterbatasan browser mobile (kunci layar, in-app browser, tanpa BPM palsu).
+   - Bahasa antarmuka, visual banner, dan Story card tersedia penuh dalam **Bahasa Indonesia (`ID`)** dan **English (`EN`)** tanpa jargon teknis berlebihan.
+3. **5 Mode Aktivitas + Mode Co-Pilot (Tanpa GPS)**:
+   - Pemilih 5 mode (`Run`, `Walk`, `Run-Walk`, `Interval`, `Tempo`) + opsi **Mode Co-Pilot** (timer + audio coach + metronom tanpa menunggu GPS) serta tag **Kondisi Pra-Lari** (`Normal` / `Panas` / `Lelah`).
+   - **Mode `Walk` (`Steps` Strip)**: Menampilkan metrik **`STEPS`** nyata dari `DeviceMotionEvent` (tombol `Enable Steps` di iOS; `--` secara jujur bila tidak tersedia).
+   - **Mode `Run-Walk` & 0→5K**: 6 tahap progresi bertahap (`1m/1m` → `10m/1m`), konfigurasi kustom, tombol cepat `Cool Down`, dan dual-tab splits (`Intervals` vs `1 KM Laps`).
+   - **Mode `Interval` & `Tempo`**: Setup sheet untuk interval waktu & jarak (`400m`/`800m`/`1K` dengan countdown meter live & cue 50 m terakhir) serta Tempo (`±15 dtk/km`).
+4. **Smart "Next Run" Card, Pengaturan Mobile-Friendly & Filter Riwayat**:
+   - **Smart "Next Run" Card & TrainingPlanSheet**: Kartu saran latihan adaptif 1-ketuk di layar pra-lari (`IDLE`/`READY`) + *bottom sheet* pilihan program mingguan lokal (`0→5K` / `5K` / `10K` / Fleksibel).
+   - **FeedbackSettingsSheet**: Dikelompokkan ke dalam kartu permukaan berjarak lega (*grouped surface cards*), kontrol segmen full-width (`min-height: 36px`, tanpa indent kiri sempit) agar nyaman di layar HP 320px–430px, termasuk **Gaya Panduan `Santai (Effort-Only)`**, **Mode TWS**, dan **Volume Suara Coach**.
+   - **SavedHistorySheet**: Filter riwayat per mode (termasuk `Co-Pilot`), sepatu, kondisi (`Berat`/`Nyeri`), dan pencarian catatan sesi.
+5. **Ringkasan Pasca-Lari, Analitik & Story Studio**:
+   - **ActivitySummaryModal**: Menyembunyikan kotak peta kosong dan menonjolkan **Moving Time** saat sesi Co-Pilot (`0 KM`), menyediakan pencatatan **Effort (`Easy`/`Moderate`/`Hard`)** & **Body Feel (`Segar`/`Pegal`/`Nyeri`)**, pemilihan sepatu (**Shoe Tracker**), **Coach Verdict** yang jujur, **1-Tap Copy Summary**, dan ekspor **GPX (opsi Privasi 200 m)**.
+   - **Story Studio (`ShareStoryModal`)**: 8 template kartu ringkasan bilingual (`ID`/`EN`), mendukung foto kustom dengan deteksi kontras terang/gelap otomatis dan layout khusus sesi Co-Pilot.

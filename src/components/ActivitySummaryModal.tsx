@@ -13,7 +13,6 @@ import {
 } from '@/engines/workout-manager';
 import { StaticRouteCanvas } from '@/components/RouteMapView';
 import { RouteFullscreenModal } from '@/components/RouteFullscreenModal';
-import { BrandLogo } from '@/components/BrandLogo';
 import { PaceCurveChart } from '@/components/PaceCurveChart';
 import { useI18n } from '@/lib/i18n';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
@@ -24,6 +23,7 @@ import { loadShoes, type ShoeRecord } from '@/lib/shoe-tracker';
 import {
   buildStravaCaption,
   downloadGpxFile,
+  downloadTcxFile,
   formatDateTime,
   formatDistanceKm,
   formatDuration,
@@ -85,6 +85,8 @@ export function ActivitySummaryModal({
 
   useEffect(() => {
     if (showSummary) {
+      setSaving(false);
+      setSaveError(null);
       setShoes(loadShoes());
       setCaptionCopied(false);
       setEditedEffort(undefined);
@@ -273,6 +275,8 @@ export function ActivitySummaryModal({
       setSaveError(
         errObj?.message || 'Failed to save activity locally. Try again or export GPX.'
       );
+    } else {
+      setSaving(false);
     }
   };
 
@@ -283,6 +287,24 @@ export function ActivitySummaryModal({
         activityMode: activeMode,
         startedAtMs: startedAtMs || Date.now(),
         distanceMeters,
+        segments,
+      },
+      gpxPrivacyTrim ? { trimPrivacyMeters: 200 } : undefined
+    );
+  };
+
+  const handleExportTcx = () => {
+    downloadTcxFile(
+      {
+        id: activeId || 'run',
+        activityMode: activeMode,
+        startedAtMs: startedAtMs || Date.now(),
+        movingTimeMs,
+        elapsedTimeMs,
+        distanceMeters,
+        laps,
+        intervalSplits,
+        notes: isFinished ? (snap.notes ?? null) : (detailActivity?.notes ?? null),
         segments,
       },
       gpxPrivacyTrim ? { trimPrivacyMeters: 200 } : undefined
@@ -327,9 +349,6 @@ export function ActivitySummaryModal({
         <div className="modal-header modal-header-stack">
           <div className="modal-header-top">
             <div>
-              <div className="summary-brand-row">
-                <BrandLogo size={18} showWordmark />
-              </div>
               <div className="summary-title-row">
                 <h1 id="summary-title" className="sheet-title">
                   {isFinished ? tr('Activity Summary', 'Ringkasan Latihan') : tr('Activity Details', 'Detail Aktivitas')}
@@ -389,6 +408,21 @@ export function ActivitySummaryModal({
               <i className="ri-download-2-line" aria-hidden="true" />
               <span>{gpxPrivacyTrim ? 'GPX*' : 'GPX'}</span>
             </button>
+            <button
+              type="button"
+              className="chip-btn chip-btn-sm"
+              aria-label="Export workout with splits as TCX file"
+              disabled={movingTimeMs <= 0 && totalRoutePoints === 0}
+              title={
+                gpxPrivacyTrim
+                  ? tr('Export TCX with Splits (200m privacy trim)', 'Ekspor TCX + Splits (privasi 200m)')
+                  : tr('Export TCX with Lap & Interval Splits (Strava/Garmin)', 'Ekspor TCX dengan Lap & Interval Splits (Strava/Garmin)')
+              }
+              onClick={handleExportTcx}
+            >
+              <i className="ri-file-list-3-line" aria-hidden="true" />
+              <span>{gpxPrivacyTrim ? 'TCX*' : 'TCX'}</span>
+            </button>
             {totalRoutePoints > 0 && distanceMeters >= 600 && (
               <button
                 type="button"
@@ -409,59 +443,70 @@ export function ActivitySummaryModal({
         </div>
 
       <div className="summary-scroll">
-        <div
-          className={`summary-map-box${totalRoutePoints > 0 ? ' summary-map-interactive' : ''}`}
-          role={totalRoutePoints > 0 ? 'button' : undefined}
-          tabIndex={totalRoutePoints > 0 ? 0 : undefined}
-          aria-label={totalRoutePoints > 0 ? 'Expand route map for evaluation' : undefined}
-          onClick={() => {
-            if (totalRoutePoints > 0) setMapExpanded(true);
-          }}
-          onKeyDown={(e) => {
-            if (totalRoutePoints > 0 && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              setMapExpanded(true);
-            }
-          }}
-        >
-          <StaticRouteCanvas
-            segments={segments}
-            isOnline={snap.isOnline}
-            isDaylight={isDaylight}
-            renderKey={renderKey}
-          />
-          <div className="summary-map-legend">
-            <span>
-              <span className="legend-dot legend-start" />
-              Start
-            </span>
-            <span>
-              <span className="legend-dot legend-finish" />
-              Finish
-            </span>
-            <span className="summary-phase-legend" hidden={!isRunWalk}>
-              <span className="legend-dot legend-run" />
-              Run
-              <span className="legend-dot legend-walk" />
-              Walk
-              <span className="legend-dot legend-cool" />
-              Cool
-            </span>
-          </div>
-          {totalRoutePoints > 0 && (
+        {totalRoutePoints > 0 && (
+          <div
+            className="summary-map-box summary-map-interactive"
+            role="button"
+            tabIndex={0}
+            aria-label="Expand route map for evaluation"
+            onClick={() => setMapExpanded(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setMapExpanded(true);
+              }
+            }}
+          >
+            <StaticRouteCanvas
+              segments={segments}
+              isOnline={snap.isOnline}
+              isDaylight={isDaylight}
+              renderKey={renderKey}
+            />
+            <div className="summary-map-legend">
+              <span>
+                <span className="legend-dot legend-start" />
+                {tr('Start', 'Mulai')}
+              </span>
+              <span>
+                <span className="legend-dot legend-finish" />
+                {tr('Finish', 'Finis')}
+              </span>
+              <span className="summary-phase-legend" hidden={!isRunWalk}>
+                <span className="legend-dot legend-run" />
+                {tr('Run', 'Lari')}
+                <span className="legend-dot legend-walk" />
+                {tr('Walk', 'Jalan')}
+                <span className="legend-dot legend-cool" />
+                {tr('Cool', 'Pendinginan')}
+              </span>
+            </div>
             <span className="summary-map-expand-pill" aria-hidden="true">
               <i className="ri-fullscreen-line" />
               <span>{tr('Expand', 'Perbesar')}</span>
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         <div className="summary-hero-block">
-          <span className="metric-label">{tr('TOTAL DISTANCE', 'TOTAL JARAK')}</span>
-          <div className="hero-metric-row">
-            <span className="metric-hero tabular-nums">{formatDistanceKm(distanceMeters)}</span>
-            <span className="metric-unit-hero">KM</span>
-          </div>
+          {totalRoutePoints === 0 && distanceMeters < 10 && movingTimeMs > 0 ? (
+            <>
+              <span className="metric-label">
+                {tr('CO-PILOT SESSION · MOVING TIME', 'SESI CO-PILOT · WAKTU GERAK')}
+              </span>
+              <div className="hero-metric-row">
+                <span className="metric-hero tabular-nums">{formatDuration(movingTimeMs)}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="metric-label">{tr('TOTAL DISTANCE', 'TOTAL JARAK')}</span>
+              <div className="hero-metric-row">
+                <span className="metric-hero tabular-nums">{formatDistanceKm(distanceMeters)}</span>
+                <span className="metric-unit-hero">KM</span>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="summary-stats-grid">
@@ -561,34 +606,15 @@ export function ActivitySummaryModal({
         )}
 
         {coachTakeaway && (
-          <div
-            className="walk-steps-row"
-            style={
-              coachTakeaway.tone === 'caution'
-                ? {
-                    borderColor: 'var(--color-semantic-warning)',
-                    background: 'var(--color-semantic-warning-tint)',
-                  }
-                : undefined
-            }
-          >
+          <div className={`coach-takeaway-strip${coachTakeaway.tone === 'caution' ? ' tone-caution' : ''}`}>
+            <i
+              className={
+                coachTakeaway.tone === 'caution' ? 'ri-error-warning-line' : 'ri-chat-check-line'
+              }
+              aria-hidden="true"
+            />
             <div className="walk-steps-left">
-              <span
-                className="metric-label"
-                style={
-                  coachTakeaway.tone === 'caution'
-                    ? { color: 'var(--color-semantic-warning)' }
-                    : undefined
-                }
-              >
-                <i
-                  className={
-                    coachTakeaway.tone === 'caution' ? 'ri-error-warning-line' : 'ri-sparkling-line'
-                  }
-                  aria-hidden="true"
-                />{' '}
-                {tr('COACH TAKEAWAY', 'CATATAN COACH')}
-              </span>
+              <span className="metric-label">{tr('COACH TAKEAWAY', 'CATATAN COACH')}</span>
               <span className="walk-steps-status">{tr(coachTakeaway.en, coachTakeaway.id)}</span>
             </div>
           </div>
@@ -596,7 +622,7 @@ export function ActivitySummaryModal({
 
         <div className="effort-section">
           <h2 className="section-heading">
-            {tr('HOW DID IT FEEL? (TALK TEST — OPTIONAL)', 'BAGAIMANA RASANYA? (TALK TEST — OPSIONAL)')}
+            {tr('EFFORT (TALK TEST)', 'RASA USAHA (TALK TEST)')}
           </h2>
           <div className="effort-grid">
             <button
@@ -637,7 +663,7 @@ export function ActivitySummaryModal({
 
         <div className="effort-section">
           <h2 className="section-heading">
-            {tr('BODY FEEL CHECK (SAFETY — OPTIONAL)', 'KONDISI TUBUH (KESELAMATAN — OPSIONAL)')}
+            {tr('BODY FEEL', 'KONDISI TUBUH')}
           </h2>
           <div className="effort-grid">
             <button
@@ -677,7 +703,7 @@ export function ActivitySummaryModal({
         </div>
 
         <div className="effort-section">
-          <h2 className="section-heading">{tr('RUN NOTE (OPTIONAL)', 'CATATAN LARI (OPSIONAL)')}</h2>
+          <h2 className="section-heading">{tr('NOTE', 'CATATAN')}</h2>
           <div className="shoe-add-row">
             <input
               type="text"
@@ -707,7 +733,7 @@ export function ActivitySummaryModal({
 
         {activeShoes.length > 0 && (
           <div className="effort-section">
-            <h2 className="section-heading">{tr('SHOE USED (OPTIONAL)', 'SEPATU YANG DIPAKAI (OPSIONAL)')}</h2>
+            <h2 className="section-heading">{tr('SHOE', 'SEPATU')}</h2>
             <div className="setting-pill-row">
               {activeShoes.map((sh) => (
                 <button

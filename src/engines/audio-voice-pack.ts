@@ -383,6 +383,13 @@ export class VoicePackPlayer {
   private inFlight = new Map<string, Promise<CachedClip | null>>();
   private activeSources: AudioBufferSourceNode[] = [];
   private activeDoneTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private volumeGain = 1.05;
+
+  setVolumeMultiplier(multiplier: number): void {
+    if (Number.isFinite(multiplier) && multiplier > 0) {
+      this.volumeGain = Math.max(0.5, Math.min(1.6, multiplier));
+    }
+  }
   private playGeneration = 0;
   private scheduledEndTimeSec = 0;
   private queuedCount = 0;
@@ -636,15 +643,27 @@ export class VoicePackPlayer {
           : Math.max(earliestStart, this.scheduledEndTimeSec + 0.18);
 
         let lastSrc: AudioBufferSourceNode | null = null;
+        const useLimiter =
+          this.volumeGain > 1.1 && typeof audioCtx.createDynamicsCompressor === 'function';
         for (let i = 0; i < loaded.length; i += 1) {
           const clip = loaded[i]!;
           const id = clipIds[i];
           const src = audioCtx.createBufferSource();
           const gain = audioCtx.createGain();
           src.buffer = clip.buffer;
-          gain.gain.value = 1.05;
+          gain.gain.value = this.volumeGain;
           src.connect(gain);
-          gain.connect(audioCtx.destination);
+          let limiter: DynamicsCompressorNode | null = null;
+          if (useLimiter) {
+            limiter = audioCtx.createDynamicsCompressor();
+            limiter.threshold.value = -4;
+            limiter.knee.value = 6;
+            limiter.ratio.value = 8;
+            gain.connect(limiter);
+            limiter.connect(audioCtx.destination);
+          } else {
+            gain.connect(audioCtx.destination);
+          }
           src.start(cursor, clip.startSec, clip.durationSec);
           this.activeSources.push(src);
           lastSrc = src;
@@ -654,6 +673,7 @@ export class VoicePackPlayer {
             try {
               src.disconnect();
               gain.disconnect();
+              limiter?.disconnect();
             } catch {
               // Ignore disconnect error
             }
