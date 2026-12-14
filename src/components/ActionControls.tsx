@@ -246,8 +246,10 @@ function ActionControlsBase({
 
   const showQuickStrip =
     snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
-  const { audioEnabled, voiceEnabled, hapticEnabled } = snap.feedbackPreferences;
+  const { audioEnabled, voiceEnabled, hapticEnabled, coachStyle = 'standard' } = snap.feedbackPreferences;
   const caps = snap.feedbackCapabilities;
+  const voiceActuallyOn =
+    voiceEnabled && coachStyle !== 'chime_only' && (caps.audioSupported || caps.speechSupported);
 
   const isPreRun = showQuickStrip;
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
@@ -255,8 +257,11 @@ function ActionControlsBase({
   const canStart = snap.state === WORKOUT_STATES.READY && countdownVal === null;
   const isDistanceInterval =
     snap.activityMode === ACTIVITY_MODES.INTERVAL && snap.intervalConfig.unit === 'distance';
+  // P1-6: Keep Co-Pilot / Indoor Timer-Only accessible even after GPS locks (READY)
   const showCoPilotBtn =
-    snap.state === WORKOUT_STATES.IDLE && countdownVal === null && !isDistanceInterval;
+    (snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY) &&
+    countdownVal === null &&
+    !isDistanceInterval;
   const gpsAccSuffix =
     snap.state === WORKOUT_STATES.READY &&
     typeof snap.accuracyMeters === 'number' &&
@@ -291,32 +296,30 @@ function ActionControlsBase({
             }
             aria-hidden="true"
           />
-          <span>
-            Audio: <strong>{!caps.audioSupported ? 'N/A' : audioEnabled ? 'ON' : 'OFF'}</strong>
-          </span>
+          <span>{!caps.audioSupported ? 'Audio N/A' : 'Audio'}</span>
         </button>
 
         <button
           type="button"
           className={`quick-chip${!(caps.audioSupported || caps.speechSupported) ? ' unsupported' : ''}`}
-          aria-pressed={voiceEnabled && (caps.audioSupported || caps.speechSupported)}
+          aria-pressed={voiceActuallyOn}
           onClick={() =>
-            void manager.updateFeedbackPreferences({ voiceEnabled: !voiceEnabled })
+            void manager.updateFeedbackPreferences(
+              voiceActuallyOn
+                ? { voiceEnabled: false }
+                : {
+                    voiceEnabled: true,
+                    ...(coachStyle === 'chime_only' ? { coachStyle: 'standard' } : {}),
+                  }
+            )
           }
         >
           <i
-            className={
-              voiceEnabled && (caps.audioSupported || caps.speechSupported)
-                ? 'ri-mic-line'
-                : 'ri-mic-off-line'
-            }
+            className={voiceActuallyOn ? 'ri-mic-line' : 'ri-mic-off-line'}
             aria-hidden="true"
           />
           <span>
-            {tr('Voice:', 'Suara:')}{' '}
-            <strong>
-              {!(caps.audioSupported || caps.speechSupported) ? 'N/A' : voiceEnabled ? 'ON' : 'OFF'}
-            </strong>
+            {!(caps.audioSupported || caps.speechSupported) ? tr('Voice N/A', 'Suara N/A') : tr('Voice', 'Suara')}
           </span>
         </button>
 
@@ -330,8 +333,7 @@ function ActionControlsBase({
         >
           <i className="ri-smartphone-line" aria-hidden="true" />
           <span>
-            {tr('Haptic:', 'Getar:')}{' '}
-            <strong>{!caps.vibrationSupported ? 'N/A' : hapticEnabled ? 'ON' : 'OFF'}</strong>
+            {!caps.vibrationSupported ? tr('Haptic N/A', 'Getar N/A') : tr('Haptic', 'Getar')}
           </span>
         </button>
 
@@ -346,19 +348,13 @@ function ActionControlsBase({
           }
         >
           <i className="ri-pause-circle-line" aria-hidden="true" />
-          <span>
-            {tr('Auto-Pause:', 'Auto-Jeda:')}{' '}
-            <strong>{snap.uiPreferences?.autoPauseEnabled ? 'ON' : 'OFF'}</strong>
-          </span>
+          <span>{tr('Auto-Pause', 'Auto-Jeda')}</span>
         </button>
       </section>
 
       <footer className="action-controls">
         {isPreRun && pwaTipVisible && (
-          <div
-            className="lock-awake-hint"
-            style={{ justifyContent: 'space-between', marginBottom: 6 }}
-          >
+          <div className="pwa-tip-row">
             <span>
               <i className="ri-information-line" aria-hidden="true" />{' '}
               {tr(
@@ -368,16 +364,9 @@ function ActionControlsBase({
             </span>
             <button
               type="button"
+              className="pwa-tip-close"
               aria-label="Dismiss tip"
               onClick={dismissPwaTip}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'inherit',
-                cursor: 'pointer',
-                padding: '0 4px',
-                fontSize: 15,
-              }}
             >
               ×
             </button>
@@ -529,6 +518,7 @@ export const ActionControls = memo(ActionControlsBase, (prev, next) => {
     Boolean(a.uiPreferences?.autoPauseEnabled) === Boolean(b.uiPreferences?.autoPauseEnabled) &&
     a.feedbackPreferences.audioEnabled === b.feedbackPreferences.audioEnabled &&
     a.feedbackPreferences.voiceEnabled === b.feedbackPreferences.voiceEnabled &&
+    a.feedbackPreferences.coachStyle === b.feedbackPreferences.coachStyle &&
     a.feedbackPreferences.hapticEnabled === b.feedbackPreferences.hapticEnabled &&
     a.feedbackCapabilities.audioSupported === b.feedbackCapabilities.audioSupported &&
     a.feedbackCapabilities.speechSupported === b.feedbackCapabilities.speechSupported &&

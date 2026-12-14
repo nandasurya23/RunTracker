@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WORKOUT_EVENTS } from '@/engines/audio-patterns';
 import {
+  VoicePackPlayer,
   buildDistanceMetersClipIds,
   buildDurationClipIds,
   buildEventClipIds,
   buildNumberClipIds,
   findAudioTrimBounds,
 } from '@/engines/audio-voice-pack';
-import { normalizeMetronomeConfig } from '@/engines/cadence-metronome';
+import { normalizeMetronomeConfig, suggestCadenceSpmForPace } from '@/engines/cadence-metronome';
 import {
   GoalCoachTracker,
   PaceGuardrailTracker,
@@ -138,6 +139,66 @@ describe('Audio Coach V4 Voice Pack', () => {
     expect(trim.startSec).toBeCloseTo(0.188, 2);
     expect(trim.durationSec).toBeCloseTo(0.524, 2);
   });
+
+  it('reports honest offline voice pack cache status and downloads missing clips', async () => {
+    const store = new Map<string, unknown>();
+    const origFetch = globalThis.fetch;
+    const origCaches = (globalThis as unknown as { caches?: unknown }).caches;
+
+    (globalThis as unknown as { caches?: unknown }).caches = {
+      match: async (url: string) => store.get(url) ?? undefined,
+      open: async () => ({
+        match: async (url: string) => store.get(url) ?? undefined,
+        put: async (url: string, res: unknown) => {
+          store.set(url, res);
+        },
+      }),
+    };
+    globalThis.fetch = (async (url: string) => {
+      if (url === '/audio/manifest.json') {
+        return {
+          ok: true,
+          json: async () => ({ id: { clips: ['ev_start', 'ev_paused', 'ev_resumed'] } }),
+        };
+      }
+      return {
+        ok: true,
+        type: 'basic',
+        clone: () => ({ ok: true }),
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      const player = new VoicePackPlayer();
+      const before = await player.getOfflinePackStatus('id');
+      expect(before).toEqual({
+        lang: 'id',
+        cachedCount: 0,
+        totalCount: 3,
+        ready: false,
+        supported: true,
+      });
+
+      const progressCalls: Array<[number, number]> = [];
+      const downloaded = await player.downloadOfflinePack('id', (done, total) => {
+        progressCalls.push([done, total]);
+      });
+      expect(downloaded.ready).toBe(true);
+      expect(downloaded.cachedCount).toBe(3);
+      expect(progressCalls[progressCalls.length - 1]).toEqual([3, 3]);
+
+      const after = await player.getOfflinePackStatus('id');
+      expect(after.ready).toBe(true);
+      expect(after.cachedCount).toBe(3);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origCaches === undefined) {
+        delete (globalThis as unknown as { caches?: unknown }).caches;
+      } else {
+        (globalThis as unknown as { caches?: unknown }).caches = origCaches;
+      }
+    }
+  });
 });
 
 describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distance Intervals', () => {
@@ -148,6 +209,12 @@ describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distan
       mode: 'continuous',
       checkDurationSec: 20,
     });
+    expect(suggestCadenceSpmForPace(480)).toBe(160);
+    expect(suggestCadenceSpmForPace(360)).toBe(172);
+    expect(suggestCadenceSpmForPace(300)).toBe(178);
+    expect(suggestCadenceSpmForPace(240)).toBe(184);
+    expect(suggestCadenceSpmForPace(120)).toBe(196);
+    expect(suggestCadenceSpmForPace(700)).toBe(150);
     // Swaps inverted min/max cleanly
     expect(
       normalizePaceGuardrailConfig({ enabled: true, minPaceSecPerKm: 440, maxPaceSecPerKm: 360 })
@@ -178,6 +245,15 @@ describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distan
     expect(tracker.evaluate(cfg, 95_000, 320)).toEqual({ zone: 'too_fast', alert: 'too_fast' });
     // Back on pace: resets
     expect(tracker.evaluate(cfg, 100_000, 390)).toEqual({ zone: 'on_pace', alert: null });
+
+    // P1-2: Anti-nagging backoff — after 2 consecutive too_slow alerts, cooldown widens to 3 min (180s)
+    expect(tracker.evaluate(cfg, 110_000, 460)).toEqual({ zone: 'too_slow', alert: null });
+    expect(tracker.evaluate(cfg, 150_000, 460)).toEqual({ zone: 'too_slow', alert: 'too_slow' }); // #1
+    expect(tracker.evaluate(cfg, 196_000, 460)).toEqual({ zone: 'too_slow', alert: 'too_slow' }); // #2 (46s later)
+    // 50s after #2 -> still suppressed because fatigue cooldown is 180s
+    expect(tracker.evaluate(cfg, 246_000, 460)).toEqual({ zone: 'too_slow', alert: null });
+    // 185s after #2 -> fires again gently
+    expect(tracker.evaluate(cfg, 381_000, 460)).toEqual({ zone: 'too_slow', alert: 'too_slow' });
   });
 
   it('tracks distance goal halfway turnaround, live finish ETA, final 200m kick, and completion', () => {

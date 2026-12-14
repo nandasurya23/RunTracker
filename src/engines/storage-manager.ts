@@ -122,6 +122,12 @@ export class StorageManager {
       this.db.onversionchange = () => {
         this.db?.close();
         this.db = null;
+        this.available = false;
+        this.status = STORAGE_STATUS.ERROR;
+        this.lastError = {
+          code: 'VERSION_CHANGE',
+          message: 'Local database updated in another tab. Reload to reconnect.',
+        };
       };
 
       this.available = true;
@@ -412,11 +418,12 @@ export class StorageManager {
         if (!Array.isArray(list)) return [];
         const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
         return list
+          .filter((act): act is CompletedActivity => Boolean(act && typeof act === 'object' && typeof act.id === 'string'))
           .map((act) => ({
             ...act,
-            segments: includeSegments ? act.segments : [],
+            segments: includeSegments && Array.isArray(act.segments) ? act.segments : [],
             activityMode:
-              act?.activityMode && validModes.has(act.activityMode)
+              act.activityMode && validModes.has(act.activityMode)
                 ? act.activityMode
                 : ACTIVITY_MODES.RUN,
           }))
@@ -452,9 +459,10 @@ export class StorageManager {
   }
 
   async importCompletedActivities(records: ReadonlyArray<CompletedActivity>): Promise<number> {
-    if (!this.available || !this.db || !Array.isArray(records) || records.length === 0) return 0;
+    if (!Array.isArray(records) || records.length === 0) return 0;
+    if (!this.available || !this.db) return -1;
     return this.#enqueue<number>(async () => {
-      if (!this.db) return 0;
+      if (!this.db) return -1;
       try {
         const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readwrite');
         const store = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
@@ -463,8 +471,43 @@ export class StorageManager {
         }
         await promisifyTransaction(tx);
         return records.length;
+      } catch (err: unknown) {
+        const errObj = err as { name?: string; message?: string } | null | undefined;
+        this.status = STORAGE_STATUS.ERROR;
+        this.lastError = {
+          code: errObj?.name || 'IMPORT_FAILED',
+          message: errObj?.message || 'Failed to restore activities into local storage.',
+        };
+        return -1;
+      }
+    });
+  }
+
+  async updateCompletedActivityMetadata(
+    activityId: string,
+    patch: { effortRating?: 'easy' | 'moderate' | 'hard' | null; shoeId?: string | null; notes?: string | null }
+  ): Promise<CompletedActivity | null> {
+    if (!this.available || !this.db || !activityId) return null;
+    return this.#enqueue<CompletedActivity | null>(async () => {
+      if (!this.db) return null;
+      try {
+        const tx = this.db.transaction(STORES.COMPLETED_ACTIVITIES, 'readwrite');
+        const store = tx.objectStore(STORES.COMPLETED_ACTIVITIES);
+        const existing = await promisifyRequest<CompletedActivity | undefined>(store.get(activityId));
+        if (!existing) return null;
+        const updated: CompletedActivity = {
+          ...existing,
+          ...(patch.effortRating !== undefined ? { effortRating: patch.effortRating } : {}),
+          ...(patch.shoeId !== undefined ? { shoeId: patch.shoeId } : {}),
+          ...(patch.notes !== undefined
+            ? { notes: patch.notes ? String(patch.notes).trim().slice(0, 140) || null : null }
+            : {}),
+        };
+        store.put(updated);
+        await promisifyTransaction(tx);
+        return updated;
       } catch {
-        return 0;
+        return null;
       }
     });
   }

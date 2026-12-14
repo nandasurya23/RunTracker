@@ -1,138 +1,135 @@
+/* ==========================================================================
+   PACELINE Design System — Tokens & Base Reset
+   Precision athletic typography, open hairline layouts, outdoor contrast.
+   ========================================================================== */
+
 :root {
-  /* === Colors: Tonal Surfaces (Borderless Sport Dark Mode) === */
-  --color-bg-canvas: #080a0d;
-  --color-bg-outer-backdrop: #040507;
-  --color-bg-surface: #12161d;
-  --color-bg-elevated: #1b212c;
-  --color-hairline: rgba(255, 255, 255, 0.06);
-  --color-border-subtle: rgba(255, 255, 255, 0.07);
-  --color-border-strong: rgba(255, 255, 255, 0.14);
+  color-scheme: dark;
 
-  /* === Colors: Typography === */
-  --color-text-primary: #f8fafc;
-  --color-text-secondary: #9aa7b8;
-  --color-text-muted: #677487;
+  /* === Surface & Canvas Palette (Dark — Default) === */
+  --color-bg-canvas: #0a0b0d;
+  --color-bg-outer-backdrop: #060709;
+  --color-bg-surface: #121418;
+  --color-bg-elevated: #1b1e25;
+  --color-bg-hover: #232731;
+  --color-bg-overlay: rgba(6, 7, 9, 0.72);
+  --color-bg-scrim: rgba(10, 11, 13, 0.88);
 
-  /* === Colors: Single Primary Accent (Kinetic Emerald) === */
-  --color-accent-primary: #00dc82;
-  --color-accent-pressed: #00c070;
-  --color-accent-tint: rgba(0, 220, 130, 0.13);
-  --color-text-on-accent: #05120c;
+  /* === Hairlines & Structural Dividers === */
+  --color-hairline: rgba(255, 255, 255, 0.09);
+  --color-border-subtle: rgba(255, 255, 255, 0.11);
+  --color-border-strong: rgba(255, 255, 255, 0.2);
 
-  /* === Colors: Semantic States & Activity Phases === */
-  --color-semantic-good: #00dc82;
-  --color-semantic-warning: #f5a623;
-  --color-semantic-warning-tint: rgba(245, 166, 35, 0.14);
+  /* === Typography Ink Hierarchy === */
+  --color-text-primary: #f5f7fa;
+  --color-text-secondary: #9ba3b0;
+  --color-text-muted: #6c7584;
+
+  /* === Single Primary Accent (Signal Emerald) === */
+  --color-accent-primary: #00d67e;
+  --color-accent-pressed: #00b86b;
+  --color-accent-tint: rgba(0, 214, 126, 0.12);
+  --color-text-on-accent: #04140d;
+
+  /* === Semantic & Activity Phase Colors === */
+  --color-semantic-good: #00d67e;
+  --color-semantic-warning: #f59e0b;
+  --color-semantic-warning-tint: rgba(245, 158, 11, 0.13);
   --color-semantic-danger: #ef4444;
-  --color-semantic-danger-tint: rgba(239, 68, 68, 0.14);
-  --color-phase-run: #00dc82;
-  --color-phase-run-tint: rgba(0, 220, 130, 0.13);
+  --color-semantic-danger-tint: rgba(239, 68, 68, 0.13);
+
+  --color-phase-run: #00d67e;
+  --color-phase-run-tint: rgba(0, 214, 126, 0.12);
   --color-phase-walk: #38bdf8;
-  --color-phase-walk-tint: rgba(56, 189, 248, 0.14);
+  --color-phase-walk-tint: rgba(56, 189, 248, 0.13);
   --color-phase-cooldown: #a78bfa;
-  --color-phase-cooldown-tint: rgba(167, 139, 250, 0.14);
+  --color-phase-cooldown-tint: rgba(167, 139, 250, 0.13);
 
   /* === Typography Scale === */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --text-xs: 11px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-lg: 17px;
-  --text-xl: 20px;
-  --text-metric-hero: clamp(3rem, 14vw, 4.25rem);
-  --text-metric-primary: clamp(1.55rem, 6.4vw, 1.95rem);
-  --text-metric-secondary: clamp(1.25rem, 5vw, 1.45rem);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 
-  /* === 8px Spatial Scale, Radii & Touch Targets === */
+  --type-display: clamp(3.25rem, 13.5vw, 4.5rem);
+  --type-metric-lg: clamp(1.65rem, 6.2vw, 2.1rem);
+  --type-metric-md: clamp(1.25rem, 4.8vw, 1.5rem);
+  --type-h1: 22px;
+  --type-h2: 16px;
+  --type-h3: 14px;
+  --type-body: 14px;
+  --type-caption: 12px;
+  --type-label: 11px;
+
+  /* === 4px / 8px Spacing Scale === */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
-  --radius-sheet: 26px;
+  --space-8: 32px;
+
+  /* === Restrained Border Radii === */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-sheet: 20px;
   --radius-pill: 9999px;
-  --shadow-sheet: 0 -16px 40px rgba(0, 0, 0, 0.45);
-  --shadow-soft: 0 6px 20px rgba(0, 0, 0, 0.24);
+
+  /* === Touch Targets & Layout === */
   --touch-min: 44px;
-  --touch-primary-btn: 56px;
+  --touch-primary-btn: 54px;
+  --focus-ring: 0 0 0 2px var(--color-bg-canvas), 0 0 0 4px var(--color-accent-primary);
+
+  /* === Elevation (Minimal, Functional Only) === */
+  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.45);
 }
 
-/* === Daylight High-Contrast Light Mode === */
+/* ==========================================================================
+   Daylight High-Contrast Theme (Outdoor Sun Readability)
+   ========================================================================== */
 :root[data-theme="light"] {
-  --color-bg-canvas: #f3f5f8;
-  --color-bg-outer-backdrop: #e5eaf1;
-  --color-bg-surface: #ffffff;
-  --color-bg-elevated: #edf1f7;
-  --color-hairline: rgba(15, 23, 42, 0.07);
-  --color-border-subtle: rgba(15, 23, 42, 0.08);
-  --color-border-strong: rgba(15, 23, 42, 0.16);
-  --shadow-sheet: 0 -12px 32px rgba(15, 23, 42, 0.12);
-  --shadow-soft: 0 4px 16px rgba(15, 23, 42, 0.07);
+  color-scheme: light;
+
+  --color-bg-canvas: #ffffff;
+  --color-bg-outer-backdrop: #f1f3f6;
+  --color-bg-surface: #f6f7f9;
+  --color-bg-elevated: #ebedf1;
+  --color-bg-hover: #e2e5eb;
+  --color-bg-overlay: rgba(15, 23, 42, 0.48);
+  --color-bg-scrim: rgba(255, 255, 255, 0.92);
+
+  --color-hairline: rgba(15, 23, 42, 0.1);
+  --color-border-subtle: rgba(15, 23, 42, 0.12);
+  --color-border-strong: rgba(15, 23, 42, 0.22);
 
   --color-text-primary: #0b0d10;
   --color-text-secondary: #475569;
   --color-text-muted: #64748b;
 
-  --color-accent-primary: #00c874;
-  --color-accent-pressed: #00ad64;
-  --color-accent-tint: rgba(0, 180, 104, 0.14);
-  --color-text-on-accent: #05160e;
+  --color-accent-primary: #00995a;
+  --color-accent-pressed: #007f4a;
+  --color-accent-tint: rgba(0, 153, 90, 0.11);
+  --color-text-on-accent: #ffffff;
 
   --color-semantic-good: #047857;
   --color-semantic-warning: #b45309;
-  --color-semantic-warning-tint: rgba(245, 158, 11, 0.16);
+  --color-semantic-warning-tint: rgba(245, 158, 11, 0.14);
   --color-semantic-danger: #dc2626;
-  --color-semantic-danger-tint: rgba(220, 38, 38, 0.12);
-  --color-phase-run: #059669;
-  --color-phase-run-tint: rgba(5, 150, 105, 0.12);
-  --color-phase-walk: #0284c7;
-  --color-phase-walk-tint: rgba(2, 132, 199, 0.12);
-  --color-phase-cooldown: #7c3aed;
-  --color-phase-cooldown-tint: rgba(124, 58, 237, 0.12);
+  --color-semantic-danger-tint: rgba(220, 38, 38, 0.1);
+
+  --color-phase-run: #047857;
+  --color-phase-run-tint: rgba(4, 120, 87, 0.11);
+  --color-phase-walk: #0369a1;
+  --color-phase-walk-tint: rgba(3, 105, 161, 0.11);
+  --color-phase-cooldown: #6d28d9;
+  --color-phase-cooldown-tint: rgba(109, 40, 217, 0.11);
+
+  --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.16);
 }
 
-:root[data-theme="light"] .pill-ready,
-:root[data-theme="light"] .pill-recording {
-  color: #047857;
-  border-color: #059669;
-}
-
-:root[data-theme="light"] .pill-compact,
-:root[data-theme="light"] .map-attribution,
-:root[data-theme="light"] .summary-map-legend {
-  background-color: rgba(255, 255, 255, 0.92);
-  color: var(--color-text-primary);
-}
-
-:root[data-theme="light"] .pill-wakelock {
-  color: #047857;
-  border-color: rgba(4, 120, 87, 0.4);
-  background-color: rgba(255, 255, 255, 0.94);
-}
-
-:root[data-theme="light"] .pill-warning {
-  background-color: rgba(255, 251, 235, 0.96);
-}
-
-:root[data-theme="light"] .gps-overlay {
-  background-color: rgba(243, 245, 248, 0.92);
-}
-
-:root[data-theme="light"] .debug-panel {
-  background-color: #ffffff;
-}
-
-:root[data-theme="light"] .metric-unit-hero,
-:root[data-theme="light"] .setting-icon,
-:root[data-theme="light"] .setting-icon-badge,
-:root[data-theme="light"] .quick-chip[aria-pressed="true"] i {
-  color: #047857;
-}
-
+/* ==========================================================================
+   Base Reset & Accessibility Defaults
+   ========================================================================== */
 *,
 *::before,
 *::after {
@@ -150,7 +147,10 @@ body {
   background-color: var(--color-bg-outer-backdrop);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;
 }
 
@@ -160,6 +160,14 @@ select {
   font-family: inherit;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .btn,
@@ -179,4 +187,3 @@ select {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
-

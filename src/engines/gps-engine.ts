@@ -46,6 +46,7 @@ export class GpsTrackProcessor {
   lastAcceptedSpeedMps: number | null = null;
   consecutiveOutliers: RawPointRef[] = [];
   lastRawTimestampMs: number | null = null;
+  lastUsableRawTimestampMs: number | null = null;
   lastRawCoordsKey: string | null = null;
   paceEstimator = new RollingPaceEstimator();
   lastAcceptedMoveTsMs: number | null = null;
@@ -53,6 +54,7 @@ export class GpsTrackProcessor {
   totalDistanceMeters: number = 0;
   rawCount: number = 0;
   acceptedCount: number = 0;
+  segmentAcceptedCount: number = 0;
   filteredCount: number = 0;
   filterReasons: GpsFilterReasons = {
     invalid: 0,
@@ -102,6 +104,7 @@ export class GpsTrackProcessor {
     this.motionMachine.reset();
     this.telemetryBuffer.reset();
     this.lastRawTimestampMs = null;
+    this.lastUsableRawTimestampMs = null;
     this.lastRawCoordsKey = null;
     this.paceEstimator.resetAll();
     this.lastAcceptedMoveTsMs = null;
@@ -109,6 +112,7 @@ export class GpsTrackProcessor {
     this.totalDistanceMeters = 0;
     this.rawCount = 0;
     this.acceptedCount = 0;
+    this.segmentAcceptedCount = 0;
     this.filteredCount = 0;
     this.filterReasons = {
       invalid: 0,
@@ -133,6 +137,7 @@ export class GpsTrackProcessor {
     this.kalmanFilter?.reset();
     this.motionMachine.reset();
     this.paceEstimator.reset();
+    this.segmentAcceptedCount = 0;
     this.lastAcceptedMoveTsMs = null;
     this.lastAcceptedWallClockMs = null;
   }
@@ -190,6 +195,7 @@ export class GpsTrackProcessor {
         validPt.cumulativeDistanceMeters || 0
       );
       this.lastRawTimestampMs = validPt.timestampMs;
+      this.lastUsableRawTimestampMs = validPt.timestampMs;
       this.timestampNormalizer.seed(validPt.timestampMs);
       this.lastAcceptedMoveTsMs = validPt.timestampMs;
       this.paceEstimator.pushAnchor(validPt.timestampMs, validPt.cumulativeDistanceMeters);
@@ -244,10 +250,8 @@ export class GpsTrackProcessor {
     }
 
     const { segmentIndex = 0, movingTimeMs = 0, receivedAtMs } = context;
-    const anchorTsMs =
-      typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs)
-        ? Math.max(rawPos.timestampMs, receivedAtMs)
-        : rawPos.timestampMs;
+    // P2-8: Keep anchor timestamp strictly in GNSS domain so system-clock skew never drops fresh fixes
+    const anchorTsMs = rawPos.timestampMs;
 
     const anchorPoint: TrackPoint = {
       segmentIndex,
@@ -288,9 +292,14 @@ export class GpsTrackProcessor {
       this.lastRawTimestampMs !== null
         ? Math.max(this.lastRawTimestampMs, rawPos.timestampMs)
         : rawPos.timestampMs;
+    this.lastUsableRawTimestampMs =
+      this.lastUsableRawTimestampMs !== null
+        ? Math.max(this.lastUsableRawTimestampMs, rawPos.timestampMs)
+        : rawPos.timestampMs;
     this.timestampNormalizer.seed(rawPos.timestampMs, receivedAtMs);
     this.rawCount += 1;
     this.acceptedCount += 1;
+    this.segmentAcceptedCount = 1;
     this.paceEstimator.pushAnchor(anchorTsMs, this.totalDistanceMeters);
 
     this.telemetryBuffer.push(rawPos, {
@@ -354,6 +363,7 @@ export class GpsTrackProcessor {
     this.lastAcceptedMoveTsMs = rawPos.timestampMs;
     this.lastAcceptedWallClockMs = wallClockMs;
     this.acceptedCount += 1;
+    this.segmentAcceptedCount = 1;
 
     this.telemetryBuffer.push(rawPos, {
       receivedAtMs: wallClockMs,
@@ -461,7 +471,7 @@ export class GpsTrackProcessor {
       );
     }
 
-    const prevRawTsMs = this.lastRawTimestampMs;
+    const prevUsableRawTsMs = this.lastUsableRawTimestampMs;
     this.rawCount += 1;
     this.lastRawCoordsKey = coordsKey;
     this.lastRawTimestampMs = rawPos.timestampMs;
@@ -486,6 +496,9 @@ export class GpsTrackProcessor {
       this.filterReasons.accuracy += 1;
       return this.#rejected('accuracy', accuracyLevel, lastLapBoundaryMovingMs, wallClockMs, rawPos);
     }
+    // P1-2: Only advance gap-recovery timestamp after passing the accuracy gate so poor
+    // cell/Wi-Fi fixes inside tunnels never mask a genuine GPS signal dropout.
+    this.lastUsableRawTimestampMs = rawPos.timestampMs;
 
     // Outside active RECORDING (e.g. READY or PAUSED), keep marker & accuracy live without recording distance
     if (!isRecording) {
@@ -528,8 +541,8 @@ export class GpsTrackProcessor {
     );
     const rawSpeedMps = rawDeltaMeters / dtSec;
 
-    // Signal loss / background gap recovery: measure gap since last RAW fix (not frozen stationary anchor!)
-    const rawGapMs = prevRawTsMs !== null ? rawPos.timestampMs - prevRawTsMs : 0;
+    // Signal loss / background gap recovery: measure gap since last USABLE raw fix
+    const rawGapMs = prevUsableRawTsMs !== null ? rawPos.timestampMs - prevUsableRawTsMs : 0;
     if (
       rawGapMs > this.config.maxSignalGapMs &&
       (rawDeltaMeters > 25 || rawGapMs > 20000)
@@ -671,7 +684,7 @@ export class GpsTrackProcessor {
     );
     const mahalanobis = kalmanPreview.mahalanobis ?? 0;
     if (
-      this.acceptedCount >= 3 &&
+      this.segmentAcceptedCount >= 3 &&
       dtSec <= 4 &&
       mahalanobis > this.config.mahalanobisOutlierThreshold &&
       rawPos.accuracy > this.config.goodAccuracyMaxMeters
@@ -693,7 +706,7 @@ export class GpsTrackProcessor {
     // Innovation-Adaptive Q: when a valid physical turn or acceleration produces
     // moderate innovation (1.6 < mahalanobis <= threshold), temporarily scale process noise
     // so the CV Kalman filter tracks sharp corners without cutting distance.
-    if (this.acceptedCount >= 3 && dtSec <= 4 && mahalanobis > 1.6) {
+    if (this.segmentAcceptedCount >= 3 && dtSec <= 4 && mahalanobis > 1.6) {
       const adaptiveScale = Math.min(2.6, 1.0 + (mahalanobis - 1.6) * 0.65);
       kalmanPreview = this.kalmanFilter.preview(
         rawPos.lat,
@@ -754,6 +767,7 @@ export class GpsTrackProcessor {
     this.lastAcceptedMoveTsMs = rawPos.timestampMs;
     this.lastAcceptedWallClockMs = wallClockMs;
     this.acceptedCount += 1;
+    this.segmentAcceptedCount += 1;
     this.motionMachine.onAcceptedMove(
       rawPos.timestampMs,
       rawSpeedMps,

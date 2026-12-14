@@ -635,4 +635,38 @@ describe('GPS Engine 3.0 — Accuracy, Outliers, State Machines & Data Integrity
     // Must clear to null by 4s (instead of staying frozen for 8s stale timeout!)
     expect(proc.getCurrentPaceSecPerKm(TS0 + 12000, true)).toBeNull();
   });
+
+  it('triggers segmentBreak after tunnel dropout even if poor-accuracy fixes arrived during the gap (P1-2)', () => {
+    const proc = new GpsTrackProcessor(getGpsConfigForMode('run'));
+    for (let s = 0; s <= 5; s += 1) {
+      const ts = TS0 + s * 1000;
+      proc.processPosition(
+        { lat: BASE_LAT + (s * 3.0) / M_PER_DEG, lng: BASE_LNG, accuracy: 6, timestampMs: ts },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: ts }
+      );
+    }
+    const distBeforeTunnel = proc.totalDistanceMeters;
+
+    // 25s inside tunnel: OS emits poor-accuracy cell/Wi-Fi fixes (80m) every 5s
+    for (let s = 10; s <= 30; s += 5) {
+      const ts = TS0 + s * 1000;
+      const rej = proc.processPosition(
+        { lat: BASE_LAT + (s * 3.0) / M_PER_DEG, lng: BASE_LNG, accuracy: 80, timestampMs: ts },
+        { isRecording: true, segmentIndex: 0, movingTimeMs: s * 1000, receivedAtMs: ts }
+      );
+      expect(rej.accepted).toBe(false);
+      expect(rej.reason).toBe('accuracy');
+    }
+
+    // Exit tunnel at s=35 (100m further): must re-anchor as a NEW segment with 0 teleport distance
+    const exitTs = TS0 + 35000;
+    const exitRes = proc.processPosition(
+      { lat: BASE_LAT + (35 * 3.0) / M_PER_DEG, lng: BASE_LNG, accuracy: 7, timestampMs: exitTs },
+      { isRecording: true, segmentIndex: 0, movingTimeMs: 35000, receivedAtMs: exitTs }
+    );
+    expect(exitRes.accepted).toBe(true);
+    expect(exitRes.segmentBreak).toBe(true);
+    expect(exitRes.deltaMeters).toBe(0);
+    expect(proc.totalDistanceMeters).toBeCloseTo(distBeforeTunnel, 2);
+  });
 });

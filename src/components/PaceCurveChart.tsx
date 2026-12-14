@@ -55,10 +55,9 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
   const linePath = points
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
     .join(' ');
-  const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
 
   return (
-    <div className="pace-chart-card">
+    <div className="pace-chart-section">
       <div className="pace-chart-header">
         <span className="metric-label">{tr('PACE CURVE', 'KURVA PACE')}</span>
         {verdict === 'negative_split' && (
@@ -75,19 +74,13 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
         role="img"
         aria-label="Lap pace progression chart"
       >
-        <defs>
-          <linearGradient id="paceAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#00dc82" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#00dc82" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-
         <line
           x1={padX}
           y1={padTop}
           x2={W - padX}
           y2={padTop}
-          stroke="rgba(148,163,184,0.16)"
+          stroke="currentColor"
+          strokeOpacity="0.12"
           strokeDasharray="3 3"
         />
         <line
@@ -95,15 +88,15 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
           y1={padTop + plotH}
           x2={W - padX}
           y2={padTop + plotH}
-          stroke="rgba(148,163,184,0.16)"
+          stroke="currentColor"
+          strokeOpacity="0.14"
         />
 
-        <path d={areaPath} fill="url(#paceAreaGrad)" />
         <path
           d={linePath}
           fill="none"
-          stroke="#00dc82"
-          strokeWidth="2.5"
+          stroke="var(--color-accent-primary)"
+          strokeWidth="2.25"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -116,8 +109,8 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
                 cx={p.x}
                 cy={p.y}
                 r={isBest ? 4.5 : 3}
-                fill={isBest ? '#f8fafc' : '#00dc82'}
-                stroke="#0b0d10"
+                fill={isBest ? 'var(--color-text-primary)' : 'var(--color-accent-primary)'}
+                stroke="var(--color-bg-canvas)"
                 strokeWidth="1.5"
               />
               <text
@@ -125,7 +118,7 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
                 y={H - 5}
                 textAnchor="middle"
                 fontSize="9"
-                fill="#94a3b8"
+                fill="var(--color-text-muted)"
               >
                 {p.lap.isManual ? `L${p.lap.lapNumber}` : `${p.lap.lapNumber}K`}
               </text>

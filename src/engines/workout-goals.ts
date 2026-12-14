@@ -32,6 +32,9 @@ export interface AutoPauseTickInput {
   movingTimeMs: number;
   nowMs: number;
   lastConfirmedMoveMs: number | null;
+  lastRawGpsCallbackMs?: number | null;
+  gpsSignalState?: string;
+  motionState?: string;
   lastKnownLat?: number | null;
   lastKnownLng?: number | null;
 }
@@ -66,6 +69,7 @@ export class AutoPauseDetector {
     this.isAutoPaused = false;
     this.stillSinceMs = null;
     this.pauseAnchor = null;
+    this.lastSample = null;
     this.resumeConfirmCount = 0;
   }
 
@@ -73,6 +77,7 @@ export class AutoPauseDetector {
     this.isAutoPaused = false;
     this.stillSinceMs = null;
     this.pauseAnchor = null;
+    this.lastSample = null;
     this.resumeConfirmCount = 0;
   }
 
@@ -89,10 +94,30 @@ export class AutoPauseDetector {
     }
     if (input.lastConfirmedMoveMs === null) return null;
 
+    // P0-3: Never confuse GPS signal loss (tunnel / urban canyon) with standing still.
+    if (
+      input.gpsSignalState === 'LOST' ||
+      input.gpsSignalState === 'NO_SIGNAL' ||
+      input.gpsSignalState === 'WEAK'
+    ) {
+      this.stillSinceMs = null;
+      return null;
+    }
+    if (
+      typeof input.lastRawGpsCallbackMs === 'number' &&
+      input.nowMs - input.lastRawGpsCallbackMs >= 4000 &&
+      input.motionState === 'MOVING'
+    ) {
+      this.stillSinceMs = null;
+      return null;
+    }
+
     const idleMs = input.nowMs - input.lastConfirmedMoveMs;
     if (idleMs >= AUTO_PAUSE_HOLD_MS) {
+      const prevSample = this.lastSample;
       this.isAutoPaused = true;
       this.stillSinceMs = null;
+      this.lastSample = null;
       this.resumeConfirmCount = 0;
       if (
         typeof input.lastKnownLat === 'number' &&
@@ -101,8 +126,8 @@ export class AutoPauseDetector {
         Number.isFinite(input.lastKnownLng)
       ) {
         this.pauseAnchor = { lat: input.lastKnownLat, lng: input.lastKnownLng };
-      } else if (this.lastSample) {
-        this.pauseAnchor = { lat: this.lastSample.lat, lng: this.lastSample.lng };
+      } else if (prevSample) {
+        this.pauseAnchor = { lat: prevSample.lat, lng: prevSample.lng };
       }
       return 'auto_pause';
     }
@@ -164,6 +189,7 @@ export class AutoPauseDetector {
         } else if (input.nowMs - this.stillSinceMs >= AUTO_PAUSE_HOLD_MS) {
           this.isAutoPaused = true;
           this.stillSinceMs = null;
+          this.lastSample = null;
           this.resumeConfirmCount = 0;
           this.pauseAnchor = { lat: input.lat, lng: input.lng };
           return 'auto_pause';

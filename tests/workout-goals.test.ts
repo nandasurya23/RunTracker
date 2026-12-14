@@ -62,4 +62,50 @@ describe('AutoPauseDetector', () => {
       })
     ).toBeNull();
   });
+
+  it('does not false auto-pause on GPS signal loss or tunnel dropout while moving (P0-3)', () => {
+    const detector = new AutoPauseDetector();
+
+    // Tunnel while moving: GPS callbacks silent for 8s, motionState still MOVING -> must NOT pause
+    expect(
+      detector.evaluateTick({
+        enabled: true,
+        isRecording: true,
+        movingTimeMs: 60000,
+        nowMs: 100000,
+        lastConfirmedMoveMs: 92000,
+        lastRawGpsCallbackMs: 92000,
+        gpsSignalState: 'GOOD',
+        motionState: 'MOVING',
+      })
+    ).toBeNull();
+
+    // Signal explicitly LOST -> must NOT pause
+    expect(
+      detector.evaluateTick({
+        enabled: true,
+        isRecording: true,
+        movingTimeMs: 60000,
+        nowMs: 100000,
+        lastConfirmedMoveMs: 85000,
+        lastRawGpsCallbackMs: 85000,
+        gpsSignalState: 'LOST',
+        motionState: 'STATIONARY',
+      })
+    ).toBeNull();
+
+    // Genuine stop under good GPS signal (motionState STATIONARY, callbacks arriving) -> pauses cleanly
+    expect(
+      detector.evaluateTick({
+        enabled: true,
+        isRecording: true,
+        movingTimeMs: 60000,
+        nowMs: 100000,
+        lastConfirmedMoveMs: 92000,
+        lastRawGpsCallbackMs: 99000,
+        gpsSignalState: 'GOOD',
+        motionState: 'STATIONARY',
+      })
+    ).toBe('auto_pause');
+  });
 });

@@ -178,10 +178,18 @@ export function computeTrainingStats(
     }
   }
 
+  // Helper to shift a local Monday 00:00:00 timestamp by N calendar weeks safely across DST (P2-14)
+  const shiftCalendarWeeks = (baseMondayMs: number, deltaWeeks: number): number => {
+    const d = new Date(baseMondayMs);
+    d.setDate(d.getDate() + deltaWeeks * 7);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+
   // Build 6-week bar chart buckets (oldest -> newest)
   const weeklyBuckets: WeeklyMileageBucket[] = [];
   for (let i = 5; i >= 0; i -= 1) {
-    const wkStart = currentWeekStart - i * WEEK_MS;
+    const wkStart = shiftCalendarWeeks(currentWeekStart, -i);
     const rec = weekMap.get(wkStart);
     weeklyBuckets.push({
       weekStartMs: wkStart,
@@ -194,10 +202,12 @@ export function computeTrainingStats(
 
   // Calculate consecutive active weeks streak (starting from current week, or previous week if current is 0)
   let weeklyStreak = 0;
-  let probeWk = weekMap.has(currentWeekStart) ? currentWeekStart : currentWeekStart - WEEK_MS;
+  let probeWk = weekMap.has(currentWeekStart)
+    ? currentWeekStart
+    : shiftCalendarWeeks(currentWeekStart, -1);
   while (weekMap.has(probeWk)) {
     weeklyStreak += 1;
-    probeWk -= WEEK_MS;
+    probeWk = shiftCalendarWeeks(probeWk, -1);
   }
 
   const thisWeek = weekMap.get(currentWeekStart);
@@ -339,5 +349,79 @@ export function computeRecoveryInsight(
         : 'Pilih rasa usaha (Talk Test) setelah lari untuk memantau keseimbangan pemulihanmu.',
     easyPct,
     hardCountLast7d: hardLast7d,
+  };
+}
+
+export interface ActivityCoachingTakeaway {
+  tone: 'good' | 'caution';
+  en: string;
+  id: string;
+}
+
+/**
+ * Deterministic, data-honest post-run coaching takeaway derived strictly from
+ * recorded distance, auto-lap split pacing, duration, and user effort rating.
+ */
+export function computeActivityCoachingTakeaway(input: {
+  distanceMeters: number;
+  movingTimeMs: number;
+  laps?: ReadonlyArray<{ isManual?: boolean; splitPaceSecPerKm?: number }>;
+  effortRating?: string | null;
+}): ActivityCoachingTakeaway | null {
+  const distKm = Math.max(0, input.distanceMeters || 0) / 1000;
+  const movingMin = Math.max(0, input.movingTimeMs || 0) / 60_000;
+  if (distKm < 0.3 && movingMin < 3) return null;
+
+  const autoPaces = (input.laps || [])
+    .filter(
+      (l) =>
+        !l.isManual &&
+        typeof l.splitPaceSecPerKm === 'number' &&
+        Number.isFinite(l.splitPaceSecPerKm) &&
+        l.splitPaceSecPerKm > 0
+    )
+    .map((l) => l.splitPaceSecPerKm as number);
+
+  if (autoPaces.length >= 3) {
+    const mid = Math.floor(autoPaces.length / 2);
+    const firstAvg = autoPaces.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+    const secondAvg = autoPaces.slice(mid).reduce((a, b) => a + b, 0) / (autoPaces.length - mid);
+    const spread = Math.max(...autoPaces) - Math.min(...autoPaces);
+
+    if (secondAvg <= firstAvg - 4) {
+      return {
+        tone: 'good',
+        en: 'Strong negative split — you finished faster than you started.',
+        id: 'Negative split mantap — kamu finis lebih cepat daripada saat mulai.',
+      };
+    }
+    if (spread <= 12) {
+      return {
+        tone: 'good',
+        en: `Rock-steady pacing across ${autoPaces.length} km (split spread ≤ ${Math.round(spread)}s/km).`,
+        id: `Pace sangat stabil sepanjang ${autoPaces.length} km (selisih split ≤ ${Math.round(spread)}d/km).`,
+      };
+    }
+    if (secondAvg >= firstAvg + 15) {
+      return {
+        tone: 'caution',
+        en: 'Fast start with late fade — try starting 10–15s/km easier next time.',
+        id: 'Awal cukup cepat lalu melambat — coba mulai 10–15d/km lebih santai di sesi berikutnya.',
+      };
+    }
+  }
+
+  if (input.effortRating === 'hard' || distKm >= 10) {
+    return {
+      tone: 'caution',
+      en: 'Solid hard/long effort — consider an easy walk or rest day tomorrow.',
+      id: 'Usaha keras/jarak jauh yang solid — pertimbangkan jalan santai atau istirahat besok.',
+    };
+  }
+
+  return {
+    tone: 'good',
+    en: 'Controlled session logged — consistency builds endurance safely.',
+    id: 'Sesi terkendali tercatat — konsistensi membangun daya tahan secara aman.',
   };
 }

@@ -177,6 +177,9 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       movingTimeMs: movingMs,
       nowMs,
       lastConfirmedMoveMs: host.trackProcessor.lastAcceptedWallClockMs ?? host.lastActiveSegmentStartMs,
+      lastRawGpsCallbackMs: host.lastRawGpsCallbackMs,
+      gpsSignalState: host.trackProcessor.signalState,
+      motionState: host.trackProcessor.motionState,
       lastKnownLat: host.userPosition?.lat ?? null,
       lastKnownLng: host.userPosition?.lng ?? null,
     });
@@ -282,7 +285,10 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (guardRes.alert === 'too_fast') {
         const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
         if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
-      } else if (guardRes.alert === 'too_slow') {
+      } else if (
+        guardRes.alert === 'too_slow' &&
+        host.uiPreferences.experienceLevel !== 'beginner'
+      ) {
         const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW);
         if (fb.visualNotice) host.showBanner(fb.visualNotice, 4000);
       }
@@ -320,9 +326,9 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
     const halfIdx = Math.floor(host.movingDistanceMeters / 500);
     if (halfIdx > host.lastSplitCueIndex) {
       host.lastSplitCueIndex = halfIdx;
-      // Odd half-km indices (500m, 1500m, 2500m...) trigger live status audio; even ones are covered by 1 KM Auto Lap
+      // Odd half-km indices (500m, 1500m, 2500m...) trigger queued live status audio; even ones are covered by 1 KM Auto Lap
       if (halfIdx % 2 === 1) {
-        runAnnounceLiveStatus(host);
+        runAnnounceLiveStatus(host, { interrupt: false });
         return;
       }
     }
@@ -336,6 +342,10 @@ export function runRecordManualLap(host: TransitionHost): boolean {
   const movingMs = host.computeMovingTimeMs(nowMs);
   const manualLaps = host.laps.filter((l) => l.isManual);
   const prevManual = manualLaps[manualLaps.length - 1];
+  // P3-3: Debounce accidental double-taps (< 1.5s since previous manual lap)
+  if (prevManual && nowMs - prevManual.completedAtMs < 1500) {
+    return false;
+  }
   const prevBoundaryMs = prevManual ? prevManual.cumulativeMovingTimeMs : 0;
   const prevDist = prevManual ? prevManual.targetDistanceMeters : 0;
   const splitDurationMs = Math.max(1000, movingMs - prevBoundaryMs);
@@ -467,10 +477,12 @@ export function runPauseWorkout(host: TransitionHost, isAuto = false): boolean {
   }
   host.lastPausedAtMs = nowMs;
   host.closeStationary(nowMs);
+  host.paceGuardrailTracker.reset();
   host.state = WORKOUT_STATES.PAUSED;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.pauseCounting();
   host.audioManager.stopMetronome?.();
+  void host.wakeLock.release();
   const fb = host.audioManager.dispatch(
     isAuto ? WORKOUT_EVENTS.AUTO_PAUSED : WORKOUT_EVENTS.WORKOUT_PAUSED
   );
@@ -492,6 +504,7 @@ export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean 
   host.lastActiveSegmentStartMs = nowMs;
   host.segmentIndex += 1;
   host.trackProcessor.startNewSegment();
+  host.paceGuardrailTracker.reset();
   host.state = WORKOUT_STATES.RECORDING;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.resumeCounting();
@@ -557,7 +570,10 @@ export function runFinishWorkout(host: TransitionHost): boolean {
   return true;
 }
 
-export function runAnnounceLiveStatus(host: TransitionHost) {
+export function runAnnounceLiveStatus(
+  host: TransitionHost,
+  options: { interrupt?: boolean } = {}
+) {
   const nowMs = Date.now();
   const movingTimeMs = host.computeMovingTimeMs(nowMs);
   const intervalSnap =
@@ -565,23 +581,26 @@ export function runAnnounceLiveStatus(host: TransitionHost) {
       ? host.intervalGuide.getSnapshot(movingTimeMs, host.movingDistanceMeters)
       : null;
   const stepSnap = host.stepCounter.getSnapshot();
-  const res = host.audioManager.announceLiveStatus({
-    distanceMeters: host.movingDistanceMeters,
-    currentPaceSecPerKm: host.trackProcessor.getCurrentPaceSecPerKm(
-      nowMs,
-      host.state === WORKOUT_STATES.RECORDING
-    ),
-    averagePaceSecPerKm: calculateAveragePaceSecPerKm(
-      host.computePaceTimeMs(nowMs),
-      host.movingDistanceMeters,
-      host.config
-    ),
-    isPaused: host.state === WORKOUT_STATES.PAUSED,
-    activityMode: host.activityMode,
-    intervalPhase: intervalSnap?.phase || null,
-    phaseRemainingSec: intervalSnap ? Math.ceil((intervalSnap.remainingMs || 0) / 1000) : null,
-    steps: stepSnap.sensorConfirmed ? stepSnap.steps : null,
-  });
+  const res = host.audioManager.announceLiveStatus(
+    {
+      distanceMeters: host.movingDistanceMeters,
+      currentPaceSecPerKm: host.trackProcessor.getCurrentPaceSecPerKm(
+        nowMs,
+        host.state === WORKOUT_STATES.RECORDING
+      ),
+      averagePaceSecPerKm: calculateAveragePaceSecPerKm(
+        host.computePaceTimeMs(nowMs),
+        host.movingDistanceMeters,
+        host.config
+      ),
+      isPaused: host.state === WORKOUT_STATES.PAUSED,
+      activityMode: host.activityMode,
+      intervalPhase: intervalSnap?.phase || null,
+      phaseRemainingSec: intervalSnap ? Math.ceil((intervalSnap.remainingMs || 0) / 1000) : null,
+      steps: stepSnap.sensorConfirmed ? stepSnap.steps : null,
+    },
+    options
+  );
   if (res.visualNotice) host.showBanner(res.visualNotice, 3500);
   host.emit();
   return res;

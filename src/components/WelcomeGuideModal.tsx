@@ -328,8 +328,8 @@ export function WelcomeGuideModal({
           </div>
           <div className="guide-list">
             {quickSteps.map((step, idx) => (
-              <div key={step.title} className="guide-item-card">
-                <span className="guide-step-badge" aria-hidden="true">
+              <div key={step.title} className="guide-item-row">
+                <span className="guide-step-num" aria-hidden="true">
                   {idx + 1}
                 </span>
                 <div className="guide-item-body">
@@ -430,8 +430,8 @@ export function WelcomeGuideModal({
               <p className="guide-intro">{t.intro}</p>
               <div className="guide-list">
                 {t.steps.map((step, idx) => (
-                  <div key={step.title} className="guide-item-card">
-                    <span className="guide-step-badge" aria-hidden="true">
+                  <div key={step.title} className="guide-item-row">
+                    <span className="guide-step-num" aria-hidden="true">
                       {idx + 1}
                     </span>
                     <div className="guide-item-body">
@@ -453,7 +453,7 @@ export function WelcomeGuideModal({
                 <div key={group.title} className="guide-list">
                   <h3 className="guide-section-title">{group.title}</h3>
                   {group.items.map((feat) => (
-                    <div key={feat.title} className="guide-feature-card">
+                    <div key={feat.title} className="guide-item-row">
                       <div className="guide-item-title">
                         <i className={feat.icon} aria-hidden="true" />
                         <span>{feat.title}</span>
@@ -471,7 +471,7 @@ export function WelcomeGuideModal({
               <p className="guide-intro">{t.tipsIntro}</p>
               <div className="guide-list">
                 {t.tips.map((tip) => (
-                  <div key={tip.title} className="guide-feature-card">
+                  <div key={tip.title} className="guide-item-row">
                     <div className="guide-item-title">
                       <i className={tip.icon} aria-hidden="true" />
                       <span>{tip.title}</span>

@@ -15,6 +15,23 @@ export interface CadenceMetronomeConfig {
 
 export const METRONOME_PRESET_SPMS = [165, 170, 175, 180] as const;
 
+export const METRONOME_PACE_PRESETS = [
+  { id: 'easy', labelEn: 'Easy 7:00', labelId: 'Santai 7:00', paceSecPerKm: 420, spm: 166 },
+  { id: 'steady', labelEn: 'Steady 6:00', labelId: 'Stabil 6:00', paceSecPerKm: 360, spm: 172 },
+  { id: 'tempo', labelEn: 'Tempo 5:00', labelId: 'Tempo 5:00', paceSecPerKm: 300, spm: 178 },
+  { id: 'fast', labelEn: 'Fast 4:00', labelId: 'Cepat 4:00', paceSecPerKm: 240, spm: 184 },
+] as const;
+
+/**
+ * Recommends a practical running cadence (SPM) matched to target pace (sec/km).
+ * Reference curve: 6:00/km -> 172 SPM, ±1 SPM per 10s/km faster/slower, clamped 150–196 SPM.
+ */
+export function suggestCadenceSpmForPace(paceSecPerKm: number): number {
+  if (!Number.isFinite(paceSecPerKm) || paceSecPerKm <= 0) return DEFAULT_METRONOME_CONFIG.spm;
+  const raw = Math.round(172 + (360 - paceSecPerKm) / 10);
+  return Math.max(150, Math.min(196, raw));
+}
+
 export const DEFAULT_METRONOME_CONFIG: Readonly<CadenceMetronomeConfig> = Object.freeze({
   enabled: false,
   spm: 175,
@@ -83,6 +100,13 @@ export class CadenceMetronome {
   triggerBurst(getAudioCtx: () => AudioContext | null, durationSec = this.config.checkDurationSec): void {
     if (!this.config.enabled) return;
     this.#startScheduler(getAudioCtx, Math.max(5, durationSec) * 1000);
+  }
+
+  /**
+   * Previews the cadence click without mutating enabled/mode configuration (P1-4).
+   */
+  previewBurst(getAudioCtx: () => AudioContext | null, durationSec = 6): void {
+    this.#startScheduler(getAudioCtx, Math.max(3, Math.min(15, durationSec)) * 1000);
   }
 
   stop(): void {

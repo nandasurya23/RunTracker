@@ -148,7 +148,7 @@ export function StructuredSetupSheet({
         <div className="settings-list">
           {isTempo ? (
             <>
-              <div className="rw-field-card">
+              <div className="rw-field-row">
                 <div className="setting-title">{tr('Target Tempo Pace (/km)', 'Target Pace Tempo (/km)')}</div>
                 <div className="setting-desc">
                   {tr(
@@ -184,7 +184,7 @@ export function StructuredSetupSheet({
                 </div>
               </div>
 
-              <div className="rw-field-card">
+              <div className="rw-field-row">
                 <div className="setting-title">{tr('Tempo Block (Min)', 'Blok Tempo (Menit)')}</div>
                 <NumericStepperInput
                   value={tpDurMin}
@@ -197,7 +197,7 @@ export function StructuredSetupSheet({
                 />
               </div>
 
-              <div className="rw-field-card">
+              <div className="rw-field-row">
                 <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
                 <div className="rw-time-inputs">
                   <div className="rw-input-pair">
@@ -229,7 +229,7 @@ export function StructuredSetupSheet({
             </>
           ) : (
             <>
-              <div className="rw-field-card">
+              <div className="rw-field-row">
                 <div className="setting-title">{tr('Interval Target Unit', 'Satuan Interval')}</div>
                 <div className="setting-pill-row" role="group" aria-label="Interval target unit">
                   <button
@@ -261,7 +261,7 @@ export function StructuredSetupSheet({
 
               {ivUnit === 'steps' ? (
                 <>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Multi-Step Templates', 'Template Piramida & Fartlek')}</div>
                     <div className="setting-pill-row">
                       {CUSTOM_WORKOUT_TEMPLATES.map((tpl) => (
@@ -276,7 +276,7 @@ export function StructuredSetupSheet({
                       ))}
                     </div>
                   </div>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">
                       {tr('Steps', 'Urutan Step')} ({customSteps.length})
                     </div>
@@ -284,36 +284,82 @@ export function StructuredSetupSheet({
                       {customSteps.map((step, idx) => (
                         <div
                           key={`${step.phase}-${idx}`}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '4px 0',
-                            borderBottom: '1px solid var(--color-border-subtle)',
-                          }}
+                          className="custom-step-row"
                         >
-                          <span className="tabular-nums" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                          <span className="tabular-nums">
                             {idx + 1}. {step.phase.toUpperCase()} —{' '}
                             {step.distanceTargetMeters
                               ? `${step.distanceTargetMeters}m`
-                              : `${Math.round(step.durationSec / 60)}m${step.durationSec % 60 ? ` ${step.durationSec % 60}s` : ''}`}
+                              : `${Math.floor(step.durationSec / 60)}m${step.durationSec % 60 ? ` ${step.durationSec % 60}s` : ''}`}
                           </span>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-sm"
-                            aria-label="Remove step"
-                            disabled={customSteps.length <= 1}
-                            onClick={() =>
-                              setCustomSteps((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                          >
-                            <i className="ri-close-line" aria-hidden="true" />
-                          </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm"
+                              aria-label="Decrease step target"
+                              onClick={() =>
+                                setCustomSteps((prev) =>
+                                  prev.map((s, i) => {
+                                    if (i !== idx) return s;
+                                    if (s.distanceTargetMeters && s.distanceTargetMeters > 0) {
+                                      return {
+                                        ...s,
+                                        distanceTargetMeters: Math.max(100, s.distanceTargetMeters - 100),
+                                      };
+                                    }
+                                    return { ...s, durationSec: Math.max(15, s.durationSec - 15) };
+                                  })
+                                )
+                              }
+                            >
+                              <i className="ri-subtract-line" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm"
+                              aria-label="Increase step target"
+                              onClick={() =>
+                                setCustomSteps((prev) =>
+                                  prev.map((s, i) => {
+                                    if (i !== idx) return s;
+                                    if (s.distanceTargetMeters && s.distanceTargetMeters > 0) {
+                                      return {
+                                        ...s,
+                                        distanceTargetMeters: Math.min(5000, s.distanceTargetMeters + 100),
+                                      };
+                                    }
+                                    return { ...s, durationSec: Math.min(3600, s.durationSec + 15) };
+                                  })
+                                )
+                              }
+                            >
+                              <i className="ri-add-line" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm"
+                              aria-label="Remove step"
+                              disabled={customSteps.length <= 1}
+                              onClick={() =>
+                                setCustomSteps((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            >
+                              <i className="ri-close-line" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
                     <div className="setting-pill-row" style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
+                        onClick={() =>
+                          setCustomSteps((prev) => [{ phase: 'warmup', durationSec: 180 }, ...prev])
+                        }
+                      >
+                        + Warm 3m
+                      </button>
                       <button
                         type="button"
                         className="setting-pill-btn"
@@ -350,6 +396,15 @@ export function StructuredSetupSheet({
                       <button
                         type="button"
                         className="setting-pill-btn"
+                        onClick={() =>
+                          setCustomSteps((prev) => [...prev, { phase: 'cooldown', durationSec: 180 }])
+                        }
+                      >
+                        + Cool 3m
+                      </button>
+                      <button
+                        type="button"
+                        className="setting-pill-btn"
                         onClick={() => {
                           if (typeof window === 'undefined') return;
                           const encoded = encodeCustomWorkoutToParam(customSteps);
@@ -368,7 +423,7 @@ export function StructuredSetupSheet({
                 </>
               ) : ivUnit === 'distance' ? (
                 <>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Work Distance (Meters)', 'Jarak Lari Cepat (Meter)')}</div>
                     <NumericStepperInput
                       value={ivWorkDist}
@@ -380,7 +435,7 @@ export function StructuredSetupSheet({
                       onChange={setIvWorkDist}
                     />
                   </div>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Recovery Distance (Meters)', 'Jarak Pemulihan (Meter)')}</div>
                     <NumericStepperInput
                       value={ivRecDist}
@@ -395,7 +450,7 @@ export function StructuredSetupSheet({
                 </>
               ) : (
                 <>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Work (Fast)', 'Lari Cepat (Work)')}</div>
                     <div className="rw-time-inputs">
                       <div className="rw-input-pair">
@@ -425,7 +480,7 @@ export function StructuredSetupSheet({
                     </div>
                   </div>
 
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Recovery (Easy)', 'Pemulihan (Santai)')}</div>
                     <div className="rw-time-inputs">
                       <div className="rw-input-pair">
@@ -459,7 +514,7 @@ export function StructuredSetupSheet({
 
               {ivUnit !== 'steps' && (
                 <>
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Rounds', 'Jumlah Ronde')}</div>
                     <NumericStepperInput
                       value={ivRounds}
@@ -472,7 +527,7 @@ export function StructuredSetupSheet({
                     />
                   </div>
 
-                  <div className="rw-field-card">
+                  <div className="rw-field-row">
                     <div className="setting-title">{tr('Warm-Up & Cool-Down (Min)', 'Pemanasan & Pendinginan (Menit)')}</div>
                     <div className="rw-time-inputs">
                       <div className="rw-input-pair">

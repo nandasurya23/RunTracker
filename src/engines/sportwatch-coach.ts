@@ -117,16 +117,19 @@ export function evaluatePaceGuardrailZone(
 export const GUARDRAIL_WARMUP_MS = 30_000;
 export const GUARDRAIL_SUSTAIN_MS = 12_000;
 export const GUARDRAIL_COOLDOWN_MS = 45_000;
+export const GUARDRAIL_FATIGUE_COOLDOWN_MS = 180_000;
 
 export class PaceGuardrailTracker {
   private outOfZoneSinceMs: number | null = null;
   private outOfZoneType: 'too_fast' | 'too_slow' | null = null;
   private lastAlertMs = -Infinity;
+  private consecutiveSlowAlerts = 0;
 
   reset(): void {
     this.outOfZoneSinceMs = null;
     this.outOfZoneType = null;
     this.lastAlertMs = -Infinity;
+    this.consecutiveSlowAlerts = 0;
   }
 
   evaluate(
@@ -138,6 +141,7 @@ export class PaceGuardrailTracker {
     if (!cfg.enabled || zone === null || zone === 'on_pace') {
       this.outOfZoneSinceMs = null;
       this.outOfZoneType = null;
+      if (zone === 'on_pace') this.consecutiveSlowAlerts = 0;
       return { zone, alert: null };
     }
 
@@ -148,14 +152,26 @@ export class PaceGuardrailTracker {
     if (this.outOfZoneType !== zone || this.outOfZoneSinceMs === null) {
       this.outOfZoneType = zone;
       this.outOfZoneSinceMs = movingTimeMs;
+      if (zone === 'too_fast') this.consecutiveSlowAlerts = 0;
       return { zone, alert: null };
     }
 
     const sustainedMs = movingTimeMs - this.outOfZoneSinceMs;
     const sinceLastAlertMs = movingTimeMs - this.lastAlertMs;
-    if (sustainedMs >= GUARDRAIL_SUSTAIN_MS && sinceLastAlertMs >= GUARDRAIL_COOLDOWN_MS) {
+    // P1-2: Anti-nagging backoff — after 2 consecutive 'too_slow' alerts without recovery,
+    // widen cooldown to 3 minutes so tired runners aren't nagged every 45s.
+    const effectiveCooldownMs =
+      zone === 'too_slow' && this.consecutiveSlowAlerts >= 2
+        ? GUARDRAIL_FATIGUE_COOLDOWN_MS
+        : GUARDRAIL_COOLDOWN_MS;
+    if (sustainedMs >= GUARDRAIL_SUSTAIN_MS && sinceLastAlertMs >= effectiveCooldownMs) {
       this.lastAlertMs = movingTimeMs;
       this.outOfZoneSinceMs = movingTimeMs;
+      if (zone === 'too_slow') {
+        this.consecutiveSlowAlerts += 1;
+      } else {
+        this.consecutiveSlowAlerts = 0;
+      }
       return { zone, alert: zone };
     }
 

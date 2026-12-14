@@ -5,6 +5,7 @@ import {
   ACTIVITY_MODES,
   INTERVAL_PHASES,
   RUN_WALK_PRESETS,
+  computeRunWalkProgression,
   formatDurationCompact,
 } from '@/engines/interval-guide';
 import {
@@ -40,11 +41,17 @@ function ModeAndIntervalControlsBase({
     snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY;
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
+  const expLevel = snap.uiPreferences?.experienceLevel ?? 'standard';
+  const isBeginnerLevel = expLevel === 'beginner';
+  const showPacerChip = expLevel === 'pro' || snap.virtualPacer.enabled;
 
   const rwCfg = snap.runWalkConfig;
   const ivCfg = snap.intervalConfig;
   const tpCfg = snap.tempoConfig;
   const showRunWalkSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.RUN_WALK;
+  const rwProgression = showRunWalkSetup
+    ? computeRunWalkProgression(snap.savedActivities)
+    : null;
   const showIntervalSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.INTERVAL;
   const showTempoSetup = isPreRun && snap.activityMode === ACTIVITY_MODES.TEMPO;
   const guide = snap.intervalGuide;
@@ -147,24 +154,28 @@ function ModeAndIntervalControlsBase({
           <i className="ri-timer-2-line" aria-hidden="true" />
           <span>Run-Walk</span>
         </button>
-        <button
-          type="button"
-          className="mode-tab"
-          aria-pressed={snap.activityMode === ACTIVITY_MODES.INTERVAL}
-          onClick={() => selectMode(ACTIVITY_MODES.INTERVAL)}
-        >
-          <i className="ri-flashlight-line" aria-hidden="true" />
-          <span>Interval</span>
-        </button>
-        <button
-          type="button"
-          className="mode-tab"
-          aria-pressed={snap.activityMode === ACTIVITY_MODES.TEMPO}
-          onClick={() => selectMode(ACTIVITY_MODES.TEMPO)}
-        >
-          <i className="ri-speed-up-line" aria-hidden="true" />
-          <span>Tempo</span>
-        </button>
+        {(!isBeginnerLevel || snap.activityMode === ACTIVITY_MODES.INTERVAL) && (
+          <button
+            type="button"
+            className="mode-tab"
+            aria-pressed={snap.activityMode === ACTIVITY_MODES.INTERVAL}
+            onClick={() => selectMode(ACTIVITY_MODES.INTERVAL)}
+          >
+            <i className="ri-flashlight-line" aria-hidden="true" />
+            <span>Interval</span>
+          </button>
+        )}
+        {(!isBeginnerLevel || snap.activityMode === ACTIVITY_MODES.TEMPO) && (
+          <button
+            type="button"
+            className="mode-tab"
+            aria-pressed={snap.activityMode === ACTIVITY_MODES.TEMPO}
+            onClick={() => selectMode(ACTIVITY_MODES.TEMPO)}
+          >
+            <i className="ri-speed-up-line" aria-hidden="true" />
+            <span>Tempo</span>
+          </button>
+        )}
       </section>
 
       <section
@@ -187,7 +198,7 @@ function ModeAndIntervalControlsBase({
           </span>
         </button>
 
-        {snap.activityMode === ACTIVITY_MODES.RUN && (
+        {!isBeginnerLevel && snap.activityMode === ACTIVITY_MODES.RUN && (
           <button
             type="button"
             className={`coach-chip${snap.paceGuardrail.enabled ? ' active' : ''}`}
@@ -202,37 +213,41 @@ function ModeAndIntervalControlsBase({
           </button>
         )}
 
-        <button
-          type="button"
-          className={`coach-chip${snap.virtualPacer.enabled ? ' active' : ''}`}
-          onClick={() => onOpenCoachSettings('workout')}
-        >
-          <i className="ri-ghost-line" aria-hidden="true" />
-          <span className="tabular-nums">
-            {snap.virtualPacer.enabled
-              ? `Pacer ${formatPaceShort(snap.virtualPacer.targetPaceSecPerKm)}`
-              : 'Pacer'}
-          </span>
-        </button>
+        {!isBeginnerLevel && showPacerChip && (
+          <button
+            type="button"
+            className={`coach-chip${snap.virtualPacer.enabled ? ' active' : ''}`}
+            onClick={() => onOpenCoachSettings('workout')}
+          >
+            <i className="ri-ghost-line" aria-hidden="true" />
+            <span className="tabular-nums">
+              {snap.virtualPacer.enabled
+                ? `Pacer ${formatPaceShort(snap.virtualPacer.targetPaceSecPerKm)}`
+                : 'Pacer'}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          className={`coach-chip${snap.metronome.enabled ? ' active' : ''}`}
-          onClick={() => onOpenCoachSettings('audio')}
-        >
-          <i className="ri-pulse-line" aria-hidden="true" />
-          <span className="tabular-nums">
-            {snap.metronome.enabled ? `${snap.metronome.spm} SPM` : tr('Metronome', 'Metronom')}
-          </span>
-        </button>
+        {(!isBeginnerLevel || snap.metronome.enabled) && (
+          <button
+            type="button"
+            className={`coach-chip${snap.metronome.enabled ? ' active' : ''}`}
+            onClick={() => onOpenCoachSettings('audio')}
+          >
+            <i className="ri-pulse-line" aria-hidden="true" />
+            <span className="tabular-nums">
+              {snap.metronome.enabled ? `${snap.metronome.spm} SPM` : tr('Metronome', 'Metronom')}
+            </span>
+          </button>
+        )}
       </section>
 
       <section
-        className="runwalk-setup-strip"
+        className="mode-setup-strip"
         aria-label="Run-Walk Guide Setup"
         hidden={!showRunWalkSetup}
       >
-        <div className="runwalk-preset-row">
+        <div className="preset-row">
           <button
             type="button"
             className="preset-pill"
@@ -275,17 +290,46 @@ function ModeAndIntervalControlsBase({
             <span>Custom</span>
           </button>
         </div>
-        <div className="runwalk-setup-summary tabular-nums">
+        <div className="mode-setup-summary tabular-nums">
           {buildRunWalkSummaryText(rwCfg)}
         </div>
+        {rwProgression && (
+          <div className="setting-pill-row" style={{ marginTop: 6 }}>
+            <button
+              type="button"
+              className="setting-pill-btn tabular-nums"
+              aria-pressed={
+                rwCfg.runDurationSec === rwProgression.recommendedStage.runDurationSec &&
+                rwCfg.walkDurationSec === rwProgression.recommendedStage.walkDurationSec &&
+                rwCfg.targetRounds === rwProgression.recommendedStage.targetRounds
+              }
+              onClick={() =>
+                void manager.updateRunWalkConfig({
+                  presetId: 'custom',
+                  runDurationSec: rwProgression.recommendedStage.runDurationSec,
+                  walkDurationSec: rwProgression.recommendedStage.walkDurationSec,
+                  targetRounds: rwProgression.recommendedStage.targetRounds,
+                  cooldownDurationSec: rwProgression.recommendedStage.cooldownDurationSec,
+                  startWith: 'run',
+                })
+              }
+            >
+              <i className="ri-road-map-line" aria-hidden="true" />{' '}
+              {tr(
+                `Next 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3)`,
+                `Lanjut 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3)`
+              )}
+            </button>
+          </div>
+        )}
       </section>
 
       <section
-        className="runwalk-setup-strip"
+        className="mode-setup-strip"
         aria-label="Interval Setup"
         hidden={!showIntervalSetup}
       >
-        <div className="runwalk-preset-row runwalk-preset-row-scroll">
+        <div className="preset-row-scroll">
           {Object.values(INTERVAL_WORKOUT_PRESETS).map((preset) => (
             <button
               key={preset.id}
@@ -307,7 +351,7 @@ function ModeAndIntervalControlsBase({
             <span>Custom</span>
           </button>
         </div>
-        <div className="runwalk-setup-summary tabular-nums">
+        <div className="mode-setup-summary tabular-nums">
           {ivCfg.customSteps && ivCfg.customSteps.length > 0 ? (
             <>
               {tr('Custom Multi-Step', 'Multi-Step Kustom')} • {ivCfg.customSteps.length}{' '}
@@ -326,11 +370,11 @@ function ModeAndIntervalControlsBase({
       </section>
 
       <section
-        className="runwalk-setup-strip"
+        className="mode-setup-strip"
         aria-label="Tempo Run Setup"
         hidden={!showTempoSetup}
       >
-        <div className="runwalk-preset-row">
+        <div className="preset-row">
           {Object.values(TEMPO_WORKOUT_PRESETS).map((preset) => (
             <button
               key={preset.id}
@@ -352,7 +396,7 @@ function ModeAndIntervalControlsBase({
             <span>Custom</span>
           </button>
         </div>
-        <div className="runwalk-setup-summary tabular-nums">
+        <div className="mode-setup-summary tabular-nums">
           Warm {formatDurationCompact(tpCfg.warmupDurationSec)} • Tempo{' '}
           {formatDurationCompact(tpCfg.tempoDurationSec)} @{' '}
           {formatPaceShort(tpCfg.targetPaceSecPerKm)}/km • Cool{' '}
@@ -361,7 +405,7 @@ function ModeAndIntervalControlsBase({
       </section>
 
       <section
-        className="interval-guide-card"
+        className="interval-guide-block"
         data-phase={phaseAttr}
         aria-label="Run-Walk Guide"
         hidden={!showGuideCard}
@@ -398,7 +442,7 @@ function ModeAndIntervalControlsBase({
 
       {showStructuredCard && structured && (
         <section
-          className="interval-guide-card"
+          className="interval-guide-block"
           data-phase={
             structured.phase === INTERVAL_PHASES.RECOVERY
               ? 'walk'
@@ -449,22 +493,26 @@ function ModeAndIntervalControlsBase({
             </span>
             <div className="interval-meta-right">
               <span className="interval-next-label tabular-nums">
-                {structured.nextPhase === INTERVAL_PHASES.COMPLETE
-                  ? tr('Final stretch', 'Tahap akhir')
-                  : structured.nextPhaseDistanceMeters && structured.nextPhaseDistanceMeters > 0
-                    ? `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
-                    : `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
+                {structured.phase === INTERVAL_PHASES.COMPLETE
+                  ? tr('Ready to finish', 'Siap selesai')
+                  : structured.nextPhase === INTERVAL_PHASES.COMPLETE
+                    ? tr('Final stretch', 'Tahap akhir')
+                    : structured.nextPhaseDistanceMeters && structured.nextPhaseDistanceMeters > 0
+                      ? `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
+                      : `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
               </span>
               <span className="interval-phase-cue">
-                {structured.phase === INTERVAL_PHASES.WORK
-                  ? tr('Push hard — stay strong!', 'Pacu kuat — tetap fokus!')
-                  : structured.phase === INTERVAL_PHASES.RECOVERY
-                    ? tr('Easy jog to recover', 'Jogging santai untuk pulih')
-                    : structured.phase === INTERVAL_PHASES.TEMPO
-                      ? tr('Hold steady tempo pace', 'Jaga pace tempo tetap stabil')
-                      : structured.phase === INTERVAL_PHASES.WARMUP
-                        ? tr('Easy warm-up pace', 'Pemanasan dengan pace santai')
-                        : tr('Walk/jog easy to cool down', 'Jalan/jogging santai pendinginan')}
+                {structured.phase === INTERVAL_PHASES.COMPLETE
+                  ? tr('All done! Hold finish to save.', 'Selesai! Tahan selesai untuk simpan.')
+                  : structured.phase === INTERVAL_PHASES.WORK
+                    ? tr('Push hard — stay strong!', 'Pacu kuat — tetap fokus!')
+                    : structured.phase === INTERVAL_PHASES.RECOVERY
+                      ? tr('Easy jog to recover', 'Jogging santai untuk pulih')
+                      : structured.phase === INTERVAL_PHASES.TEMPO
+                        ? tr('Hold steady tempo pace', 'Jaga pace tempo tetap stabil')
+                        : structured.phase === INTERVAL_PHASES.WARMUP
+                          ? tr('Easy warm-up pace', 'Pemanasan dengan pace santai')
+                          : tr('Walk/jog easy to cool down', 'Jalan/jogging santai pendinginan')}
               </span>
             </div>
           </div>
@@ -505,7 +553,9 @@ export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, 
       a.workoutGoal === b.workoutGoal &&
       a.paceGuardrail === b.paceGuardrail &&
       a.virtualPacer === b.virtualPacer &&
-      a.metronome === b.metronome
+      a.metronome === b.metronome &&
+      a.uiPreferences?.experienceLevel === b.uiPreferences?.experienceLevel &&
+      a.historyVersion === b.historyVersion
     );
   }
   return false;

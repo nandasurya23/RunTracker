@@ -73,7 +73,9 @@ export function SavedHistorySheet({
     const next = shoes.filter((s) => s.id !== id);
     setShoes(next);
     saveShoes(next);
+    setConfirmDeleteShoeId(null);
   };
+  const [confirmDeleteShoeId, setConfirmDeleteShoeId] = useState<string | null>(null);
   const filteredActivities = useMemo(() => {
     if (modeFilter === 'all') return activities;
     return activities.filter((a) => (a.activityMode || ACTIVITY_MODES.RUN) === modeFilter);
@@ -122,20 +124,20 @@ export function SavedHistorySheet({
         <div className="history-scroll-body">
           {activities.length > 0 && (
             <>
-              <div className="dashboard-kpi-grid tabular-nums">
-                <div className="dashboard-kpi-card">
+              <div className="dashboard-kpi-strip tabular-nums">
+                <div className="dashboard-kpi-item">
                   <span className="metric-label">{tr('THIS WEEK', 'MINGGU INI')}</span>
                   <span className="dashboard-kpi-val accent">
                     {formatDistanceKm(stats.thisWeekDistanceMeters)} km
                   </span>
                 </div>
-                <div className="dashboard-kpi-card">
+                <div className="dashboard-kpi-item">
                   <span className="metric-label">{tr('STREAK', 'STREAK')}</span>
                   <span className="dashboard-kpi-val">
                     {stats.weeklyStreak} {tr(stats.weeklyStreak === 1 ? 'wk' : 'wks', 'mgg')}
                   </span>
                 </div>
-                <div className="dashboard-kpi-card">
+                <div className="dashboard-kpi-item">
                   <span className="metric-label">{tr('MONTH KM', 'BULAN INI')}</span>
                   <span className="dashboard-kpi-val">
                     {formatDistanceKm(stats.thisMonthDistanceMeters)} km
@@ -144,7 +146,7 @@ export function SavedHistorySheet({
               </div>
 
               {recovery && (
-                <div className={`recovery-insight-card tone-${recovery.tone}`}>
+                <div className={`recovery-insight-block tone-${recovery.tone}`}>
                   <div className="recovery-insight-top">
                     <i
                       className={
@@ -169,109 +171,116 @@ export function SavedHistorySheet({
                   </span>
                 </div>
               )}
+            </>
+          )}
 
-              <div className="weekly-chart-card tabular-nums">
-                <div className="weekly-chart-header">
-                  <span className="metric-label">
-                    <i className="ri-footprint-line" aria-hidden="true" />{' '}
-                    {tr('SHOE ROTATION', 'ROTASI SEPATU')}
-                  </span>
-                  <button
-                    type="button"
-                    className="setting-pill-btn"
-                    onClick={() => setAddingShoe((p) => !p)}
-                  >
-                    {addingShoe ? tr('Cancel', 'Batal') : tr('+ Add Shoe', '+ Sepatu')}
-                  </button>
-                </div>
-                {addingShoe && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                    <input
-                      type="text"
-                      value={newShoeName}
-                      placeholder={tr('e.g. Pegasus 41', 'mis. Pegasus 41')}
-                      maxLength={40}
-                      onChange={(e) => setNewShoeName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleAddShoe();
-                      }}
-                      style={{
-                        flex: 1,
-                        minHeight: 34,
-                        padding: '0 10px',
-                        borderRadius: 8,
-                        border: '1px solid var(--color-border-strong)',
-                        background: 'var(--color-bg-elevated)',
-                        color: 'var(--color-text-primary)',
-                        fontSize: 13,
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-compact"
-                      style={{ width: 'auto', padding: '0 12px', minHeight: 34 }}
-                      onClick={handleAddShoe}
-                    >
-                      {tr('Save', 'Simpan')}
-                    </button>
-                  </div>
-                )}
-                {shoeSummaries.length === 0 && !addingShoe ? (
-                  <div className="setting-desc" style={{ marginTop: 6 }}>
-                    {tr(
-                      'Track shoe mileage (600 km life) privately on this device.',
-                      'Pantau jarak pakai sepatu (target 600 km) secara lokal di HP ini.'
-                    )}
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                    {shoeSummaries.map(({ shoe, totalKm, pct, status }) => (
-                      <div key={shoe.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
-                          <strong>{shoe.name}</strong>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <span>
-                              {totalKm.toFixed(1)} / {shoe.maxKm} km
-                              {status === 'replace' ? ' ⚠' : ''}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${shoe.name}`}
-                              onClick={() => handleRemoveShoe(shoe.id)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--color-text-muted)',
-                                cursor: 'pointer',
-                                padding: 0,
-                              }}
-                            >
-                              <i className="ri-delete-bin-line" aria-hidden="true" />
-                            </button>
-                          </span>
-                        </div>
-                        <div className="km-progress-bar">
-                          <div
-                            className="km-progress-fill"
-                            style={{
-                              width: `${pct}%`,
-                              backgroundColor:
-                                status === 'replace'
-                                  ? 'var(--color-semantic-danger)'
-                                  : status === 'warn'
-                                    ? 'var(--color-semantic-warning)'
-                                    : 'var(--color-accent-primary)',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+          <div className="dashboard-section tabular-nums">
+            <div className="dashboard-section-header">
+              <span className="metric-label">
+                {tr('SHOE ROTATION', 'ROTASI SEPATU')}
+              </span>
+              <button
+                type="button"
+                className="setting-pill-btn"
+                onClick={() => setAddingShoe((p) => !p)}
+              >
+                {addingShoe ? tr('Cancel', 'Batal') : tr('+ Add Shoe', '+ Sepatu')}
+              </button>
+            </div>
+            {addingShoe && (
+              <div className="shoe-add-row">
+                <input
+                  type="text"
+                  className="text-input"
+                  value={newShoeName}
+                  placeholder={tr('e.g. Pegasus 41', 'mis. Pegasus 41')}
+                  maxLength={40}
+                  onChange={(e) => setNewShoeName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddShoe();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  style={{ width: 'auto' }}
+                  onClick={handleAddShoe}
+                >
+                  {tr('Save', 'Simpan')}
+                </button>
+              </div>
+            )}
+            {shoeSummaries.length === 0 && !addingShoe ? (
+              <div className="setting-desc">
+                {tr(
+                  'Track shoe mileage (600 km life) privately on this device.',
+                  'Pantau jarak pakai sepatu (target 600 km) secara lokal di HP ini.'
                 )}
               </div>
+            ) : (
+              <div className="shoe-list">
+                {shoeSummaries.map(({ shoe, totalKm, pct, status }) => (
+                  <div key={shoe.id} className="shoe-row">
+                    <div className="shoe-row-top">
+                      <strong>{shoe.name}</strong>
+                      <span className="shoe-row-meta">
+                        <span>
+                          {totalKm.toFixed(1)} / {shoe.maxKm} km
+                          {status === 'replace' ? ' ⚠' : ''}
+                        </span>
+                        {confirmDeleteShoeId === shoe.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="setting-pill-btn"
+                              onClick={() => handleRemoveShoe(shoe.id)}
+                            >
+                              {tr('Confirm', 'Hapus')}
+                            </button>
+                            <button
+                              type="button"
+                              className="setting-pill-btn"
+                              onClick={() => setConfirmDeleteShoeId(null)}
+                            >
+                              {tr('Cancel', 'Batal')}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="shoe-delete-btn"
+                            aria-label={`Remove ${shoe.name}`}
+                            onClick={() => setConfirmDeleteShoeId(shoe.id)}
+                          >
+                            <i className="ri-delete-bin-line" aria-hidden="true" />
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    <div className="km-progress-bar">
+                      <div
+                        className="km-progress-fill"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor:
+                            status === 'replace'
+                              ? 'var(--color-semantic-danger)'
+                              : status === 'warn'
+                                ? 'var(--color-semantic-warning)'
+                                : 'var(--color-accent-primary)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
-              <div className="weekly-chart-card tabular-nums">
-                <div className="weekly-chart-header">
+          {activities.length > 0 && (
+            <>
+              <div className="dashboard-section tabular-nums">
+                <div className="dashboard-section-header">
                   <span className="metric-label">{tr('WEEKLY MILEAGE (6 WEEKS)', 'JARAK MINGGUAN (6 MINGGU)')}</span>
                   <span>
                     {stats.totalRuns} {tr(stats.totalRuns === 1 ? 'total run' : 'total runs', 'sesi')}
@@ -308,68 +317,64 @@ export function SavedHistorySheet({
               <div className="pr-grid tabular-nums">
                 <button
                   type="button"
-                  className="pr-card"
+                  className="pr-cell"
                   disabled={!stats.prs.fastest1k}
                   onClick={() => openById(stats.prs.fastest1k?.activityId)}
                 >
-                  <div className="pr-card-top">
+                  <div className="pr-cell-top">
                     <span>Best 1K</span>
-                    <i className="ri-trophy-line" aria-hidden="true" />
                   </div>
-                  <strong className="pr-card-val">{stats.prs.fastest1k?.valueLabel || '--'}</strong>
-                  <span className="pr-card-sub">
+                  <strong className="pr-cell-val">{stats.prs.fastest1k?.valueLabel || '--'}</strong>
+                  <span className="pr-cell-sub">
                     {stats.prs.fastest1k?.subLabel || 'Run ≥ 1 km'}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className="pr-card"
+                  className="pr-cell"
                   disabled={!stats.prs.fastest5k}
                   onClick={() => openById(stats.prs.fastest5k?.activityId)}
                 >
-                  <div className="pr-card-top">
+                  <div className="pr-cell-top">
                     <span>Best 5K</span>
-                    <i className="ri-medal-line" aria-hidden="true" />
                   </div>
-                  <strong className="pr-card-val">{stats.prs.fastest5k?.valueLabel || '--'}</strong>
-                  <span className="pr-card-sub">
+                  <strong className="pr-cell-val">{stats.prs.fastest5k?.valueLabel || '--'}</strong>
+                  <span className="pr-cell-sub">
                     {stats.prs.fastest5k?.subLabel || 'Run ≥ 5 km'}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className="pr-card"
+                  className="pr-cell"
                   disabled={!stats.prs.fastest10k}
                   onClick={() => openById(stats.prs.fastest10k?.activityId)}
                 >
-                  <div className="pr-card-top">
+                  <div className="pr-cell-top">
                     <span>Best 10K</span>
-                    <i className="ri-award-line" aria-hidden="true" />
                   </div>
-                  <strong className="pr-card-val">
+                  <strong className="pr-cell-val">
                     {stats.prs.fastest10k?.valueLabel || '--'}
                   </strong>
-                  <span className="pr-card-sub">
+                  <span className="pr-cell-sub">
                     {stats.prs.fastest10k?.subLabel || 'Run ≥ 10 km'}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className="pr-card"
+                  className="pr-cell"
                   disabled={!stats.prs.longestRun}
                   onClick={() => openById(stats.prs.longestRun?.activityId)}
                 >
-                  <div className="pr-card-top">
+                  <div className="pr-cell-top">
                     <span>{tr('Longest', 'Terjauh')}</span>
-                    <i className="ri-route-line" aria-hidden="true" />
                   </div>
-                  <strong className="pr-card-val">
+                  <strong className="pr-cell-val">
                     {stats.prs.longestRun?.valueLabel || '--'}
                   </strong>
-                  <span className="pr-card-sub">
+                  <span className="pr-cell-sub">
                     {stats.prs.longestRun?.subLabel || tr('No runs yet', 'Belum ada lari')}
                   </span>
                 </button>
@@ -417,11 +422,11 @@ export function SavedHistorySheet({
                       : ` • ${lapsCount} ${lapWord}`;
 
                 return (
-                  <div key={act.id} className="history-card">
-                    <div className="history-card-top">
+                  <div key={act.id} className="history-row">
+                    <div className="history-row-top">
                       <div>
-                        <div className="summary-title-row">
-                          <strong>{formatDistanceKm(act.distanceMeters)} KM</strong>
+                        <div className="history-row-title">
+                          <span className="history-row-distance">{formatDistanceKm(act.distanceMeters)} KM</span>
                           <span className="pill pill-mode pill-compact" data-mode={actMode}>
                             {getModeLabel(actMode)}
                           </span>
@@ -432,26 +437,25 @@ export function SavedHistorySheet({
                           {extraMeta}
                         </div>
                       </div>
-                      <div className="history-card-actions">
+                      <div className="history-row-actions">
                         <button
                           type="button"
-                          className="history-view-btn"
+                          className="chip-btn chip-btn-sm"
                           onClick={() => onSelectActivity(act)}
                         >
-                          <i className="ri-eye-line" aria-hidden="true" />
                           <span>{tr('Details', 'Detail')}</span>
                         </button>
                         <button
                           type="button"
-                          className="history-delete-btn"
+                          className="icon-btn icon-btn-sm"
+                          aria-label={tr('Delete', 'Hapus')}
                           onClick={() => onRequestDelete(act.id)}
                         >
                           <i className="ri-delete-bin-line" aria-hidden="true" />
-                          <span>{tr('Delete', 'Hapus')}</span>
                         </button>
                       </div>
                     </div>
-                    <div className="history-card-metrics">
+                    <div className="history-row-metrics">
                       <div>
                         <span className="metric-label">{tr('AVG PACE', 'PACE RATA-RATA')}</span>
                         <strong>{formatPaceShort(act.averagePaceSecPerKm)} /km</strong>

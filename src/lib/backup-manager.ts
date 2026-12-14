@@ -1,33 +1,50 @@
 import type { SavedActivityRecord } from '@/engines/workout-manager';
+import type { ShoeRecord } from '@/lib/shoe-tracker';
+import type { SavedCustomRoute } from '@/lib/route-builder-codec';
 
 export interface PacelineBackupPayload {
   app: 'PACELINE';
   schemaVersion: number;
   exportedAtIso: string;
   activities: SavedActivityRecord[];
+  shoes?: ShoeRecord[];
+  customRoutes?: SavedCustomRoute[];
 }
 
 export interface BackupParseResult {
   ok: boolean;
   activities?: SavedActivityRecord[];
+  shoes?: ShoeRecord[];
+  customRoutes?: SavedCustomRoute[];
+  skippedCount?: number;
   error?: string;
 }
 
-const MAX_BACKUP_BYTES = 15 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 15 * 1024 * 1024;
 
-export function buildBackupJson(activities: ReadonlyArray<SavedActivityRecord>): string {
+export function buildBackupJson(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  extras?: { shoes?: ReadonlyArray<ShoeRecord>; customRoutes?: ReadonlyArray<SavedCustomRoute> }
+): string {
   const payload: PacelineBackupPayload = {
     app: 'PACELINE',
     schemaVersion: 2,
     exportedAtIso: new Date().toISOString(),
     activities: [...activities],
+    ...(extras?.shoes && extras.shoes.length > 0 ? { shoes: [...extras.shoes] } : {}),
+    ...(extras?.customRoutes && extras.customRoutes.length > 0
+      ? { customRoutes: [...extras.customRoutes] }
+      : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
 
-export function downloadBackupJson(activities: ReadonlyArray<SavedActivityRecord>): void {
+export function downloadBackupJson(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  extras?: { shoes?: ReadonlyArray<ShoeRecord>; customRoutes?: ReadonlyArray<SavedCustomRoute> }
+): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const json = buildBackupJson(activities);
+  const json = buildBackupJson(activities, extras);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const dateStr = new Date().toISOString().slice(0, 10);
@@ -111,7 +128,33 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
       return { ok: false, error: 'Invalid backup file: missing activities list.' };
     }
     const valid = parsed.activities.filter(isValidActivityRecord);
-    return { ok: true, activities: valid };
+    const skippedCount = parsed.activities.length - valid.length;
+    const shoes = Array.isArray(parsed.shoes)
+      ? parsed.shoes.filter(
+          (s): s is ShoeRecord =>
+            Boolean(s && typeof s === 'object' && typeof s.id === 'string' && typeof s.name === 'string')
+        )
+      : undefined;
+    const customRoutes = Array.isArray(parsed.customRoutes)
+      ? parsed.customRoutes.filter(
+          (r): r is SavedCustomRoute =>
+            Boolean(
+              r &&
+                typeof r === 'object' &&
+                typeof r.id === 'string' &&
+                typeof r.name === 'string' &&
+                Array.isArray(r.points) &&
+                r.points.length >= 2
+            )
+        )
+      : undefined;
+    return {
+      ok: true,
+      activities: valid,
+      skippedCount,
+      ...(shoes && shoes.length > 0 ? { shoes } : {}),
+      ...(customRoutes && customRoutes.length > 0 ? { customRoutes } : {}),
+    };
   } catch {
     return { ok: false, error: 'Could not parse JSON backup file.' };
   }

@@ -116,6 +116,8 @@ export interface BannerNotice {
   detail: string;
 }
 
+export type ExperienceLevel = 'beginner' | 'standard' | 'pro';
+
 export interface UiPreferences {
   countdownEnabled: boolean;
   daylightMode: boolean;
@@ -123,6 +125,7 @@ export interface UiPreferences {
   talkTestEnabled: boolean;
   autoLockEnabled: boolean;
   autoPauseEnabled: boolean;
+  experienceLevel?: ExperienceLevel;
 }
 
 export interface RoutePoint {
@@ -179,6 +182,7 @@ export interface SavedActivityRecord {
   elevationGainMeters?: number | null;
   effortRating: EffortRating;
   shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig: RunWalkConfig | null;
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
@@ -199,6 +203,7 @@ export interface ActiveSessionRecord {
   lastPausedAtMs: number | null;
   accumulatedMovingTimeMs: number;
   accumulatedPausedTimeMs: number;
+  stationaryMs?: number;
   movingDistanceMeters: number;
   steps: number | null;
   stepSensorConfirmed: boolean;
@@ -302,6 +307,7 @@ export interface WorkoutSnapshot {
   phaseSummary: PhaseSummary | null;
   effortRating: EffortRating;
   shoeId?: string | null;
+  notes?: string | null;
   steps: number | null;
   stepSensor: StepSnapshot;
   segments: RouteSegment[];
@@ -332,6 +338,7 @@ export interface PreferencesPatch {
   talkTestEnabled?: boolean;
   autoLockEnabled?: boolean;
   autoPauseEnabled?: boolean;
+  experienceLevel?: ExperienceLevel;
   activityMode?: ActivityMode;
   runWalkConfig?: RunWalkConfig;
   intervalConfig?: IntervalWorkoutConfig;
@@ -369,11 +376,35 @@ export interface AudioManagerLike {
   testFeedback(): FeedbackDispatchResult;
   playCountdownTick(step: number): void;
   triggerHapticPulse(durationMs?: number): boolean;
-  announceLiveStatus(payload: Record<string, unknown>): FeedbackDispatchResult;
+  announceLiveStatus(
+    payload: Record<string, unknown>,
+    options?: { interrupt?: boolean }
+  ): FeedbackDispatchResult;
+  stopAll?(options?: { includeMetronome?: boolean }): void;
+  destroy?(): void;
+  resolveVoicePackLang?(): 'id' | 'en';
+  getOfflineVoicePackStatus?(lang?: 'id' | 'en'): Promise<{
+    lang: 'id' | 'en';
+    cachedCount: number;
+    totalCount: number;
+    ready: boolean;
+    supported: boolean;
+  }>;
+  downloadOfflineVoicePack?(
+    lang?: 'id' | 'en',
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{
+    lang: 'id' | 'en';
+    cachedCount: number;
+    totalCount: number;
+    ready: boolean;
+    supported: boolean;
+  }>;
   getMetronomeConfig?(): CadenceMetronomeConfig;
   setMetronomeConfig?(next: Partial<CadenceMetronomeConfig>): CadenceMetronomeConfig;
   startMetronomeContinuous?(): void;
   triggerMetronomeKmCheck?(): void;
+  previewMetronomeBurst?(durationSec?: number): void;
   stopMetronome?(): void;
 }
 
@@ -394,6 +425,10 @@ export interface StorageManagerLike {
   ): Promise<{ ok: boolean; status?: StorageStatusInfo }>;
   discardActiveSession(sessionId?: string | null): Promise<unknown>;
   deleteCompletedActivity(activityId: string): Promise<boolean>;
+  updateCompletedActivityMetadata?(
+    activityId: string,
+    patch: { effortRating?: EffortRating; shoeId?: string | null; notes?: string | null }
+  ): Promise<SavedActivityRecord | null>;
   importCompletedActivities?(records: ReadonlyArray<SavedActivityRecord>): Promise<number>;
   requestPersistentStorage?(): Promise<void>;
 }

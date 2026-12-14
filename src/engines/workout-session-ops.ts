@@ -95,6 +95,7 @@ export interface SessionOpsHost {
   lastPausedAtMs: number | null;
   accumulatedMovingTimeMs: number;
   accumulatedPausedTimeMs: number;
+  stationaryMs: number;
   movingDistanceMeters: number;
   segmentIndex: number;
   pointSeq: number;
@@ -106,6 +107,7 @@ export interface SessionOpsHost {
   lastBreathCheckIndex: number;
   effortRating: EffortRating;
   shoeId?: string | null;
+  notes?: string | null;
   dirtySnapshot: boolean;
   trackPoints: TrackPoint[];
   bufferedPoints: TrackPoint[];
@@ -153,6 +155,12 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
       talkTestEnabled: typeof prefs.talkTestEnabled === 'boolean' ? prefs.talkTestEnabled : true,
       autoLockEnabled: typeof prefs.autoLockEnabled === 'boolean' ? prefs.autoLockEnabled : true,
       autoPauseEnabled: Boolean(prefs.autoPauseEnabled),
+      experienceLevel:
+        prefs.experienceLevel === 'beginner' ||
+        prefs.experienceLevel === 'standard' ||
+        prefs.experienceLevel === 'pro'
+          ? prefs.experienceLevel
+          : 'standard',
     };
     const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
     host.activityMode =
@@ -229,6 +237,8 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
 
 export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {
   if (
+    host.isSaving ||
+    host.isDiscarding ||
     !host.sessionId ||
     (host.state !== WORKOUT_STATES.RECORDING &&
       host.state !== WORKOUT_STATES.PAUSED &&
@@ -251,6 +261,7 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     lastPausedAtMs: host.lastPausedAtMs,
     accumulatedMovingTimeMs: host.accumulatedMovingTimeMs,
     accumulatedPausedTimeMs: host.accumulatedPausedTimeMs,
+    stationaryMs: host.stationaryMs,
     movingDistanceMeters: host.movingDistanceMeters,
     stepCounter: host.stepCounter,
     segmentIndex: host.segmentIndex,
@@ -270,8 +281,10 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     revision: host.revision,
   });
   const res = await host.storageManager.saveActiveSnapshot(record, batch);
-  if (!res.ok && batch.length > 0 && host.sessionId === flushSessionId) {
-    host.bufferedPoints.unshift(...batch);
+  if (!res.ok && host.sessionId === flushSessionId) {
+    if (batch.length > 0) {
+      host.bufferedPoints.unshift(...batch);
+    }
     host.dirtySnapshot = true;
   }
   host.emit();
@@ -305,6 +318,7 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       elevationGainMeters: host.elevationTracker.getGainMeters(),
       effortRating: host.effortRating,
       shoeId: host.shoeId ?? null,
+      notes: host.notes ?? null,
       runWalkConfig: host.runWalkConfig,
       intervalSplits: host.intervalSplits,
       phaseSummary: host.phaseSummary,
@@ -349,6 +363,7 @@ export async function runDiscardActivity(host: SessionOpsHost): Promise<void> {
   try {
     const targetId = host.sessionId;
     host.stopTimers();
+    host.audioManager.stopAll?.({ includeMetronome: true });
     await host.wakeLock.release();
     await host.storageManager.discardActiveSession(targetId);
     host.resetSessionFields();
@@ -434,6 +449,7 @@ export async function runRecoverSession(
     host.startedAtMs = h.startedAtMs;
     host.accumulatedMovingTimeMs = h.accumulatedMovingTimeMs;
     host.accumulatedPausedTimeMs = h.accumulatedPausedTimeMs;
+    host.stationaryMs = h.stationaryMs ?? 0;
     host.lastActiveSegmentStartMs = null;
     host.lastPausedAtMs = nowMs;
     host.movingDistanceMeters = h.movingDistanceMeters;
@@ -601,6 +617,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     phaseSummary: host.state === WORKOUT_STATES.FINISHED ? host.phaseSummary : intervalSnap?.phaseSummary || null,
     effortRating: host.effortRating,
     shoeId: host.shoeId ?? null,
+    notes: host.notes ?? null,
     steps: stepSnap.steps,
     stepSensor: stepSnap,
     segments: host.cachedSegments,

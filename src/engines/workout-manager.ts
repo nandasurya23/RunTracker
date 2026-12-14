@@ -120,6 +120,7 @@ export class WorkoutManager {
     talkTestEnabled: true,
     autoLockEnabled: true,
     autoPauseEnabled: false,
+    experienceLevel: 'standard',
   };
 
   sessionId: string | null = null;
@@ -143,6 +144,7 @@ export class WorkoutManager {
   lastBreathCheckIndex = 0;
   effortRating: EffortRating = null;
   shoeId: string | null = null;
+  notes: string | null = null;
   dirtySnapshot = false;
   trackPoints: TrackPoint[] = [];
   bufferedPoints: TrackPoint[] = [];
@@ -202,6 +204,7 @@ export class WorkoutManager {
     this.lastSplitCueIndex = 0;
     this.effortRating = null;
     this.shoeId = null;
+    this.notes = null;
     this.dirtySnapshot = false;
     this.trackPoints = [];
     this.bufferedPoints = [];
@@ -520,6 +523,29 @@ export class WorkoutManager {
     this.emit();
   }
 
+  setNotes(raw: string): void {
+    if (this.state !== WORKOUT_STATES.FINISHED || this.isSaving || this.isDiscarding) return;
+    const clean = raw.slice(0, 140);
+    this.notes = clean.trim().length > 0 ? clean : null;
+    this.dirtySnapshot = true;
+    this.emit();
+  }
+
+  async updateSavedActivityMetadata(
+    activityId: string,
+    patch: { effortRating?: EffortRating; shoeId?: string | null; notes?: string | null }
+  ): Promise<SavedActivityRecord | null> {
+    const updated = await this.storageManager.updateCompletedActivityMetadata?.(activityId, patch);
+    if (updated) {
+      this.savedActivities = await this.storageManager.listCompletedActivities({
+        includeSegments: false,
+      });
+      this.historyVersion += 1;
+      this.emit();
+    }
+    return updated ?? null;
+  }
+
   async updateVirtualPacer(partial: Partial<VirtualPacerConfig>): Promise<void> {
     this.virtualPacer = normalizeVirtualPacerConfig(partial, this.virtualPacer);
     await this.updatePreferences({ virtualPacer: this.virtualPacer });
@@ -534,7 +560,10 @@ export class WorkoutManager {
   }
   async updateWorkoutGoal(partial: Partial<WorkoutGoalConfig>): Promise<void> {
     this.workoutGoal = normalizeWorkoutGoalConfig(partial, this.workoutGoal);
-    this.goalCoachTracker.reset();
+    // P1-12: Only reset milestone flags before a workout starts so mid-run edits never replay cues
+    if (this.state === WORKOUT_STATES.IDLE || this.state === WORKOUT_STATES.READY) {
+      this.goalCoachTracker.reset();
+    }
     await this.updatePreferences({ workoutGoal: this.workoutGoal });
   }
   async updateMetronome(partial: Partial<CadenceMetronomeConfig>): Promise<void> {
@@ -551,8 +580,35 @@ export class WorkoutManager {
   }
   previewMetronome(): void {
     this.audioManager.unlockAudio();
-    this.audioManager.setMetronomeConfig?.({ ...this.metronome, enabled: true });
-    this.audioManager.triggerMetronomeKmCheck?.();
+    this.audioManager.setMetronomeConfig?.(this.metronome);
+    this.audioManager.previewMetronomeBurst?.(6);
+  }
+  getOfflineVoicePackStatus(lang?: 'id' | 'en') {
+    return (
+      this.audioManager.getOfflineVoicePackStatus?.(lang) ??
+      Promise.resolve({
+        lang: lang ?? ('en' as const),
+        cachedCount: 0,
+        totalCount: 0,
+        ready: false,
+        supported: false,
+      })
+    );
+  }
+  downloadOfflineVoicePack(
+    lang?: 'id' | 'en',
+    onProgress?: (done: number, total: number) => void
+  ) {
+    return (
+      this.audioManager.downloadOfflineVoicePack?.(lang, onProgress) ??
+      Promise.resolve({
+        lang: lang ?? ('en' as const),
+        cachedCount: 0,
+        totalCount: 0,
+        ready: false,
+        supported: false,
+      })
+    );
   }
   async restoreActivitiesFromBackup(records: ReadonlyArray<SavedActivityRecord>): Promise<number> {
     const count = (await this.storageManager.importCompletedActivities?.(records)) ?? 0;
@@ -577,6 +633,12 @@ export class WorkoutManager {
       talkTestEnabled: partial.talkTestEnabled ?? this.uiPreferences.talkTestEnabled,
       autoLockEnabled: partial.autoLockEnabled ?? this.uiPreferences.autoLockEnabled,
       autoPauseEnabled: partial.autoPauseEnabled ?? this.uiPreferences.autoPauseEnabled,
+      experienceLevel:
+        partial.experienceLevel === 'beginner' ||
+        partial.experienceLevel === 'standard' ||
+        partial.experienceLevel === 'pro'
+          ? partial.experienceLevel
+          : this.uiPreferences.experienceLevel ?? 'standard',
     };
     this.emit();
     await this.storageManager.savePreferences({
@@ -622,7 +684,12 @@ export class WorkoutManager {
       this.bannerTimerId = null;
     }
     this.gpsWatcher.stop();
-    this.audioManager.stopMetronome?.();
+    if (this.audioManager.destroy) {
+      this.audioManager.destroy();
+    } else {
+      this.audioManager.stopAll?.({ includeMetronome: true });
+      this.audioManager.stopMetronome?.();
+    }
     this.stepCounter.destroy?.();
     void this.wakeLock.release();
     if (this.unbindPlatformListeners) {
