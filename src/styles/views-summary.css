@@ -1,0 +1,417 @@
+/* ==========================================================================
+   Activity Summary Modal (Open Editorial Layout)
+   ========================================================================== */
+.modal-header {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+  flex-shrink: 0;
+}
+
+.modal-header-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.modal-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.summary-brand-row {
+  margin-bottom: 6px;
+}
+
+.summary-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.summary-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.summary-scroll {
+  padding: var(--space-4) 0;
+}
+
+.summary-map-box {
+  position: relative;
+  height: 210px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  .summary-map-box {
+    height: 260px;
+  }
+}
+
+.summary-map-interactive {
+  cursor: pointer;
+}
+
+.summary-map-legend {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-scrim);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.summary-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summary-phase-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.legend-start {
+  background-color: #f8fafc;
+  border: 1.5px solid #0a0b0d;
+}
+
+.legend-finish {
+  background-color: var(--color-semantic-danger);
+}
+
+.legend-run {
+  background-color: var(--color-phase-run);
+}
+
+.legend-walk {
+  background-color: var(--color-phase-walk);
+}
+
+.legend-cool {
+  background-color: var(--color-phase-cooldown);
+}
+
+.summary-map-expand-pill {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-scrim);
+  color: var(--color-text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.summary-hero-block {
+  padding: var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+  text-align: center;
+}
+
+.summary-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+@media (min-width: 640px) {
+  .summary-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.summary-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.summary-stat-val {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+  line-height: 1.15;
+}
+
+/* Talk Test Effort Selector */
+.effort-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.effort-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.effort-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-hairline);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.effort-chip strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.effort-chip span {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.effort-chip[data-effort="easy"][aria-pressed="true"] {
+  border-color: var(--color-semantic-good);
+  background-color: var(--color-accent-tint);
+}
+
+.effort-chip[data-effort="easy"][aria-pressed="true"] strong {
+  color: var(--color-semantic-good);
+}
+
+.effort-chip[data-effort="moderate"][aria-pressed="true"] {
+  border-color: var(--color-semantic-warning);
+  background-color: var(--color-semantic-warning-tint);
+}
+
+.effort-chip[data-effort="moderate"][aria-pressed="true"] strong {
+  color: var(--color-semantic-warning);
+}
+
+.effort-chip[data-effort="hard"][aria-pressed="true"] {
+  border-color: var(--color-semantic-danger);
+  background-color: var(--color-semantic-danger-tint);
+}
+
+.effort-chip[data-effort="hard"][aria-pressed="true"] strong {
+  color: var(--color-semantic-danger);
+}
+
+/* Phase Breakdown Strip (Open) */
+.phase-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.phase-stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.phase-stat-main {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+/* Pace Curve Chart (Open, No Box Card) */
+.pace-chart-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.pace-chart-header,
+.pace-chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pace-chart-footer {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.pace-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.verdict-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.verdict-good {
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+}
+
+.verdict-neutral {
+  background-color: var(--color-phase-walk-tint);
+  color: var(--color-phase-walk);
+}
+
+/* Splits Table (Open Hairline Rows) */
+.splits-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.splits-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.splits-table-header {
+  display: grid;
+  grid-template-columns: minmax(82px, 1.25fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-hairline);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--color-text-muted);
+}
+
+.splits-table-header span:nth-child(3),
+.splits-table-header span:nth-child(4) {
+  text-align: right;
+}
+
+.splits-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.split-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-hairline);
+  content-visibility: auto;
+  contain-intrinsic-size: 56px;
+}
+
+.split-row-partial {
+  opacity: 0.8;
+}
+
+.split-partial-tag {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.split-fastest-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-primary);
+  vertical-align: middle;
+}
+
+.split-row-main {
+  display: grid;
+  grid-template-columns: minmax(82px, 1.25fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.split-row-main .phase-badge {
+  justify-self: start;
+}
+
+.split-row-main span:nth-child(3),
+.split-row-main span:nth-child(4) {
+  text-align: right;
+  color: var(--color-text-secondary);
+}
+
+.split-bar-track {
+  margin-top: 6px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.split-bar-fill {
+  height: 100%;
+  background-color: var(--color-accent-primary);
+}
+
+.sticky-modal-footer {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+

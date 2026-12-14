@@ -3,4 +3,9 @@
 @import "../styles/primitives.css";
 @import "../styles/layout.css";
 @import "../styles/telemetry.css";
-@import "../styles/views.css";
+@import "../styles/telemetry-metrics.css";
+@import "../styles/views-sheets.css";
+@import "../styles/views-summary.css";
+@import "../styles/views-history.css";
+@import "../styles/views-settings.css";
+@import "../styles/views-tools.css";

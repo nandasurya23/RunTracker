@@ -1,4 +1,5 @@
-const CACHE_NAME = 'paceline-v10';
+const CACHE_NAME = 'paceline-v11';
+const AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
 const APP_SHELL_URLS = [
   '/',
@@ -40,7 +41,11 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(
+          keys
+            .filter((k) => k !== CACHE_NAME && k !== AUDIO_CACHE_NAME)
+            .map((k) => caches.delete(k))
+        )
       )
       .then(() => self.clients.claim())
   );
@@ -83,16 +88,37 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for immutable hashed Next.js static bundles and offline neural audio voice packs
-  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/audio/')) {
+  // Cache-first for offline neural MP3 voice packs in a dedicated cache preserved across app deploys
+  if (url.pathname.startsWith('/audio/') && url.pathname.endsWith('.mp3')) {
+    event.respondWith(
+      caches.open(AUDIO_CACHE_NAME).then((audioCache) =>
+        audioCache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request)
+            .then((response) => {
+              if (response && response.status === 200 && response.type === 'basic') {
+                const copy = response.clone();
+                event.waitUntil(audioCache.put(request, copy));
+              }
+              return response;
+            })
+            .catch(() => Response.error());
+        })
+      )
+    );
+    return;
+  }
+
+  // Cache-first for immutable hashed Next.js static bundles
+  if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
         return fetch(request)
           .then((response) => {
-            if (response && response.ok && response.type === 'basic') {
+            if (response && response.status === 200 && response.type === 'basic') {
               const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
             }
             return response;
           })

@@ -83,7 +83,7 @@ describe('Audio Coach V4 Voice Pack', () => {
         pacerStatus: 'behind',
         pacerDeltaMeters: 1200,
       })
-    ).toEqual([]);
+    ).toEqual(['num_1', 'u_point', 'num_2', 'u_km_pl', 'ev_behind']);
     expect(
       buildEventClipIds(WORKOUT_EVENTS.COOLDOWN_HALFWAY, { remainingSec: 60 })
     ).toEqual(['ev_cooldown', 'num_1', 'u_min']);

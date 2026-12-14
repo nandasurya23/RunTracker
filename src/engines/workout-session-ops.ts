@@ -230,11 +230,16 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
   host.emit();
 
   // Load saved history metadata asynchronously (lazy-loading GPS segments on detail open to save RAM)
-  void host.storageManager.listCompletedActivities({ includeSegments: false }).then((list) => {
-    host.savedActivities = list;
-    host.historyVersion += 1;
-    host.emit();
-  });
+  void host.storageManager
+    .listCompletedActivities({ includeSegments: false })
+    .then((list) => {
+      host.savedActivities = list;
+      host.historyVersion += 1;
+      host.emit();
+    })
+    .catch(() => {
+      // Non-fatal: history stays empty if IndexedDB read fails
+    });
 }
 
 export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {

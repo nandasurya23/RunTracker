@@ -1,0 +1,487 @@
+/* ==========================================================================
+   Open Running Telemetry (Zero Cards — Pure Typography + Hairlines)
+   ========================================================================== */
+.metrics-section {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.hero-metric-block {
+  padding: var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.hero-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+
+.hero-card-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hero-micro-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .hero-micro-btn:hover {
+    background-color: var(--color-bg-elevated);
+    color: var(--color-text-primary);
+  }
+}
+
+.hero-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--space-1) 0;
+}
+
+.metric-hero {
+  font-size: var(--type-display);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  color: var(--color-text-primary);
+}
+
+.metric-unit-hero {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-accent-primary);
+}
+
+.km-progress-wrap {
+  margin-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.km-progress-bar {
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.km-progress-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--color-accent-primary);
+  transition: width 200ms ease-out;
+}
+
+.km-progress-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Inline Live Coach Strips (Pacer / Guardrail / Goal) */
+.live-coach-strips {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+}
+
+.pacer-live-strip {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pacer-live-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.pacer-live-delta {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.pacer-ahead .pacer-live-delta,
+.guardrail-on_pace .pacer-live-delta,
+.goal-live-strip .pacer-live-delta {
+  color: var(--color-accent-primary);
+}
+
+.pacer-behind .pacer-live-delta,
+.guardrail-too_fast .pacer-live-delta {
+  color: var(--color-semantic-warning);
+}
+
+.guardrail-too_slow .pacer-live-delta {
+  color: var(--color-phase-walk);
+}
+
+/* === 2x2 Open Architectural Crosshair Grid === */
+.secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.metric-cell {
+  padding: 10px 4px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.metric-cell:nth-child(odd) {
+  padding-right: 12px;
+  border-right: 1px solid var(--color-hairline);
+}
+
+.metric-cell:nth-child(even) {
+  padding-left: 14px;
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metric-value-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
+.metric-primary {
+  font-size: var(--type-metric-lg);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.metric-secondary {
+  font-size: var(--type-metric-md);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.metric-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.metric-subhint {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-semantic-warning);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.app-shell[data-state="PAUSED"] .metric-hero,
+.app-shell[data-state="PAUSED"] .metric-primary {
+  color: var(--color-text-secondary);
+}
+
+/* === Walk Steps Inline Row (Open, Hairline) === */
+.walk-steps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.walk-steps-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.walk-steps-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.walk-steps-status {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+/* === Quick Feedback Strip (Fixed 4-Column Horizontal Row) === */
+.quick-feedback-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-hairline);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.quick-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-chip i {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.quick-chip[aria-pressed="true"] {
+  border-color: rgba(0, 214, 126, 0.35);
+  background-color: var(--color-accent-tint);
+  color: var(--color-text-primary);
+}
+
+.quick-chip[aria-pressed="true"] i {
+  color: var(--color-accent-primary);
+}
+
+.quick-chip.unsupported {
+  opacity: 0.4;
+}
+
+/* === Action Controls === */
+.action-controls {
+  position: relative;
+  flex-shrink: 0;
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.pwa-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.pwa-tip-close {
+  background: transparent;
+  border: 0;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.hold-hint-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  z-index: 25;
+  box-shadow: var(--shadow-modal);
+}
+
+.controls-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.controls-prerun-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.copilot-start-btn {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.controls-split .btn-major {
+  flex: 1.55;
+}
+
+.controls-split .btn-minor {
+  flex: 1;
+}
+
+.controls-triple {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.35fr) minmax(0, 0.93fr);
+  gap: 8px;
+}
+
+.controls-triple .btn {
+  padding: 0 8px;
+}
+
+.btn-lap {
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.controls-locked-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lock-awake-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.hold-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background-color: rgba(239, 68, 68, 0.32);
+  pointer-events: none;
+}
+
+.unlock-progress-fill {
+  background-color: var(--color-accent-tint);
+}
+
+.hold-btn-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+/* === 3-2-1 Countdown Overlay === */
+.countdown-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background-color: var(--color-bg-canvas);
+  animation: backdropFadeIn 160ms ease-out both;
+}
+
+.countdown-card {
+  width: 100%;
+  max-width: 280px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.countdown-digit {
+  font-size: 120px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--color-accent-primary);
+}

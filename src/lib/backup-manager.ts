@@ -1,6 +1,7 @@
 import type { SavedActivityRecord } from '@/engines/workout-manager';
 import type { ShoeRecord } from '@/lib/shoe-tracker';
 import type { SavedCustomRoute } from '@/lib/route-builder-codec';
+import type { UserTrainingPlanConfig } from '@/lib/training-plan';
 
 export interface PacelineBackupPayload {
   app: 'PACELINE';
@@ -9,6 +10,7 @@ export interface PacelineBackupPayload {
   activities: SavedActivityRecord[];
   shoes?: ShoeRecord[];
   customRoutes?: SavedCustomRoute[];
+  trainingPlan?: UserTrainingPlanConfig;
 }
 
 export interface BackupParseResult {
@@ -16,6 +18,7 @@ export interface BackupParseResult {
   activities?: SavedActivityRecord[];
   shoes?: ShoeRecord[];
   customRoutes?: SavedCustomRoute[];
+  trainingPlan?: UserTrainingPlanConfig;
   skippedCount?: number;
   error?: string;
 }
@@ -24,7 +27,11 @@ export const MAX_BACKUP_BYTES = 15 * 1024 * 1024;
 
 export function buildBackupJson(
   activities: ReadonlyArray<SavedActivityRecord>,
-  extras?: { shoes?: ReadonlyArray<ShoeRecord>; customRoutes?: ReadonlyArray<SavedCustomRoute> }
+  extras?: {
+    shoes?: ReadonlyArray<ShoeRecord>;
+    customRoutes?: ReadonlyArray<SavedCustomRoute>;
+    trainingPlan?: UserTrainingPlanConfig | null;
+  }
 ): string {
   const payload: PacelineBackupPayload = {
     app: 'PACELINE',
@@ -35,13 +42,20 @@ export function buildBackupJson(
     ...(extras?.customRoutes && extras.customRoutes.length > 0
       ? { customRoutes: [...extras.customRoutes] }
       : {}),
+    ...(extras?.trainingPlan && extras.trainingPlan.planId !== 'none'
+      ? { trainingPlan: extras.trainingPlan }
+      : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
 
 export function downloadBackupJson(
   activities: ReadonlyArray<SavedActivityRecord>,
-  extras?: { shoes?: ReadonlyArray<ShoeRecord>; customRoutes?: ReadonlyArray<SavedCustomRoute> }
+  extras?: {
+    shoes?: ReadonlyArray<ShoeRecord>;
+    customRoutes?: ReadonlyArray<SavedCustomRoute>;
+    trainingPlan?: UserTrainingPlanConfig | null;
+  }
 ): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const json = buildBackupJson(activities, extras);
@@ -148,12 +162,29 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
             )
         )
       : undefined;
+    const rawPlan = parsed.trainingPlan;
+    const trainingPlan: UserTrainingPlanConfig | undefined =
+      rawPlan &&
+      typeof rawPlan === 'object' &&
+      (rawPlan.planId === 'beginner_5k' ||
+        rawPlan.planId === 'build_5k' ||
+        rawPlan.planId === 'build_10k')
+        ? {
+            planId: rawPlan.planId,
+            daysPerWeek: rawPlan.daysPerWeek === 4 ? 4 : 3,
+            startedAtMs:
+              typeof rawPlan.startedAtMs === 'number' && Number.isFinite(rawPlan.startedAtMs)
+                ? rawPlan.startedAtMs
+                : Date.now(),
+          }
+        : undefined;
     return {
       ok: true,
       activities: valid,
       skippedCount,
       ...(shoes && shoes.length > 0 ? { shoes } : {}),
       ...(customRoutes && customRoutes.length > 0 ? { customRoutes } : {}),
+      ...(trainingPlan ? { trainingPlan } : {}),
     };
   } catch {
     return { ok: false, error: 'Could not parse JSON backup file.' };
