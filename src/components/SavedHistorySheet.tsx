@@ -49,6 +49,8 @@ export function SavedHistorySheet({
   const [modeFilter, setModeFilter] = useState<string>('all');
   const [shoes, setShoes] = useState<ShoeRecord[]>([]);
   const [newShoeName, setNewShoeName] = useState('');
+  const [newShoeMaxKm, setNewShoeMaxKm] = useState('600');
+  const [newShoeInitialKm, setNewShoeInitialKm] = useState('0');
   const [addingShoe, setAddingShoe] = useState(false);
 
   useEffect(() => {
@@ -60,13 +62,23 @@ export function SavedHistorySheet({
   const shoeSummaries = useMemo(() => computeShoeMileage(shoes, activities), [shoes, activities]);
 
   const handleAddShoe = () => {
-    const created = createShoeRecord(newShoeName, 600, 0);
+    const maxKm = Number(newShoeMaxKm) || 600;
+    const initialKm = Number(newShoeInitialKm) || 0;
+    const created = createShoeRecord(newShoeName, maxKm, initialKm);
     if (!created) return;
     const next = [...shoes, created];
     setShoes(next);
     saveShoes(next);
     setNewShoeName('');
+    setNewShoeMaxKm('600');
+    setNewShoeInitialKm('0');
     setAddingShoe(false);
+  };
+
+  const handleToggleRetireShoe = (id: string) => {
+    const next = shoes.map((s) => (s.id === id ? { ...s, retired: !s.retired } : s));
+    setShoes(next);
+    saveShoes(next);
   };
 
   const handleRemoveShoe = (id: string) => {
@@ -130,6 +142,9 @@ export function SavedHistorySheet({
                   <span className="dashboard-kpi-val accent">
                     {formatDistanceKm(stats.thisWeekDistanceMeters)} km
                   </span>
+                  <span className="setting-desc">
+                    {stats.thisWeekCount} {tr(stats.thisWeekCount === 1 ? 'session' : 'sessions', 'sesi')}
+                  </span>
                 </div>
                 <div className="dashboard-kpi-item">
                   <span className="metric-label">{tr('STREAK', 'STREAK')}</span>
@@ -163,10 +178,24 @@ export function SavedHistorySheet({
                   <p className="recovery-insight-desc">
                     {tr(recovery.detailEn, recovery.detailId)}
                   </p>
+                  {(recovery.easyPct !== null || recovery.hardCountLast7d > 0) && (
+                    <span className="recovery-insight-note tabular-nums">
+                      {recovery.easyPct !== null
+                        ? tr(`14d: ${recovery.easyPct}% Easy`, `14h: ${recovery.easyPct}% Santai`)
+                        : ''}
+                      {recovery.easyPct !== null && recovery.hardCountLast7d > 0 ? ' · ' : ''}
+                      {recovery.hardCountLast7d > 0
+                        ? tr(
+                            `${recovery.hardCountLast7d} hard (7d)`,
+                            `${recovery.hardCountLast7d} sesi berat (7h)`
+                          )
+                        : ''}
+                    </span>
+                  )}
                   <span className="recovery-insight-note">
                     {tr(
-                      'Guide based on your Talk Test effort & mileage (not HR sensor).',
-                      'Panduan berdasarkan Talk Test & jarak mingguanmu (bukan sensor HR).'
+                      'Guide based on your Talk Test effort & mileage (no heart rate sensor).',
+                      'Panduan berdasarkan Talk Test & jarak mingguanmu (tanpa sensor detak jantung).'
                     )}
                   </span>
                 </div>
@@ -188,26 +217,56 @@ export function SavedHistorySheet({
               </button>
             </div>
             {addingShoe && (
-              <div className="shoe-add-row">
-                <input
-                  type="text"
-                  className="text-input"
-                  value={newShoeName}
-                  placeholder={tr('e.g. Pegasus 41', 'mis. Pegasus 41')}
-                  maxLength={40}
-                  onChange={(e) => setNewShoeName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddShoe();
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary btn-compact"
-                  style={{ width: 'auto' }}
-                  onClick={handleAddShoe}
-                >
-                  {tr('Save', 'Simpan')}
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="shoe-add-row">
+                  <input
+                    type="text"
+                    className="text-input"
+                    value={newShoeName}
+                    placeholder={tr('e.g. Pegasus 41', 'mis. Pegasus 41')}
+                    maxLength={40}
+                    onChange={(e) => setNewShoeName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleAddShoe();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-compact"
+                    style={{ width: 'auto' }}
+                    onClick={handleAddShoe}
+                  >
+                    {tr('Save', 'Simpan')}
+                  </button>
+                </div>
+                <div className="shoe-add-row" style={{ fontSize: 12 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <span className="setting-desc">{tr('Max km', 'Maks km')}</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      className="text-input"
+                      min={100}
+                      max={2000}
+                      step={50}
+                      value={newShoeMaxKm}
+                      onChange={(e) => setNewShoeMaxKm(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <span className="setting-desc">{tr('Used km', 'Sudah dipakai')}</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      className="text-input"
+                      min={0}
+                      max={2000}
+                      step={10}
+                      value={newShoeInitialKm}
+                      onChange={(e) => setNewShoeInitialKm(e.target.value)}
+                    />
+                  </label>
+                </div>
               </div>
             )}
             {shoeSummaries.length === 0 && !addingShoe ? (
@@ -219,15 +278,29 @@ export function SavedHistorySheet({
               </div>
             ) : (
               <div className="shoe-list">
-                {shoeSummaries.map(({ shoe, totalKm, pct, status }) => (
-                  <div key={shoe.id} className="shoe-row">
+                {shoeSummaries.map(({ shoe, totalKm, runCount, pct, status }) => (
+                  <div
+                    key={shoe.id}
+                    className="shoe-row"
+                    style={shoe.retired ? { opacity: 0.6 } : undefined}
+                  >
                     <div className="shoe-row-top">
-                      <strong>{shoe.name}</strong>
+                      <strong>
+                        {shoe.name}
+                        {shoe.retired ? ` (${tr('Retired', 'Pensiun')})` : ''}
+                      </strong>
                       <span className="shoe-row-meta">
                         <span>
-                          {totalKm.toFixed(1)} / {shoe.maxKm} km
+                          {totalKm.toFixed(1)} / {shoe.maxKm} km · {runCount}×
                           {status === 'replace' ? ' ⚠' : ''}
                         </span>
+                        <button
+                          type="button"
+                          className="setting-pill-btn"
+                          onClick={() => handleToggleRetireShoe(shoe.id)}
+                        >
+                          {shoe.retired ? tr('Activate', 'Aktifkan') : tr('Retire', 'Pensiunkan')}
+                        </button>
                         {confirmDeleteShoeId === shoe.id ? (
                           <>
                             <button
@@ -282,8 +355,9 @@ export function SavedHistorySheet({
               <div className="dashboard-section tabular-nums">
                 <div className="dashboard-section-header">
                   <span className="metric-label">{tr('WEEKLY MILEAGE (6 WEEKS)', 'JARAK MINGGUAN (6 MINGGU)')}</span>
-                  <span>
-                    {stats.totalRuns} {tr(stats.totalRuns === 1 ? 'total run' : 'total runs', 'sesi')}
+                  <span className="tabular-nums">
+                    {stats.totalRuns} {tr(stats.totalRuns === 1 ? 'run' : 'runs', 'sesi')} ·{' '}
+                    {formatDistanceKm(stats.totalDistanceMeters)} km
                   </span>
                 </div>
                 <div className="weekly-bars-grid" aria-label="Weekly mileage bar chart">
@@ -307,7 +381,10 @@ export function SavedHistorySheet({
                         <div className="weekly-bar-track">
                           <div className="weekly-bar-fill" style={{ height: `${pct}%` }} />
                         </div>
-                        <span className="weekly-bar-label">{b.label}</span>
+                        <span className="weekly-bar-label">
+                          <span>{b.label}</span>
+                          {b.count > 0 && <span className="weekly-bar-count">{b.count}×</span>}
+                        </span>
                       </div>
                     );
                   })}
@@ -322,11 +399,11 @@ export function SavedHistorySheet({
                   onClick={() => openById(stats.prs.fastest1k?.activityId)}
                 >
                   <div className="pr-cell-top">
-                    <span>Best 1K</span>
+                    <span>{tr('Best 1K', '1K Terbaik')}</span>
                   </div>
                   <strong className="pr-cell-val">{stats.prs.fastest1k?.valueLabel || '--'}</strong>
                   <span className="pr-cell-sub">
-                    {stats.prs.fastest1k?.subLabel || 'Run ≥ 1 km'}
+                    {stats.prs.fastest1k?.subLabel || tr('Run ≥ 1 km', 'Lari ≥ 1 km')}
                   </span>
                 </button>
 
@@ -337,11 +414,11 @@ export function SavedHistorySheet({
                   onClick={() => openById(stats.prs.fastest5k?.activityId)}
                 >
                   <div className="pr-cell-top">
-                    <span>Best 5K</span>
+                    <span>{tr('Best 5K', '5K Terbaik')}</span>
                   </div>
                   <strong className="pr-cell-val">{stats.prs.fastest5k?.valueLabel || '--'}</strong>
                   <span className="pr-cell-sub">
-                    {stats.prs.fastest5k?.subLabel || 'Run ≥ 5 km'}
+                    {stats.prs.fastest5k?.subLabel || tr('Run ≥ 5 km', 'Lari ≥ 5 km')}
                   </span>
                 </button>
 
@@ -352,13 +429,13 @@ export function SavedHistorySheet({
                   onClick={() => openById(stats.prs.fastest10k?.activityId)}
                 >
                   <div className="pr-cell-top">
-                    <span>Best 10K</span>
+                    <span>{tr('Best 10K', '10K Terbaik')}</span>
                   </div>
                   <strong className="pr-cell-val">
                     {stats.prs.fastest10k?.valueLabel || '--'}
                   </strong>
                   <span className="pr-cell-sub">
-                    {stats.prs.fastest10k?.subLabel || 'Run ≥ 10 km'}
+                    {stats.prs.fastest10k?.subLabel || tr('Run ≥ 10 km', 'Lari ≥ 10 km')}
                   </span>
                 </button>
 

@@ -8,11 +8,24 @@ import { useEffect, useRef, useState } from 'react';
  */
 export function useSmoothNumber(
   target: number | null,
-  durationMs = 320
+  durationMs = 320,
+  disabled = false
 ): number | null {
   const [display, setDisplay] = useState<number | null>(target);
   const currentRef = useRef<number | null>(target);
   const rafRef = useRef<number | null>(null);
+  const prefersReducedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    prefersReducedRef.current = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      prefersReducedRef.current = e.matches;
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     if (rafRef.current !== null) {
@@ -26,13 +39,10 @@ export function useSmoothNumber(
       return;
     }
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
     const from = currentRef.current;
     if (
-      prefersReduced ||
+      disabled ||
+      prefersReducedRef.current ||
       from === null ||
       !Number.isFinite(from) ||
       Math.abs(target - from) < 1e-4
@@ -63,7 +73,7 @@ export function useSmoothNumber(
         rafRef.current = null;
       }
     };
-  }, [target, durationMs]);
+  }, [target, durationMs, disabled]);
 
   return display;
 }

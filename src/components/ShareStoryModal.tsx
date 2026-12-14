@@ -70,7 +70,7 @@ export function ShareStoryModal({
   const handlePhotoSelected = (file: File) => {
     setStatusMsg(null);
     if (file.size > MAX_PHOTO_BYTES) {
-      setStatusMsg('Photo is too large (max 15 MB).');
+      setStatusMsg(tr('Photo is too large (max 15 MB).', 'Ukuran foto terlalu besar (maks 15 MB).'));
       return;
     }
     const url = URL.createObjectURL(file);
@@ -84,7 +84,7 @@ export function ShareStoryModal({
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      setStatusMsg('Could not load selected photo.');
+      setStatusMsg(tr('Could not load selected photo.', 'Gagal memuat foto yang dipilih.'));
     };
     img.src = url;
   };
@@ -104,12 +104,12 @@ export function ShareStoryModal({
     try {
       const blob = await exportStoryCanvasBlob(canvasRef.current);
       if (!blob) {
-        setStatusMsg('Could not generate image on this browser.');
+        setStatusMsg(tr('Could not create image on this browser.', 'Gagal membuat gambar di browser ini.'));
         return;
       }
       const outcome = await shareOrDownloadStoryBlob(blob, buildFilename(), preferNativeShare);
-      if (outcome === 'shared') setStatusMsg('Shared successfully.');
-      else if (outcome === 'downloaded') setStatusMsg('PNG saved to your device.');
+      if (outcome === 'shared') setStatusMsg(tr('Shared successfully.', 'Berhasil dibagikan.'));
+      else if (outcome === 'downloaded') setStatusMsg(tr('Image saved to your phone.', 'Gambar tersimpan di HP kamu.'));
     } finally {
       setBusy(false);
     }
@@ -231,7 +231,7 @@ export function ShareStoryModal({
             onClick={() => void handleExport(false)}
           >
             <i className="ri-download-2-line" aria-hidden="true" />
-            <span>{tr('Save PNG', 'Simpan PNG')}</span>
+            <span>{tr('Save Image', 'Simpan Gambar')}</span>
           </button>
           <button
             type="button"

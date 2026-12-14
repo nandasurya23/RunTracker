@@ -158,6 +158,8 @@ export interface ActiveSessionRecord {
     goalTriggered: boolean;
   } | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  bodyFeel?: 'fresh' | 'sore' | 'pain' | null;
+  runContext?: 'normal' | 'hot' | 'tired';
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig?: StoredRunWalkConfig | null;
@@ -200,6 +202,8 @@ export interface CompletedActivity {
   laps?: unknown[];
   elevationGainMeters?: number | null;
   effortRating?: 'easy' | 'moderate' | 'hard' | null;
+  bodyFeel?: 'fresh' | 'sore' | 'pain' | null;
+  runContext?: 'normal' | 'hot' | 'tired';
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig?: StoredRunWalkConfig | null;
@@ -222,6 +226,7 @@ export interface UserPreferencesRecord {
   talkTestEnabled: boolean;
   autoLockEnabled: boolean;
   autoPauseEnabled: boolean;
+  experienceLevel: 'beginner' | 'standard' | 'pro';
   activityMode: string;
   runWalkConfig: StoredRunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
@@ -352,6 +357,7 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     talkTestEnabled: true,
     autoLockEnabled: true,
     autoPauseEnabled: false,
+    experienceLevel: 'standard',
     activityMode: ACTIVITY_MODES.RUN,
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
     intervalConfig: { ...DEFAULT_INTERVAL_CONFIG },
@@ -385,6 +391,12 @@ export function normalizeStoredPreferences(
     saved.splitCueMeters === 500 || saved.splitCueMeters === 1000 || saved.splitCueMeters === 2000
       ? saved.splitCueMeters
       : 1000;
+  const experienceLevel: 'beginner' | 'standard' | 'pro' =
+    saved.experienceLevel === 'beginner' ||
+    saved.experienceLevel === 'standard' ||
+    saved.experienceLevel === 'pro'
+      ? saved.experienceLevel
+      : 'standard';
   return {
     key: 'feedback_prefs',
     audioEnabled: typeof saved.audioEnabled === 'boolean' ? saved.audioEnabled : true,
@@ -399,6 +411,7 @@ export function normalizeStoredPreferences(
     talkTestEnabled: typeof saved.talkTestEnabled === 'boolean' ? saved.talkTestEnabled : true,
     autoLockEnabled: typeof saved.autoLockEnabled === 'boolean' ? saved.autoLockEnabled : true,
     autoPauseEnabled: typeof saved.autoPauseEnabled === 'boolean' ? saved.autoPauseEnabled : false,
+    experienceLevel,
     activityMode:
       saved.activityMode && validModes.has(saved.activityMode)
         ? saved.activityMode

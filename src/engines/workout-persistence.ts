@@ -16,12 +16,14 @@ import {
   WORKOUT_STATES,
   type ActiveSessionRecord,
   type ActivityMode,
+  type BodyFeelRating,
   type EffortRating,
   type GpsConfig,
   type IntervalSplit,
   type LapRecord,
   type PendingRecovery,
   type PhaseSummary,
+  type RunContextTag,
   type RunWalkConfig,
   type SavedActivityRecord,
   type StepCounterLike,
@@ -58,6 +60,10 @@ export interface ActiveSnapshotInputs {
     goalTriggered: boolean;
   } | null;
   effortRating: EffortRating;
+  bodyFeel?: BodyFeelRating;
+  runContext?: RunContextTag;
+  shoeId?: string | null;
+  notes?: string | null;
   runWalkConfig: RunWalkConfig;
   intervalState: Record<string, unknown> | null;
   structuredState?: Record<string, unknown> | null;
@@ -102,6 +108,10 @@ export function createActiveSessionRecord(
     lastSplitCueIndex: inputs.lastSplitCueIndex ?? 0,
     goalCoachState: inputs.goalCoachState ?? null,
     effortRating: inputs.effortRating || null,
+    bodyFeel: inputs.bodyFeel || null,
+    runContext: inputs.runContext || 'normal',
+    shoeId: inputs.shoeId || null,
+    notes: inputs.notes || null,
     runWalkConfig:
       inputs.activityMode === ACTIVITY_MODES.RUN_WALK ? { ...inputs.runWalkConfig } : null,
     intervalState:
@@ -130,6 +140,8 @@ export interface CompletedRecordInputs {
   laps: LapRecord[];
   elevationGainMeters: number | null;
   effortRating: EffortRating;
+  bodyFeel?: BodyFeelRating;
+  runContext?: RunContextTag;
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig: RunWalkConfig;
@@ -184,6 +196,8 @@ export function createCompletedActivityRecord(
     laps: [...inputs.laps],
     elevationGainMeters: inputs.elevationGainMeters,
     effortRating: inputs.effortRating || null,
+    bodyFeel: inputs.bodyFeel || null,
+    runContext: inputs.runContext || 'normal',
     shoeId: inputs.shoeId || null,
     notes: inputs.notes ? inputs.notes.trim().slice(0, 140) || null : null,
     runWalkConfig:
@@ -225,6 +239,10 @@ export interface HydratedRecoveryState {
     goalTriggered: boolean;
   } | null;
   effortRating: EffortRating;
+  bodyFeel: BodyFeelRating;
+  runContext: RunContextTag;
+  shoeId: string | null;
+  notes: string | null;
   revision: number;
   trackPoints: TrackPoint[];
   cachedSegments: ReturnType<typeof buildSegmentsFromPoints>;
@@ -317,6 +335,18 @@ export function hydrateRecoveryData(
       session.effortRating === 'hard'
         ? session.effortRating
         : null,
+    bodyFeel:
+      session.bodyFeel === 'fresh' ||
+      session.bodyFeel === 'sore' ||
+      session.bodyFeel === 'pain'
+        ? session.bodyFeel
+        : null,
+    runContext:
+      session.runContext === 'hot' || session.runContext === 'tired'
+        ? session.runContext
+        : 'normal',
+    shoeId: typeof session.shoeId === 'string' && session.shoeId.length > 0 ? session.shoeId : null,
+    notes: typeof session.notes === 'string' && session.notes.trim().length > 0 ? session.notes : null,
     revision: session.revision || 0,
     trackPoints: [...points],
     cachedSegments: buildSegmentsFromPoints(points),

@@ -158,6 +158,7 @@ export class GpsTrackProcessor {
     if (!Array.isArray(points) || points.length === 0) return;
 
     let maxSegmentIndex = -1;
+    let currentSegmentCount = 0;
     for (const pt of points) {
       if (!isValidRawPosition(pt)) continue;
       const validPt: TrackPoint = pt as TrackPoint;
@@ -168,9 +169,11 @@ export class GpsTrackProcessor {
         this.prevAcceptedPoint = null;
         this.prevAcceptedRawPoint = null;
         maxSegmentIndex = validPt.segmentIndex;
+        currentSegmentCount = 1;
       } else {
         this.prevAcceptedPoint = this.lastAcceptedPoint;
         this.prevAcceptedRawPoint = this.lastAcceptedRawPoint;
+        currentSegmentCount += 1;
       }
       this.lastAcceptedPoint = {
         lat: validPt.lat,
@@ -189,16 +192,30 @@ export class GpsTrackProcessor {
         accuracy: validPt.accuracy,
         timestampMs: validPt.timestampMs,
       };
-      this.kalmanFilter.seed(validPt.lat, validPt.lng, validPt.accuracy, validPt.timestampMs);
       this.totalDistanceMeters = Math.max(
         this.totalDistanceMeters,
         validPt.cumulativeDistanceMeters || 0
       );
-      this.lastRawTimestampMs = validPt.timestampMs;
-      this.lastUsableRawTimestampMs = validPt.timestampMs;
+      this.lastRawTimestampMs =
+        this.lastRawTimestampMs !== null
+          ? Math.max(this.lastRawTimestampMs, validPt.timestampMs)
+          : validPt.timestampMs;
+      this.lastUsableRawTimestampMs =
+        this.lastUsableRawTimestampMs !== null
+          ? Math.max(this.lastUsableRawTimestampMs, validPt.timestampMs)
+          : validPt.timestampMs;
       this.timestampNormalizer.seed(validPt.timestampMs);
       this.lastAcceptedMoveTsMs = validPt.timestampMs;
       this.paceEstimator.pushAnchor(validPt.timestampMs, validPt.cumulativeDistanceMeters);
+    }
+    this.segmentAcceptedCount = currentSegmentCount;
+    if (this.lastAcceptedPoint) {
+      this.kalmanFilter.seed(
+        this.lastAcceptedPoint.lat,
+        this.lastAcceptedPoint.lng,
+        this.lastAcceptedPoint.accuracy,
+        this.lastAcceptedPoint.timestampMs
+      );
     }
     this.paceEstimator.prune(this.lastAcceptedMoveTsMs || 0, this.config.currentPaceWindowSeconds);
   }
@@ -285,8 +302,10 @@ export class GpsTrackProcessor {
       this.config.softAccuracyMaxMeters,
       true
     );
+    const wallClockMs =
+      typeof receivedAtMs === 'number' && Number.isFinite(receivedAtMs) ? receivedAtMs : anchorTsMs;
     this.lastAcceptedMoveTsMs = anchorTsMs;
-    this.lastAcceptedWallClockMs = anchorTsMs;
+    this.lastAcceptedWallClockMs = wallClockMs;
     this.lastRawCoordsKey = `${rawPos.lat.toFixed(7)},${rawPos.lng.toFixed(7)},${rawPos.timestampMs}`;
     this.lastRawTimestampMs =
       this.lastRawTimestampMs !== null
@@ -296,14 +315,14 @@ export class GpsTrackProcessor {
       this.lastUsableRawTimestampMs !== null
         ? Math.max(this.lastUsableRawTimestampMs, rawPos.timestampMs)
         : rawPos.timestampMs;
-    this.timestampNormalizer.seed(rawPos.timestampMs, receivedAtMs);
+    this.timestampNormalizer.seed(rawPos.timestampMs, wallClockMs);
     this.rawCount += 1;
     this.acceptedCount += 1;
     this.segmentAcceptedCount = 1;
     this.paceEstimator.pushAnchor(anchorTsMs, this.totalDistanceMeters);
 
     this.telemetryBuffer.push(rawPos, {
-      receivedAtMs: anchorTsMs,
+      receivedAtMs: wallClockMs,
       outcome: 'anchor',
       deltaMeters: 0,
       rawSpeedMps: 0,
@@ -500,7 +519,7 @@ export class GpsTrackProcessor {
     // cell/Wi-Fi fixes inside tunnels never mask a genuine GPS signal dropout.
     this.lastUsableRawTimestampMs = rawPos.timestampMs;
 
-    // Outside active RECORDING (e.g. READY or PAUSED), keep marker & accuracy live without recording distance
+    // Outside active RECORDING (e.g. READY or PAUSED), keep marker & accuracy live without recording distance or bloating telemetry buffer
     if (!isRecording) {
       return this.#rejected('not_recording', accuracyLevel, lastLapBoundaryMovingMs, wallClockMs, rawPos);
     }

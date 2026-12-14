@@ -84,6 +84,9 @@ describe('Audio Coach V4 Voice Pack', () => {
         pacerDeltaMeters: 1200,
       })
     ).toEqual([]);
+    expect(
+      buildEventClipIds(WORKOUT_EVENTS.COOLDOWN_HALFWAY, { remainingSec: 60 })
+    ).toEqual(['ev_cooldown', 'num_1', 'u_min']);
   });
 
   it('verifies all generated ID and EN female neural MP3 clips exist on disk', () => {
@@ -243,8 +246,15 @@ describe('Sportwatch Coach: Pace Guardrail, Metronome, Goal Halfway/ETA & Distan
     expect(tracker.evaluate(cfg, 65_000, 320)).toEqual({ zone: 'too_fast', alert: null });
     // After 45s cooldown (95s): fires again
     expect(tracker.evaluate(cfg, 95_000, 320)).toEqual({ zone: 'too_fast', alert: 'too_fast' });
-    // Back on pace: resets
+    // Back on pace: resets, then after 8s sustained recovery emits positive 'on_pace' reinforcement once
     expect(tracker.evaluate(cfg, 100_000, 390)).toEqual({ zone: 'on_pace', alert: null });
+    expect(tracker.evaluate(cfg, 108_000, 390)).toEqual({ zone: 'on_pace', alert: 'on_pace' });
+    expect(tracker.evaluate(cfg, 116_000, 390)).toEqual({ zone: 'on_pace', alert: null });
+
+    // Beginner suppressSlow option suppresses too_slow without polluting alert cooldown
+    const beg = new PaceGuardrailTracker();
+    expect(beg.evaluate(cfg, 35_000, 460, { suppressSlow: true })).toEqual({ zone: 'too_slow', alert: null });
+    expect(beg.evaluate(cfg, 50_000, 460, { suppressSlow: true })).toEqual({ zone: 'too_slow', alert: null });
 
     // P1-2: Anti-nagging backoff — after 2 consecutive too_slow alerts, cooldown widens to 3 min (180s)
     expect(tracker.evaluate(cfg, 110_000, 460)).toEqual({ zone: 'too_slow', alert: null });

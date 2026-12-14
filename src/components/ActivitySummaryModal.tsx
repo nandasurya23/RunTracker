@@ -76,6 +76,9 @@ export function ActivitySummaryModal({
   const [captionCopied, setCaptionCopied] = useState(false);
   const [shoes, setShoes] = useState<ShoeRecord[]>([]);
   const [editedEffort, setEditedEffort] = useState<EffortRating | undefined>(undefined);
+  const [editedBodyFeel, setEditedBodyFeel] = useState<
+    'fresh' | 'sore' | 'pain' | null | undefined
+  >(undefined);
   const [editedShoeId, setEditedShoeId] = useState<string | null | undefined>(undefined);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [noteSavedHint, setNoteSavedHint] = useState<boolean>(false);
@@ -85,6 +88,7 @@ export function ActivitySummaryModal({
       setShoes(loadShoes());
       setCaptionCopied(false);
       setEditedEffort(undefined);
+      setEditedBodyFeel(undefined);
       setEditedShoeId(undefined);
       setNoteDraft(isFinished ? (snap.notes ?? '') : (detailActivity?.notes ?? ''));
       setNoteSavedHint(false);
@@ -169,6 +173,14 @@ export function ActivitySummaryModal({
     : editedEffort !== undefined
       ? editedEffort
       : ((detailActivity!.effortRating as EffortRating) ?? null);
+  const bodyFeel = isFinished
+    ? (snap.bodyFeel ?? null)
+    : editedBodyFeel !== undefined
+      ? editedBodyFeel
+      : (detailActivity!.bodyFeel ?? null);
+  const runContext = isFinished
+    ? (snap.runContext ?? 'normal')
+    : (detailActivity!.runContext ?? 'normal');
   const selectedShoeId = isFinished
     ? (snap.shoeId ?? null)
     : editedShoeId !== undefined
@@ -177,10 +189,19 @@ export function ActivitySummaryModal({
   const activeShoes = shoes.filter((s) => !s.retired);
   const selectedShoeName = shoes.find((s) => s.id === selectedShoeId)?.name ?? null;
   const coachTakeaway = computeActivityCoachingTakeaway({
+    activityMode: activeMode,
     distanceMeters,
     movingTimeMs,
     laps,
+    intervalSplits,
+    phaseSummary: phaseSummary as Record<
+      string,
+      { durationMs?: number; distanceMeters?: number; count?: number }
+    > | null,
+    elevationGainMeters,
     effortRating,
+    bodyFeel,
+    runContext,
   });
 
   const handleSelectEffort = (rating: EffortRating) => {
@@ -192,6 +213,17 @@ export function ActivitySummaryModal({
     const next: EffortRating = effortRating === rating ? null : rating;
     setEditedEffort(next);
     void manager.updateSavedActivityMetadata(detailActivity.id, { effortRating: next });
+  };
+
+  const handleSelectBodyFeel = (rating: 'fresh' | 'sore' | 'pain') => {
+    if (isFinished) {
+      manager.setBodyFeel(rating);
+      return;
+    }
+    if (!detailActivity?.id) return;
+    const next = bodyFeel === rating ? null : rating;
+    setEditedBodyFeel(next);
+    void manager.updateSavedActivityMetadata(detailActivity.id, { bodyFeel: next });
   };
 
   const handleSelectShoe = (shoeId: string) => {
@@ -272,28 +304,14 @@ export function ActivitySummaryModal({
     const cleanNote = noteDraft.trim();
     const caption = cleanNote ? `${cleanNote}\n\n${baseCaption}` : baseCaption;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(caption).then(() => {
-        setCaptionCopied(true);
-        setTimeout(() => setCaptionCopied(false), 2500);
-      });
+      void navigator.clipboard
+        .writeText(caption)
+        .then(() => {
+          setCaptionCopied(true);
+          setTimeout(() => setCaptionCopied(false), 2500);
+        })
+        .catch(() => {});
     }
-  };
-
-  const handleExportBetaLog = () => {
-    const json = manager.exportRawGpsTelemetryJson();
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const stamp = new Date(startedAtMs || Date.now())
-      .toISOString()
-      .replace(/[:.]/g, '-')
-      .slice(0, 19);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `paceline-beta-log-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const renderKey = `${isFinished ? 'finish' : 'history'}:${activeId}:${snap.routeVersion}:${snap.isOnline}:${isDaylight}`;
@@ -385,18 +403,6 @@ export function ActivitySummaryModal({
                   aria-hidden="true"
                 />
                 <span>200m</span>
-              </button>
-            )}
-            {isFinished && (
-              <button
-                type="button"
-                className="chip-btn chip-btn-sm"
-                aria-label="Download Beta GPS diagnostic log"
-                title={tr('Download GPS Telemetry Log (Beta Feedback)', 'Unduh Log GPS (Laporan Beta)')}
-                onClick={handleExportBetaLog}
-              >
-                <i className="ri-bug-line" aria-hidden="true" />
-                <span>Log</span>
               </button>
             )}
           </div>
@@ -532,11 +538,55 @@ export function ActivitySummaryModal({
           </span>
         </div>
 
-        {coachTakeaway && (
+        {isFinished && snap.workoutGoalStatus && (
           <div className="walk-steps-row">
             <div className="walk-steps-left">
               <span className="metric-label">
-                <i className="ri-sparkling-line" aria-hidden="true" />{' '}
+                <i className="ri-flag-2-line" aria-hidden="true" />{' '}
+                {tr('SESSION GOAL', 'TARGET SESI')}
+              </span>
+              <span className="walk-steps-status tabular-nums">
+                {snap.workoutGoalStatus.goalReached
+                  ? tr(
+                      `${snap.workoutGoalStatus.label} goal reached (${Math.round(snap.workoutGoalStatus.progressPct)}%).`,
+                      `Target ${snap.workoutGoalStatus.label} tercapai (${Math.round(snap.workoutGoalStatus.progressPct)}%).`
+                    )
+                  : tr(
+                      `${snap.workoutGoalStatus.label} target · ${Math.round(snap.workoutGoalStatus.progressPct)}% completed.`,
+                      `Target ${snap.workoutGoalStatus.label} · ${Math.round(snap.workoutGoalStatus.progressPct)}% tercapai.`
+                    )}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {coachTakeaway && (
+          <div
+            className="walk-steps-row"
+            style={
+              coachTakeaway.tone === 'caution'
+                ? {
+                    borderColor: 'var(--color-semantic-warning)',
+                    background: 'var(--color-semantic-warning-tint)',
+                  }
+                : undefined
+            }
+          >
+            <div className="walk-steps-left">
+              <span
+                className="metric-label"
+                style={
+                  coachTakeaway.tone === 'caution'
+                    ? { color: 'var(--color-semantic-warning)' }
+                    : undefined
+                }
+              >
+                <i
+                  className={
+                    coachTakeaway.tone === 'caution' ? 'ri-error-warning-line' : 'ri-sparkling-line'
+                  }
+                  aria-hidden="true"
+                />{' '}
                 {tr('COACH TAKEAWAY', 'CATATAN COACH')}
               </span>
               <span className="walk-steps-status">{tr(coachTakeaway.en, coachTakeaway.id)}</span>
@@ -581,6 +631,47 @@ export function ActivitySummaryModal({
             >
               <strong>{tr('Hard', 'Berat')}</strong>
               <span>{tr('Few words', 'Terengah-engah')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="effort-section">
+          <h2 className="section-heading">
+            {tr('BODY FEEL CHECK (SAFETY — OPTIONAL)', 'KONDISI TUBUH (KESELAMATAN — OPSIONAL)')}
+          </h2>
+          <div className="effort-grid">
+            <button
+              type="button"
+              className="effort-chip"
+              data-effort="easy"
+              aria-pressed={bodyFeel === 'fresh'}
+              disabled={saving}
+              onClick={() => handleSelectBodyFeel('fresh')}
+            >
+              <strong>{tr('Fresh', 'Segar')}</strong>
+              <span>{tr('Legs felt normal', 'Kaki terasa normal')}</span>
+            </button>
+            <button
+              type="button"
+              className="effort-chip"
+              data-effort="moderate"
+              aria-pressed={bodyFeel === 'sore'}
+              disabled={saving}
+              onClick={() => handleSelectBodyFeel('sore')}
+            >
+              <strong>{tr('Tight / Sore', 'Pegal / Kaku')}</strong>
+              <span>{tr('Mild muscle fatigue', 'Lelah otot ringan')}</span>
+            </button>
+            <button
+              type="button"
+              className="effort-chip"
+              data-effort="hard"
+              aria-pressed={bodyFeel === 'pain'}
+              disabled={saving}
+              onClick={() => handleSelectBodyFeel('pain')}
+            >
+              <strong>{tr('Pain / Discomfort', 'Nyeri')}</strong>
+              <span>{tr('Flag for rest', 'Tandai untuk istirahat')}</span>
             </button>
           </div>
         </div>
@@ -666,6 +757,58 @@ export function ActivitySummaryModal({
             </span>
           </div>
         </div>
+
+        {(activeMode === ACTIVITY_MODES.INTERVAL || activeMode === ACTIVITY_MODES.TEMPO) &&
+          intervalSplits.length > 0 && (() => {
+            const agg = (phaseKey: string) => {
+              let durationMs = 0;
+              let distanceMetersSum = 0;
+              let count = 0;
+              for (const s of intervalSplits) {
+                if (s.phase === phaseKey) {
+                  durationMs += s.durationMs || 0;
+                  distanceMetersSum += s.distanceMeters || 0;
+                  count += 1;
+                }
+              }
+              const paceSecPerKm =
+                distanceMetersSum >= 15 ? durationMs / 1000 / (distanceMetersSum / 1000) : null;
+              return { durationMs, distanceMeters: distanceMetersSum, paceSecPerKm, count };
+            };
+            const mainKey = activeMode === ACTIVITY_MODES.TEMPO ? 'tempo' : 'work';
+            const mainStat = agg(mainKey);
+            const recStat = agg(activeMode === ACTIVITY_MODES.TEMPO ? 'warmup' : 'recovery');
+            const cdStat = agg('cooldown');
+            return (
+              <div className="phase-breakdown-grid">
+                <div className="phase-stat-item">
+                  <span className="phase-badge phase-badge-run">
+                    {activeMode === ACTIVITY_MODES.TEMPO ? 'TEMPO' : 'WORK'}
+                  </span>
+                  <strong className="phase-stat-main tabular-nums">
+                    {formatDuration(mainStat.durationMs)}
+                  </strong>
+                  <span className="setting-desc tabular-nums">{fmtPhaseSub(mainStat)}</span>
+                </div>
+                <div className="phase-stat-item">
+                  <span className="phase-badge phase-badge-walk">
+                    {activeMode === ACTIVITY_MODES.TEMPO ? 'WARM UP' : 'RECOVERY'}
+                  </span>
+                  <strong className="phase-stat-main tabular-nums">
+                    {formatDuration(recStat.durationMs)}
+                  </strong>
+                  <span className="setting-desc tabular-nums">{fmtPhaseSub(recStat)}</span>
+                </div>
+                <div className="phase-stat-item">
+                  <span className="phase-badge phase-badge-cooldown">COOL DOWN</span>
+                  <strong className="phase-stat-main tabular-nums">
+                    {formatDuration(cdStat.durationMs)}
+                  </strong>
+                  <span className="setting-desc tabular-nums">{fmtPhaseSub(cdStat)}</span>
+                </div>
+              </div>
+            );
+          })()}
 
         <PaceCurveChart laps={laps} />
 

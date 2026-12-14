@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "PACELINE — Running Audio Coach & Pacing Companion",
   "short_name": "PACELINE",
   "description": "Phone-only running audio coach & pacing companion with neural ID/EN voice, Run-Walk, Intervals, Pace Guardrail, Metronome, and GPX export.",
@@ -6,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b0d10",
-  "theme_color": "#0b0d10",
+  "background_color": "#0a0b0d",
+  "theme_color": "#0a0b0d",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -19,7 +20,13 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon.svg",

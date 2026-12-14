@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ACCURACY_LEVELS, GPS_ERROR_CODES } from '@/engines/gps-engine';
 import { parseGpxRouteXml, type ImportedGpxRoute } from '@/engines/gpx-importer';
@@ -10,6 +10,7 @@ import {
   type WorkoutSnapshot,
 } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
+import { computeRecoveryInsight } from '@/lib/activity-analytics';
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
 import { decodeCustomWorkoutFromSearch } from '@/engines/structured-guide';
@@ -118,6 +119,25 @@ export function RecordingShell() {
   const [sharedRouteInitial, setSharedRouteInitial] = useState<ImportedGpxRoute | null>(null);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
+  const [recoveryNoticeDismissed, setRecoveryNoticeDismissed] = useState(false);
+
+  const historyVer = snap?.historyVersion ?? 0;
+  useEffect(() => {
+    setRecoveryNoticeDismissed(false);
+  }, [historyVer]);
+
+  const isPreRunHome =
+    snap?.state === WORKOUT_STATES.IDLE || snap?.state === WORKOUT_STATES.READY;
+  const savedActs = snap?.savedActivities;
+  const preRunRecovery = useMemo(
+    () => (isPreRunHome && savedActs ? computeRecoveryInsight(savedActs) : null),
+    [isPreRunHome, savedActs]
+  );
+  const showPreRunRecovery =
+    isPreRunHome &&
+    !recoveryNoticeDismissed &&
+    preRunRecovery !== null &&
+    (preRunRecovery.tone === 'rest' || preRunRecovery.tone === 'caution');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -184,11 +204,12 @@ export function RecordingShell() {
     }
   }, [isDaylight, isScreenLocked]);
 
+  const snapState = snap?.state;
   useEffect(() => {
-    if (snap && snap.state !== WORKOUT_STATES.RECORDING && isScreenLocked) {
+    if (snapState && snapState !== WORKOUT_STATES.RECORDING && isScreenLocked) {
       setIsScreenLocked(false);
     }
-  }, [snap, isScreenLocked]);
+  }, [snapState, isScreenLocked]);
 
   const openLaps = useCallback(() => setLapsOpen(true), []);
   const lockScreen = useCallback(() => setIsScreenLocked(true), []);
@@ -275,9 +296,18 @@ export function RecordingShell() {
   );
 
   useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('modal-open', anyModalOpen);
+    return () => {
+      document.documentElement.classList.remove('modal-open');
+    };
+  }, [anyModalOpen]);
+
+  useEffect(() => {
     if (!anyModalOpen || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (snap?.pendingRecovery) return;
       if (confirmConfig) setConfirmConfig(null);
       else if (guideOpen) closeGuide();
       else if (routeBuilderOpen) { setRouteBuilderOpen(false); setSharedRouteInitial(null); }
@@ -396,7 +426,7 @@ export function RecordingShell() {
           <span>
             {snap.isAutoPaused
               ? tr('AUTO-PAUSED — START MOVING TO RESUME', 'JEDA OTOMATIS — BERGERAK UNTUK LANJUT')
-              : tr('PAUSED — RECORDING PAUSED', 'JEDA — PEREKAMAN DIJEDA')}
+              : tr('WORKOUT PAUSED', 'SESI DIJEDA')}
           </span>
         </div>
 
@@ -414,8 +444,8 @@ export function RecordingShell() {
           <i className="ri-external-link-line" aria-hidden="true" />
           <span>
             {tr(
-              'Opened in an in-app browser. Tap ⋯ and choose Open in Safari / Chrome for full GPS & Story downloads.',
-              'Dibuka dari browser dalam aplikasi. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan Story lancar.'
+              'Opened inside a social app. Tap ⋯ and choose Open in Safari / Chrome so GPS & image saving work smoothly.',
+              'Dibuka dari aplikasi media sosial. Ketuk ⋯ lalu pilih Buka di Safari / Chrome agar GPS & simpan gambar lancar.'
             )}
           </span>
           <button
@@ -423,6 +453,28 @@ export function RecordingShell() {
             className="banner-close"
             aria-label="Dismiss browser notice"
             onClick={() => setInAppBrowserHint(false)}
+          >
+            <i className="ri-close-line" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="warning-strip" hidden={!showPreRunRecovery}>
+          <i
+            className={
+              preRunRecovery?.tone === 'rest' ? 'ri-heart-pulse-line' : 'ri-alert-line'
+            }
+            aria-hidden="true"
+          />
+          <span>
+            {preRunRecovery
+              ? `${tr(preRunRecovery.titleEn, preRunRecovery.titleId)} — ${tr(preRunRecovery.detailEn, preRunRecovery.detailId)}`
+              : ''}
+          </span>
+          <button
+            type="button"
+            className="banner-close"
+            aria-label={tr('Dismiss recovery notice', 'Tutup saran pemulihan')}
+            onClick={() => setRecoveryNoticeDismissed(true)}
           >
             <i className="ri-close-line" aria-hidden="true" />
           </button>
@@ -551,6 +603,8 @@ export function RecordingShell() {
         <WelcomeGuideModal
           open={guideOpen}
           isFirstRun={guideIsFirstRun}
+          experienceLevel={snap.uiPreferences.experienceLevel ?? 'standard'}
+          onSelectExperienceLevel={(level) => void manager.updatePreferences({ experienceLevel: level })}
           onClose={closeGuide}
         />
       )}

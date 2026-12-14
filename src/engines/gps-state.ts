@@ -263,6 +263,8 @@ export class MotionStateMachine {
  */
 export class RawTelemetryBuffer {
   private entries: RawTelemetryEntry[] = [];
+  private head = 0;
+  private count = 0;
   private seq = 0;
   private readonly maxEntries: number;
 
@@ -272,6 +274,8 @@ export class RawTelemetryBuffer {
 
   reset(): void {
     this.entries = [];
+    this.head = 0;
+    this.count = 0;
     this.seq = 0;
   }
 
@@ -288,10 +292,7 @@ export class RawTelemetryBuffer {
       motionState: MotionState;
     }
   ): void {
-    if (this.entries.length >= this.maxEntries) {
-      this.entries.shift();
-    }
-    this.entries.push({
+    const entry: RawTelemetryEntry = {
       seq: this.seq,
       receivedAtMs: meta.receivedAtMs,
       timestampMs: typeof rawPos?.timestampMs === 'number' ? rawPos.timestampMs : meta.receivedAtMs,
@@ -310,15 +311,24 @@ export class RawTelemetryBuffer {
       mahalanobis: meta.mahalanobis,
       signalState: meta.signalState,
       motionState: meta.motionState,
-    });
+    };
+    if (this.count < this.maxEntries) {
+      this.entries.push(entry);
+      this.count += 1;
+    } else {
+      // O(1) circular ring buffer overwrite instead of O(N) Array.shift()
+      this.entries[this.head] = entry;
+      this.head = (this.head + 1) % this.maxEntries;
+    }
     this.seq += 1;
   }
 
   getAll(): ReadonlyArray<RawTelemetryEntry> {
-    return this.entries;
+    if (this.head === 0) return this.entries;
+    return [...this.entries.slice(this.head), ...this.entries.slice(0, this.head)];
   }
 
   get size(): number {
-    return this.entries.length;
+    return this.count;
   }
 }

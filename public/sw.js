@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v9';
+const CACHE_NAME = 'paceline-v10';
 
 const APP_SHELL_URLS = [
   '/',
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (event) => {
   // Cache-first for pinned immutable Remixicon CDN CSS & fonts so icons work offline
   if (url.origin === REMIXICON_CDN_ORIGIN && url.pathname.startsWith(REMIXICON_CDN_PREFIX)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(request, { ignoreSearch: true }).then((cached) => {
         if (cached && !(request.mode === 'cors' && cached.type === 'opaque')) {
           return cached;
         }

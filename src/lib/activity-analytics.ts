@@ -269,67 +269,143 @@ export function computeRecoveryInsight(
   const last7dCutoff = nowMs - 7 * DAY_MS;
   const prev7dCutoff = nowMs - 14 * DAY_MS;
 
-  let distLast7d = 0;
-  let distPrev7d = 0;
+  let runDistLast7d = 0;
+  let runDistPrev7d = 0;
+  let runCountLast14d = 0;
   let hardLast3d = 0;
+  let painLast3d = 0;
+  let unratedQualityLast3d = 0;
   let hardLast7d = 0;
-  let easyOrModLast14d = 0;
-  let ratedLast14d = 0;
+  let easyLast14d = 0;
+  let moderateLast14d = 0;
+  let ratedRunLast14d = 0;
 
   for (const act of activities) {
     const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
     const dist = Math.max(0, act.distanceMeters || 0);
-    if (ts >= last7dCutoff) {
-      distLast7d += dist;
-    } else if (ts >= prev7dCutoff) {
-      distPrev7d += dist;
+    const isWalk = act.activityMode === 'walk';
+    const isQualityMode = act.activityMode === 'interval' || act.activityMode === 'tempo';
+
+    if (!isWalk) {
+      if (ts >= last7dCutoff) {
+        runDistLast7d += dist;
+      } else if (ts >= prev7dCutoff) {
+        runDistPrev7d += dist;
+      }
+      if (ts >= prev7dCutoff) {
+        runCountLast14d += 1;
+      }
     }
 
-    if (ts >= prev7dCutoff && act.effortRating) {
-      ratedLast14d += 1;
-      if (act.effortRating === 'hard') {
+    if (ts >= last3dCutoff && act.bodyFeel === 'pain') {
+      painLast3d += 1;
+    }
+
+    if (ts >= prev7dCutoff && !isWalk) {
+      if (act.effortRating) {
+        ratedRunLast14d += 1;
+        if (act.effortRating === 'hard') {
+          if (ts >= last7dCutoff) hardLast7d += 1;
+          if (ts >= last3dCutoff) hardLast3d += 1;
+        } else if (act.effortRating === 'easy') {
+          easyLast14d += 1;
+        } else if (act.effortRating === 'moderate') {
+          moderateLast14d += 1;
+        }
+      } else if (isQualityMode) {
+        // Unrated Interval/Tempo sessions still carry meaningful quality load
         if (ts >= last7dCutoff) hardLast7d += 1;
-        if (ts >= last3dCutoff) hardLast3d += 1;
-      } else {
-        easyOrModLast14d += 1;
+        if (ts >= last3dCutoff) {
+          hardLast3d += 1;
+          unratedQualityLast3d += 1;
+        }
       }
     }
   }
 
-  const easyPct = ratedLast14d > 0 ? Math.round((easyOrModLast14d / ratedLast14d) * 100) : null;
+  const easyPct =
+    ratedRunLast14d > 0 ? Math.round((easyLast14d / ratedRunLast14d) * 100) : null;
+
+  if (painLast3d > 0) {
+    return {
+      tone: 'rest',
+      titleEn: 'Body Discomfort Flagged',
+      titleId: 'Ada Tanda Nyeri / Tidak Nyaman',
+      detailEn:
+        'You logged pain or discomfort in a recent session. Take a rest day or gentle walk, and consult a healthcare professional if pain persists.',
+      detailId:
+        'Kamu mencatat rasa nyeri pada sesi terakhir. Ambil hari istirahat atau jalan ringan, dan konsultasikan ke tenaga medis jika nyeri menetap.',
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
 
   if (hardLast3d >= 2) {
+    const inferredNoteEn =
+      unratedQualityLast3d > 0
+        ? ' (includes unrated Interval/Tempo sessions)'
+        : '';
+    const inferredNoteId =
+      unratedQualityLast3d > 0
+        ? ' (termasuk sesi Interval/Tempo tanpa rating)'
+        : '';
     return {
       tone: 'rest',
       titleEn: 'Recovery Recommended',
       titleId: 'Disarankan Pemulihan',
-      detailEn: `${hardLast3d} Hard sessions in the last 3 days. Consider a rest day, Walk, or very Easy conversational jog next.`,
-      detailId: `${hardLast3d} sesi Berat dalam 3 hari terakhir. Pertimbangkan 1 hari istirahat, Walk, atau lari sangat santai berikutnya.`,
+      detailEn: `${hardLast3d} hard/quality sessions in the last 3 days${inferredNoteEn}. Consider a rest day, Walk, or very Easy conversational jog next.`,
+      detailId: `${hardLast3d} sesi berat/kualitas dalam 3 hari terakhir${inferredNoteId}. Pertimbangkan 1 hari istirahat, Walk, atau lari sangat santai berikutnya.`,
       easyPct,
       hardCountLast7d: hardLast7d,
     };
   }
 
-  if (distPrev7d >= 5000 && distLast7d >= 10000 && distLast7d > distPrev7d * 1.25) {
-    const jumpPct = Math.round(((distLast7d - distPrev7d) / distPrev7d) * 100);
+  if (runDistPrev7d >= 5000 && runDistLast7d >= 10000 && runDistLast7d > runDistPrev7d * 1.25) {
+    const jumpPct = Math.round(((runDistLast7d - runDistPrev7d) / runDistPrev7d) * 100);
     return {
       tone: 'caution',
       titleEn: `Weekly Volume Up +${jumpPct}%`,
       titleId: `Volume Mingguan Naik +${jumpPct}%`,
-      detailEn: 'Your 7-day mileage jumped quickly. Keep your next run Easy (Talk Test) to protect joints and tendons.',
-      detailId: 'Jarak 7 hari terakhir naik cukup cepat. Jaga sesi berikutnya tetap Santai (Talk Test) agar aman dari cedera.',
+      detailEn: 'Your 7-day running mileage jumped quickly. Keep your next run Easy (Talk Test) so your body has time to adapt.',
+      detailId: 'Jarak lari 7 hari terakhir naik cukup cepat. Jaga sesi berikutnya tetap Santai (Talk Test) agar tubuh punya waktu beradaptasi.',
       easyPct,
       hardCountLast7d: hardLast7d,
     };
   }
 
-  if (ratedLast14d >= 3 && easyPct !== null && easyPct < 60) {
+  if (ratedRunLast14d >= 3 && easyPct !== null && easyPct < 60) {
+    const mostlyModerate = moderateLast14d >= Math.ceil(ratedRunLast14d / 2);
+    if (mostlyModerate) {
+      return {
+        tone: 'caution',
+        titleEn: 'Grey Zone Mix (Mostly Moderate)',
+        titleId: 'Terlalu Banyak Sesi Sedang (Grey Zone)',
+        detailEn: `Only ${easyPct}% of recent rated runs felt truly Easy. Slow down your easy days to a comfortable Talk Test pace for steadier endurance progress.`,
+        detailId: `Baru ${easyPct}% sesi terakhir terasa benar-benar Santai. Pelankan hari santaimu ke pace ngobrol (Talk Test) agar daya tahan berkembang lebih nyaman.`,
+        easyPct,
+        hardCountLast7d: hardLast7d,
+      };
+    }
     return {
       tone: 'caution',
       titleEn: 'High Intensity Mix',
       titleId: 'Proporsi Latihan Berat Tinggi',
-      detailEn: `Only ${easyPct}% of recent rated runs felt Easy/Moderate. Aim for ~80% easy mileage to build aerobic endurance safely.`,
-      detailId: `Baru ${easyPct}% sesi terakhir terasa Santai/Sedang. Usahakan ~80% lari santai agar daya tahan aerobik berkembang aman.`,
+      detailEn: `Only ${easyPct}% of recent rated runs felt truly Easy. Aim for ~80% easy mileage to build endurance steadily.`,
+      detailId: `Baru ${easyPct}% sesi terakhir terasa benar-benar Santai. Usahakan ~80% lari santai agar daya tahan berkembang bertahap.`,
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
+
+  if (runCountLast14d === 0) {
+    return {
+      tone: 'good',
+      titleEn: 'Ready to Ease Back In',
+      titleId: 'Siap Mulai Kembali Pelan',
+      detailEn:
+        'No runs logged in the last 14 days. Start back with a short Easy run or Run-Walk session to rebuild rhythm safely.',
+      detailId:
+        'Belum ada sesi lari dalam 14 hari terakhir. Mulai kembali dengan lari Santai singkat atau Run-Walk agar tubuh beradaptasi aman.',
       easyPct,
       hardCountLast7d: hardLast7d,
     };
@@ -340,12 +416,12 @@ export function computeRecoveryInsight(
     titleEn: 'Training Load Balanced',
     titleId: 'Beban Latihan Seimbang',
     detailEn:
-      ratedLast14d > 0
-        ? `${easyPct}% Easy/Moderate mix over 14 days. You look ready for your next Easy or Quality session.`
+      ratedRunLast14d > 0
+        ? `${easyPct}% Easy mix over 14 days. You look ready for your next Easy or Quality session.`
         : 'Tag your post-run Effort (Talk Test) after workouts to unlock personalized recovery cues.',
     detailId:
-      ratedLast14d > 0
-        ? `${easyPct}% sesi Santai/Sedang dalam 14 hari terakhir. Ritme latihanmu terjaga dengan baik.`
+      ratedRunLast14d > 0
+        ? `${easyPct}% sesi Santai dalam 14 hari terakhir. Ritme latihanmu terjaga dengan baik.`
         : 'Pilih rasa usaha (Talk Test) setelah lari untuk memantau keseimbangan pemulihanmu.',
     easyPct,
     hardCountLast7d: hardLast7d,
@@ -360,17 +436,122 @@ export interface ActivityCoachingTakeaway {
 
 /**
  * Deterministic, data-honest post-run coaching takeaway derived strictly from
- * recorded distance, auto-lap split pacing, duration, and user effort rating.
+ * activity mode, recorded distance, splits/phases, elevation gain, duration, and user effort rating.
  */
 export function computeActivityCoachingTakeaway(input: {
+  activityMode?: string | null;
   distanceMeters: number;
   movingTimeMs: number;
   laps?: ReadonlyArray<{ isManual?: boolean; splitPaceSecPerKm?: number }>;
+  intervalSplits?: ReadonlyArray<{
+    phase?: string;
+    durationMs?: number;
+    distanceMeters?: number;
+    paceSecPerKm?: number | null;
+  }>;
+  phaseSummary?: Record<
+    string,
+    { durationMs?: number; distanceMeters?: number; count?: number }
+  > | null;
+  elevationGainMeters?: number | null;
   effortRating?: string | null;
+  bodyFeel?: string | null;
+  runContext?: string | null;
 }): ActivityCoachingTakeaway | null {
   const distKm = Math.max(0, input.distanceMeters || 0) / 1000;
   const movingMin = Math.max(0, input.movingTimeMs || 0) / 60_000;
   if (distKm < 0.3 && movingMin < 3) return null;
+
+  if (input.bodyFeel === 'pain') {
+    return {
+      tone: 'caution',
+      en: 'You flagged discomfort today — prioritize rest and recovery over pace, and seek professional advice if pain persists.',
+      id: 'Kamu menandai rasa nyeri hari ini — utamakan istirahat dan pemulihan dibanding pace, dan periksakan bila nyeri menetap.',
+    };
+  }
+
+  const mode = input.activityMode || 'run';
+
+  if (mode === 'walk') {
+    return {
+      tone: 'good',
+      en: 'Steady aerobic walk logged — great low-impact habit for recovery and base endurance.',
+      id: 'Jalan aerobik stabil tercatat — kebiasaan low-impact yang sangat baik untuk pemulihan dan daya tahan dasar.',
+    };
+  }
+
+  if (mode === 'run_walk') {
+    const hasCooldown =
+      Boolean(input.phaseSummary?.cooldown && (input.phaseSummary.cooldown.durationMs || 0) > 0) ||
+      Boolean(input.intervalSplits?.some((s) => s.phase === 'cooldown'));
+    if (input.effortRating === 'hard') {
+      return {
+        tone: 'caution',
+        en: 'Run-Walk felt hard — try slowing the Run intervals to a conversational pace before adding rounds.',
+        id: 'Sesi Run-Walk terasa berat — coba pelankan fase Lari ke pace santai (bisa ngobrol) sebelum menambah ronde.',
+      };
+    }
+    return {
+      tone: 'good',
+      en: hasCooldown
+        ? 'Solid Run-Walk with a proper cool-down — a steady way to build endurance gradually.'
+        : 'Consistent Run-Walk logged — adding a 2–3 min cool-down walk next time helps your breathing settle.',
+      id: hasCooldown
+        ? 'Sesi Run-Walk solid lengkap dengan pendinginan — kebiasaan baik untuk membangun daya tahan secara bertahap.'
+        : 'Sesi Run-Walk konsisten tercatat — tambahkan 2–3 menit jalan pendinginan berikutnya agar napas lebih tenang.',
+    };
+  }
+
+  if (mode === 'interval') {
+    const workPaces = (input.intervalSplits || [])
+      .filter(
+        (s) =>
+          s.phase === 'work' &&
+          typeof s.paceSecPerKm === 'number' &&
+          Number.isFinite(s.paceSecPerKm) &&
+          s.paceSecPerKm > 0
+      )
+      .map((s) => s.paceSecPerKm as number);
+    if (workPaces.length >= 2) {
+      const mid = Math.floor(workPaces.length / 2);
+      const firstAvg = workPaces.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+      const secondAvg = workPaces.slice(mid).reduce((a, b) => a + b, 0) / (workPaces.length - mid);
+      const spread = Math.max(...workPaces) - Math.min(...workPaces);
+      if (spread <= 15) {
+        return {
+          tone: 'good',
+          en: `Sharp interval execution — ${workPaces.length} work reps stayed within ${Math.round(spread)}s/km.`,
+          id: `Eksekusi interval rapi — ${workPaces.length} repetisi kerja terjaga dalam rentang ${Math.round(spread)}d/km.`,
+        };
+      }
+      if (secondAvg >= firstAvg + 15) {
+        return {
+          tone: 'caution',
+          en: 'Late work reps slowed down — start the first 1–2 reps slightly more controlled next session.',
+          id: 'Repetisi kerja akhir melambat — mulai 1–2 repetisi awal sedikit lebih terkendali di sesi berikutnya.',
+        };
+      }
+    }
+    return {
+      tone: input.effortRating === 'hard' ? 'caution' : 'good',
+      en: 'Quality interval session complete — follow up with an Easy day or rest tomorrow.',
+      id: 'Sesi interval kualitas selesai — lanjutkan dengan hari santai (Easy) atau istirahat besok.',
+    };
+  }
+
+  if (mode === 'tempo') {
+    return {
+      tone: input.effortRating === 'hard' ? 'caution' : 'good',
+      en:
+        input.effortRating === 'hard'
+          ? 'Demanding tempo session — give your legs an Easy run or rest day tomorrow to absorb the work.'
+          : 'Controlled tempo block logged — steady threshold effort builds sustainable speed.',
+      id:
+        input.effortRating === 'hard'
+          ? 'Sesi tempo cukup berat — beri kaki hari lari Santai atau istirahat besok agar pemulihan tetap terjaga.'
+          : 'Blok tempo terkendali tercatat — usaha stabil di ambang tempo membantu membangun kecepatan tahan lama.',
+    };
+  }
 
   const autoPaces = (input.laps || [])
     .filter(
@@ -381,6 +562,12 @@ export function computeActivityCoachingTakeaway(input: {
         l.splitPaceSecPerKm > 0
     )
     .map((l) => l.splitPaceSecPerKm as number);
+
+  const isHilly =
+    distKm >= 1 &&
+    typeof input.elevationGainMeters === 'number' &&
+    Number.isFinite(input.elevationGainMeters) &&
+    input.elevationGainMeters >= Math.max(25, distKm * 15);
 
   if (autoPaces.length >= 3) {
     const mid = Math.floor(autoPaces.length / 2);
@@ -398,11 +585,32 @@ export function computeActivityCoachingTakeaway(input: {
     if (spread <= 12) {
       return {
         tone: 'good',
-        en: `Rock-steady pacing across ${autoPaces.length} km (split spread ≤ ${Math.round(spread)}s/km).`,
-        id: `Pace sangat stabil sepanjang ${autoPaces.length} km (selisih split ≤ ${Math.round(spread)}d/km).`,
+        en: `Very steady pacing across ${autoPaces.length} km (split spread ≤ ${Math.round(spread)}s/km).`,
+        id: `Pace sangat stabil sepanjang ${autoPaces.length} km (selisih split ≤ ${Math.round(spread)} dtk/km).`,
       };
     }
     if (secondAvg >= firstAvg + 15) {
+      if (input.runContext === 'hot') {
+        return {
+          tone: 'good',
+          en: 'Smart adjustment in hot/humid conditions — slowing down is the right response to heat. Rehydrate well.',
+          id: 'Penyesuaian cerdas di cuaca panas/lembap — melambat adalah respons wajar saat cuaca terik. Jangan lupa minum yang cukup.',
+        };
+      }
+      if (input.runContext === 'tired') {
+        return {
+          tone: 'good',
+          en: 'You got it done on heavy legs — easing off late was the right call; prioritize sleep and recovery.',
+          id: 'Tetap tuntas saat kondisi lelah — melambat di akhir adalah keputusan tepat; utamakan tidur dan pemulihan.',
+        };
+      }
+      if (isHilly) {
+        return {
+          tone: 'good',
+          en: `Solid hilly run (+${Math.round(input.elevationGainMeters!)}m gain) — slowing on climbs is smart effort control.`,
+          id: `Lari rute menanjak solid (+${Math.round(input.elevationGainMeters!)}m elevasi) — melambat saat tanjakan adalah kontrol usaha yang cerdas.`,
+        };
+      }
       return {
         tone: 'caution',
         en: 'Fast start with late fade — try starting 10–15s/km easier next time.',
@@ -411,17 +619,22 @@ export function computeActivityCoachingTakeaway(input: {
     }
   }
 
-  if (input.effortRating === 'hard' || distKm >= 10) {
+  if (input.effortRating === 'hard' || distKm >= 10 || movingMin >= 50) {
+    const needsRehydrate = distKm >= 10 || movingMin >= 50 || input.runContext === 'hot';
     return {
       tone: 'caution',
-      en: 'Solid hard/long effort — consider an easy walk or rest day tomorrow.',
-      id: 'Usaha keras/jarak jauh yang solid — pertimbangkan jalan santai atau istirahat besok.',
+      en: needsRehydrate
+        ? 'Solid long/hard effort — rehydrate well and consider an easy walk or rest day tomorrow.'
+        : 'Solid hard effort — consider an easy walk or rest day tomorrow.',
+      id: needsRehydrate
+        ? 'Usaha panjang/berat yang solid — pastikan rehidrasi cukup dan pertimbangkan jalan santai atau istirahat besok.'
+        : 'Usaha berat yang solid — pertimbangkan jalan santai atau istirahat besok.',
     };
   }
 
   return {
     tone: 'good',
-    en: 'Controlled session logged — consistency builds endurance safely.',
-    id: 'Sesi terkendali tercatat — konsistensi membangun daya tahan secara aman.',
+    en: 'Controlled session logged — consistency builds endurance step by step.',
+    id: 'Sesi terkendali tercatat — konsistensi membangun daya tahan secara bertahap.',
   };
 }

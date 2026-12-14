@@ -8,14 +8,12 @@
   margin: 0 auto;
   width: 100%;
   min-height: 100dvh;
-  height: 100dvh;
+  height: auto;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow-x: clip;
   background-color: var(--color-bg-canvas);
-  padding: max(8px, env(safe-area-inset-top)) var(--space-4) max(12px, env(safe-area-inset-bottom));
-  overscroll-behavior-y: none;
+  padding: max(8px, env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
 }
 
 .app-shell[data-state="IDLE"],
@@ -24,7 +22,7 @@
 }
 
 .app-shell.modal-open {
-  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* === Top Status Bar === */
@@ -99,6 +97,8 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
   background-color: var(--color-bg-surface);
   color: var(--color-text-secondary);
 }
@@ -149,8 +149,7 @@
 
 /* === Main Responsive Workspace === */
 .workspace-grid {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -160,7 +159,7 @@
 .workspace-map-pane {
   display: flex;
   flex-direction: column;
-  flex: 1 1 30%;
+  flex: 1 0 150px;
   min-height: 150px;
 }
 
@@ -330,9 +329,9 @@
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   align-items: center;
-  width: calc(100% + var(--space-8));
-  margin: auto calc(var(--space-4) * -1) 0 calc(var(--space-4) * -1);
-  padding: 6px var(--space-2) max(8px, env(safe-area-inset-bottom));
+  width: calc(100% + max(var(--space-4), env(safe-area-inset-left)) + max(var(--space-4), env(safe-area-inset-right)));
+  margin: auto calc(max(var(--space-4), env(safe-area-inset-right)) * -1) 0 calc(max(var(--space-4), env(safe-area-inset-left)) * -1);
+  padding: 6px max(var(--space-2), env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
   border-top: 1px solid var(--color-hairline);
   background-color: var(--color-bg-canvas);
   flex-shrink: 0;
@@ -500,9 +499,11 @@
    Tablet & Desktop Responsive Adaptation (>= 900px)
    True 2-column studio layout with top navigation rail.
    ========================================================================== */
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 600px) {
   .app-shell {
     max-width: 1320px;
+    height: 100dvh;
+    overflow: hidden;
     padding: var(--space-4) var(--space-6) var(--space-5);
     border-left: 1px solid var(--color-hairline);
     border-right: 1px solid var(--color-hairline);
@@ -558,6 +559,8 @@
 
   .workspace-grid {
     order: 4;
+    flex: 1 1 auto;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(390px, 460px);
     gap: var(--space-6);
@@ -566,6 +569,7 @@
   }
 
   .workspace-map-pane {
+    flex: 1 1 auto;
     height: 100%;
     min-height: 0;
   }
@@ -600,12 +604,33 @@
   }
 }
 
+/* === Narrow Mobile Top Bar Guard (<= 430px iPhone portrait) === */
+@media (max-width: 430px) {
+  .top-bar {
+    gap: var(--space-1);
+  }
+  .top-bar-slot {
+    gap: 4px;
+  }
+  .app-shell[data-state="RECORDING"] .top-bar .brand-wordmark,
+  .app-shell[data-state="PAUSED"] .top-bar .brand-wordmark {
+    display: none;
+  }
+  .gps-status-indicator {
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+}
+
 /* === Small Viewport Height Adaptation (iPhone SE / <= 680px height) === */
 @media (max-height: 680px) and (max-width: 899px) {
   .app-shell {
     padding-top: max(4px, env(safe-area-inset-top));
   }
-  .workspace-map-pane,
+  .workspace-map-pane {
+    flex: 1 0 112px;
+    min-height: 112px;
+  }
   .map-section {
     min-height: 112px;
   }

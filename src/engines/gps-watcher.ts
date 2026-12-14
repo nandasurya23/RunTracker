@@ -16,6 +16,7 @@ export class GpsWatcher {
   lastOnPosition: ((pos: RawPosition) => void) | null = null;
   lastOnError: ((err: GpsError) => void) | null = null;
   nudgeInFlight: boolean = false;
+  private watchGen = 0;
 
   constructor(config: Partial<GpsConfig> = DEFAULT_GPS_CONFIG) {
     this.config = { ...DEFAULT_GPS_CONFIG, ...config };
@@ -141,10 +142,12 @@ export class GpsWatcher {
       return false;
     }
     this.nudgeInFlight = true;
+    const gen = this.watchGen;
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           this.nudgeInFlight = false;
+          if (gen !== this.watchGen || this.watchId === null) return;
           this.lastOnPosition?.({
             lat: position.coords.latitude,
             lng: position.coords.longitude,
@@ -201,6 +204,7 @@ export class GpsWatcher {
   }
 
   stop(): void {
+    this.watchGen += 1;
     if (this.watchId !== null && this.isSupported()) {
       navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null;

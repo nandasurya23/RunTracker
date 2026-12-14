@@ -66,6 +66,31 @@ export function selectBestEnglishVoice<T extends VoiceLike>(voices: readonly T[]
   return bestVoice;
 }
 
+/**
+ * Selects the clearest Indonesian voice available for Web Speech TTS fallback.
+ */
+export function selectBestIndonesianVoice<T extends VoiceLike>(voices: readonly T[] = []): T | null {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  const idVoices = voices.filter(
+    (v): v is T => Boolean(v) && typeof v.lang === 'string' && /^id([-_]|$)/i.test(v.lang)
+  );
+  if (idVoices.length === 0) return null;
+  let best: T | null = null;
+  let bestScore = -Infinity;
+  for (const v of idVoices) {
+    let score = 0;
+    const langLower = String(v.lang || '').toLowerCase();
+    if (langLower === 'id-id' || langLower === 'id_id') score += 20;
+    if (v.localService) score += 15;
+    if (v.default) score += 5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = v;
+    }
+  }
+  return best;
+}
+
 export function getAudioCueDurationMs(eventType: WorkoutEvent | string): number {
   const notes = (AUDIO_PATTERNS as Record<string, readonly AudioNote[] | undefined>)[eventType];
   if (!Array.isArray(notes) || notes.length === 0) return 0;
@@ -462,7 +487,7 @@ export function buildVisualNotice(
         eventType,
         tone: 'good',
         title: 'Workout Resumed',
-        detail: 'New route segment started.',
+        detail: 'Recording resumed.',
       };
     case WORKOUT_EVENTS.WORKOUT_FINISHED: {
       const distKm = ((payload.distanceMeters || 0) / 1000).toFixed(2);

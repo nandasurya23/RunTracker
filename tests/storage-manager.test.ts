@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_STATUS, StorageManager, buildGpxXml } from '@/engines/storage-manager';
+import { normalizeStoredPreferences } from '@/engines/storage-types';
 
 describe('storage-manager', () => {
   it('generates valid GPX 1.1 XML with track segments and escaped metadata', () => {
@@ -88,5 +89,11 @@ describe('storage-manager', () => {
 
     const discardRes = await sm.discardActiveSession('copilot_1');
     expect(discardRes).toBe(true);
+  });
+
+  it('preserves experienceLevel across stored preference normalization', () => {
+    expect(normalizeStoredPreferences({ experienceLevel: 'beginner' }).experienceLevel).toBe('beginner');
+    expect(normalizeStoredPreferences({ experienceLevel: 'pro' }).experienceLevel).toBe('pro');
+    expect(normalizeStoredPreferences(undefined).experienceLevel).toBe('standard');
   });
 });

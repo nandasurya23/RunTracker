@@ -240,6 +240,50 @@ function ModeAndIntervalControlsBase({
             </span>
           </button>
         )}
+
+        <button
+          type="button"
+          className={`coach-chip${snap.runContext === 'hot' ? ' active' : ''}`}
+          aria-pressed={snap.runContext === 'hot'}
+          title={tr(
+            'Relaxes pace zone (+15s/km) & adjusts post-run feedback for heat',
+            'Melonggarkan zona pace (+15 dtk/km) & menyesuaikan catatan untuk cuaca panas'
+          )}
+          onClick={() => manager.setRunContext('hot')}
+        >
+          <i className="ri-sun-line" aria-hidden="true" />
+          <span>{tr('Hot', 'Panas')}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`coach-chip${snap.runContext === 'tired' ? ' active' : ''}`}
+          aria-pressed={snap.runContext === 'tired'}
+          title={tr(
+            'Relaxes pace zone (+15s/km) & adjusts post-run feedback for heavy legs',
+            'Melonggarkan zona pace (+15 dtk/km) & menyesuaikan catatan saat kondisi lelah'
+          )}
+          onClick={() => manager.setRunContext('tired')}
+        >
+          <i className="ri-battery-low-line" aria-hidden="true" />
+          <span>{tr('Tired', 'Lelah')}</span>
+        </button>
+
+        {!snap.hydrationAlert.enabled &&
+          (snap.runContext === 'hot' ||
+            (snap.workoutGoal.type === 'distance' && snap.workoutGoal.targetDistanceKm >= 10) ||
+            (snap.workoutGoal.type === 'time' && snap.workoutGoal.targetDurationMin >= 60)) && (
+            <button
+              type="button"
+              className="coach-chip"
+              onClick={() =>
+                void manager.updateHydrationAlert({ enabled: true, intervalMinutes: 15 })
+              }
+            >
+              <i className="ri-drop-line" aria-hidden="true" />
+              <span>{tr('+ Drink 15m', '+ Minum 15m')}</span>
+            </button>
+          )}
       </section>
 
       <section
@@ -310,7 +354,7 @@ function ModeAndIntervalControlsBase({
                   walkDurationSec: rwProgression.recommendedStage.walkDurationSec,
                   targetRounds: rwProgression.recommendedStage.targetRounds,
                   cooldownDurationSec: rwProgression.recommendedStage.cooldownDurationSec,
-                  startWith: 'run',
+                  startWith: rwProgression.recommendedStage.stage <= 3 ? 'walk' : 'run',
                 })
               }
             >
@@ -480,7 +524,7 @@ function ModeAndIntervalControlsBase({
                 {structured.tempoZone === 'on_pace'
                   ? tr('ON PACE', 'PACE PAS')
                   : structured.tempoZone === 'too_fast'
-                    ? tr('TOO FAST', 'KECEPATAN')
+                    ? tr('TOO FAST', 'TERLALU CEPAT')
                     : tr('TOO SLOW', 'TERLALU PELAN')}
               </span>
             )}
@@ -554,6 +598,8 @@ export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, 
       a.paceGuardrail === b.paceGuardrail &&
       a.virtualPacer === b.virtualPacer &&
       a.metronome === b.metronome &&
+      a.runContext === b.runContext &&
+      a.hydrationAlert === b.hydrationAlert &&
       a.uiPreferences?.experienceLevel === b.uiPreferences?.experienceLevel &&
       a.historyVersion === b.historyVersion
     );

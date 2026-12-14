@@ -240,13 +240,13 @@ export function FeedbackSettingsSheet({
                           <i className="ri-mic-line" />
                         </span>
                         <div className="setting-copy">
-                          <div className="setting-title">{tr('Voice Coach (Neural ID/EN)', 'Voice Coach (Suara ID/EN)')}</div>
+                          <div className="setting-title">{tr('Voice Coach (ID/EN)', 'Panduan Suara (ID/EN)')}</div>
                           <div className="setting-desc">
                             {!voiceAvailable
                               ? tr('Unsupported in this browser.', 'Tidak didukung browser ini.')
                               : voiceEnabled && coachStyle === 'chime_only'
                                 ? tr('Chime-only style is active — spoken voice is muted.', 'Gaya Nada aktif — suara ucapan dibisukan.')
-                                : tr('Offline female neural voice for splits, intervals, ETA & alerts.', 'Suara neural wanita offline untuk split, interval, ETA & peringatan.')}
+                                : tr('Offline spoken guidance for splits, intervals, finish ETA & alerts.', 'Panduan suara offline untuk jarak, interval, estimasi finis & pengingat.')}
                           </div>
                         </div>
                       </div>
@@ -378,9 +378,9 @@ export function FeedbackSettingsSheet({
                           <i className="ri-pulse-line" />
                         </span>
                         <div className="setting-copy">
-                          <div className="setting-title">{tr('Cadence Metronome', 'Metronom Kadensi (SPM)')}</div>
+                          <div className="setting-title">{tr('Step Metronome', 'Metronom Langkah')}</div>
                           <div className="setting-desc">
-                            {tr('Rhythmic tick to prevent overstriding & hold form.', 'Ketukan ritme langkah untuk menjaga postur & cegah overstriding.')}
+                            {tr('Gentle rhythm tick to help keep a steady running cadence.', 'Ketukan irama lembut untuk membantu menjaga ritme langkahmu.')}
                           </div>
                         </div>
                       </div>
@@ -396,7 +396,7 @@ export function FeedbackSettingsSheet({
                     {metronome.enabled && caps.audioSupported && (
                       <div className="setting-inline-stack">
                         <div className="rw-input-pair setting-inline-controls">
-                          <span>{tr('Target Cadence (SPM)', 'Target Kadensi (SPM)')}</span>
+                          <span>{tr('Target Steps/Min (SPM)', 'Target Langkah/Menit')}</span>
                           <NumericStepperInput
                             value={metronome.spm}
                             min={140}
@@ -520,10 +520,10 @@ export function FeedbackSettingsSheet({
                         <i className="ri-smartphone-line" />
                       </span>
                       <div className="setting-copy">
-                        <div className="setting-title">{tr('Vibration', 'Getaran / Haptic')}</div>
+                        <div className="setting-title">{tr('Vibration', 'Getaran')}</div>
                         <div className="setting-desc">
                           {caps.vibrationSupported
-                            ? tr('Haptic buzz on key workout events.', 'Getaran HP saat mulai, split, dan selesai.')
+                            ? tr('Gentle phone buzz on key workout events.', 'Getaran HP saat mulai, split, dan selesai.')
                             : tr('Not supported on iOS Safari.', 'Tidak didukung di Safari iPhone.')}
                         </div>
                       </div>
@@ -550,7 +550,7 @@ export function FeedbackSettingsSheet({
           {tab === 'workout' && (
             <>
               <div className="settings-group">
-                <p className="settings-group-label">{tr('Goal, Guardrail & Pacing', 'Target, Zona Pace & Pacer')}</p>
+                <p className="settings-group-label">{tr('Goal, Pace Zone & Pacing', 'Target, Zona Pace & Pacer')}</p>
                 <div className="settings-list-group">
                   <div className="setting-item-block">
                     <div className="setting-item">
@@ -663,7 +663,7 @@ export function FeedbackSettingsSheet({
                                 <div className="setting-pill-row">
                                   <span className="setting-desc">
                                     {tr(
-                                      'Manual Pace Guardrail is currently overriding this strategy.',
+                                      'Manual Pace Zone is currently overriding this strategy.',
                                       'Zona Pace manual saat ini menggantikan strategi ini.'
                                     )}
                                   </span>
@@ -716,11 +716,11 @@ export function FeedbackSettingsSheet({
                           <i className="ri-shield-check-line" />
                         </span>
                         <div className="setting-copy">
-                          <div className="setting-title">{tr('Pace Guardrail (Run Mode)', 'Zona Pace (Mode Run)')}</div>
+                          <div className="setting-title">{tr('Pace Zone (Run Mode)', 'Zona Pace (Mode Run)')}</div>
                           <div className="setting-desc">
                             {guardrail.enabled
                               ? `${formatPaceShort(guardrail.minPaceSecPerKm)} – ${formatPaceShort(guardrail.maxPaceSecPerKm)} /km`
-                              : tr('Voice alert if you run too fast or too slow.', 'Alarm suara jika lari terlalu cepat (anti-overpace) atau terlalu pelan.')}
+                              : tr('Voice alert if you run too fast or too slow.', 'Pengingat suara jika lari terlalu cepat atau terlalu pelan.')}
                           </div>
                         </div>
                       </div>
@@ -1035,7 +1035,7 @@ export function FeedbackSettingsSheet({
                             )
                           : (uiPrefs.experienceLevel ?? 'standard') === 'pro'
                             ? tr(
-                                'Full cockpit: all 5 modes, Virtual Pacer, Pace Guardrail, Metronome & structured workouts.',
+                                'Full controls: all 5 modes, Virtual Pacer, Pace Zone, Metronome & structured workouts.',
                                 'Kontrol penuh: semua 5 mode, Virtual Pacer, Zona Pace, Metronom & latihan terstruktur.'
                               )
                             : tr(
@@ -1123,7 +1123,7 @@ export function FeedbackSettingsSheet({
                 <div className="settings-list-group">
                   <div className="setting-item-block">
                     <div className="setting-copy">
-                      <div className="setting-title">{tr('Export or Restore (.json)', 'Ekspor atau Pulihkan (.json)')}</div>
+                      <div className="setting-title">{tr('Back Up or Restore Data', 'Cadangkan atau Pulihkan Data')}</div>
                       <div className="setting-desc">
                         {tr(
                           'Keep a private copy of your runs & PRs when switching browsers or phones.',
@@ -1151,7 +1151,7 @@ export function FeedbackSettingsSheet({
                         }}
                       >
                         <i className="ri-download-2-line" aria-hidden="true" />
-                        <span>{tr('Export JSON', 'Ekspor JSON')}</span>
+                        <span>{tr('Save Backup', 'Simpan Cadangan')}</span>
                       </button>
                       <button
                         type="button"
@@ -1164,7 +1164,6 @@ export function FeedbackSettingsSheet({
                       <input
                         ref={backupInputRef}
                         type="file"
-                        accept=".json,application/json"
                         hidden
                         onChange={(e) => {
                           const f = e.target.files?.[0];
@@ -1206,7 +1205,7 @@ export function FeedbackSettingsSheet({
                             document.body.appendChild(a);
                             a.click();
                             document.body.removeChild(a);
-                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            setTimeout(() => URL.revokeObjectURL(url), 60000);
                           }}
                         >
                           <i className="ri-bug-line" aria-hidden="true" />
@@ -1232,7 +1231,7 @@ export function FeedbackSettingsSheet({
                       }
                     }}
                   >
-                    PACELINE v1.1 · Offline-First
+                    PACELINE v1.1 · {tr('Local & Offline Ready', 'Lokal & Siap Offline')}
                   </button>
                 </div>
               )}

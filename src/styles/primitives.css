@@ -202,13 +202,13 @@
 
 .pill-compact {
   padding: 3px 8px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .pill-mini {
   padding: 3px 8px;
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  letter-spacing: 0.05em;
 }
 
 .pill-ready,
@@ -388,7 +388,7 @@
   border: 0;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   text-align: center;
   outline: none;
@@ -404,7 +404,7 @@
   min-height: 32px;
 }
 
-/* === Text & Select Inputs === */
+/* === Text & Select Inputs (16px prevents iOS Safari auto-zoom on focus) === */
 .text-input,
 .rw-select-input {
   min-height: 42px;
@@ -414,7 +414,7 @@
   border: 1px solid var(--color-border-subtle);
   background-color: var(--color-bg-surface);
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -428,10 +428,14 @@
   color: #0a0b0d;
   font-size: var(--type-caption);
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   padding: 8px var(--space-3);
   border-radius: var(--radius-sm);
   flex-shrink: 0;
+}
+
+:root[data-theme="light"] .paused-banner {
+  color: #ffffff;
 }
 
 .feedback-banner {

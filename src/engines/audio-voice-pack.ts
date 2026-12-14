@@ -16,7 +16,7 @@ export interface OfflineVoicePackStatus {
   supported: boolean;
 }
 
-const OFFLINE_AUDIO_CACHE_NAME = 'paceline-v9';
+const OFFLINE_AUDIO_CACHE_NAME = 'paceline-v10';
 
 const SENTENCE_PAUSE_CLIPS = new Set<string>([
   'ev_start',
@@ -288,7 +288,7 @@ export function buildEventClipIds(
     case WORKOUT_EVENTS.PHASE_COOLDOWN:
       return ['ev_cooldown', ...buildDurationClipIds(payload.durationSec || 120)];
     case WORKOUT_EVENTS.COOLDOWN_HALFWAY:
-      return [...buildDurationClipIds(payload.remainingSec || 60)];
+      return ['ev_cooldown', ...buildDurationClipIds(payload.remainingSec || 60)];
     case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
     case WORKOUT_EVENTS.GUIDE_COMPLETE:
       return ['ev_complete'];
@@ -379,6 +379,7 @@ interface CachedClip {
  */
 export class VoicePackPlayer {
   private cache = new Map<string, CachedClip>();
+  private lastCachedLang: VoicePackLang | null = null;
   private inFlight = new Map<string, Promise<CachedClip | null>>();
   private activeSources: AudioBufferSourceNode[] = [];
   private activeDoneTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -401,13 +402,23 @@ export class VoicePackPlayer {
     const existing = this.inFlight.get(key);
     if (existing) return existing;
 
+    if (this.lastCachedLang && this.lastCachedLang !== lang) {
+      // Evict other language's decoded PCM buffers (~30MB) on language switch to stay safe under iOS Jetsam limits
+      for (const k of this.cache.keys()) {
+        if (!k.startsWith(`${lang}/`)) {
+          this.cache.delete(k);
+        }
+      }
+    }
+    this.lastCachedLang = lang;
+
     const loader = (async (): Promise<CachedClip | null> => {
       if (typeof fetch !== 'function') return null;
       try {
         const res = await fetch(`/audio/${lang}/${clipId}.mp3`);
         if (!res.ok) return null;
         const arrayBuf = await res.arrayBuffer();
-        const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        const decoded = await audioCtx.decodeAudioData(arrayBuf);
         const trim = findAudioTrimBounds(decoded.getChannelData(0), decoded.sampleRate);
         const entry: CachedClip = { buffer: decoded, ...trim };
         this.cache.set(key, entry);
@@ -616,6 +627,7 @@ export class VoicePackPlayer {
             audioCtx.resume(),
             new Promise<void>((resolve) => setTimeout(resolve, 1500)),
           ]);
+          if (gen !== this.playGeneration) return true; // superseded during resume wait
           if ((audioCtx.state as string) !== 'running') return false; // let TTS fallback handle it
         }
         const earliestStart = Math.max(audioCtx.currentTime + 0.02, targetStartSec);
@@ -639,6 +651,12 @@ export class VoicePackPlayer {
           src.onended = () => {
             const idx = this.activeSources.indexOf(src);
             if (idx >= 0) this.activeSources.splice(idx, 1);
+            try {
+              src.disconnect();
+              gain.disconnect();
+            } catch {
+              // Ignore disconnect error
+            }
           };
           const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.14 : 0.045;
           cursor += clip.durationSec + gapSec;
@@ -656,6 +674,18 @@ export class VoicePackPlayer {
           const safetyTid = setTimeout(() => {
             const idx = this.activeDoneTimers.indexOf(safetyTid);
             if (idx >= 0) this.activeDoneTimers.splice(idx, 1);
+            // Stop any lingering sources if AudioContext was interrupted mid-sentence so they never resume over the next cue
+            if (gen === this.playGeneration && !doneFired) {
+              for (const s of this.activeSources) {
+                try {
+                  s.onended = null;
+                  s.stop();
+                } catch {
+                  // Already stopped
+                }
+              }
+              this.activeSources = [];
+            }
             finish();
           }, estMs);
           this.activeDoneTimers.push(safetyTid);

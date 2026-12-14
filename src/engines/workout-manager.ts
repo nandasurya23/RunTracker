@@ -34,7 +34,7 @@ import {
   type PaceGuardrailConfig, type WorkoutGoalConfig,
 } from './sportwatch-coach';
 import {
-  dispatchIntervalCues, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
+  dispatchIntervalCues, isActiveRunningPhase, runAnnounceLiveStatus, runFinishWorkout, runPauseWorkout,
   runRecordManualLap, runResumeWorkout, runStartWorkout, runWorkoutTick, type TransitionHost,
 } from './workout-helpers';
 import { checkGpsWatchdog, handleGpsError, handleGpsPosition, type GpsSessionHost } from './workout-gps-handler';
@@ -44,10 +44,10 @@ import {
 } from './workout-session-ops';
 import { WORKOUT_STATES } from './workout-types';
 import type {
-  AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
+  AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, BodyFeelRating, EffortRating,
   FeedbackDispatchResult, GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike,
   IntervalCue, IntervalSplit, LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch,
-  RecoveryAction, RouteSegment, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  RecoveryAction, RouteSegment, RunContextTag, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
   StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
   WorkoutListener, WorkoutManagerOptions, WorkoutSnapshot, WorkoutState,
 } from './workout-types';
@@ -142,7 +142,10 @@ export class WorkoutManager {
   phaseSummary: PhaseSummary | null = null;
   lastLapBoundaryMovingMs = 0;
   lastBreathCheckIndex = 0;
+  private notesFlushTimerId: ReturnType<typeof setTimeout> | null = null;
   effortRating: EffortRating = null;
+  bodyFeel: BodyFeelRating = null;
+  runContext: RunContextTag = 'normal';
   shoeId: string | null = null;
   notes: string | null = null;
   dirtySnapshot = false;
@@ -202,7 +205,13 @@ export class WorkoutManager {
     this.lastPacerCheckIndex = 0;
     this.lastHydrationCheckIndex = 0;
     this.lastSplitCueIndex = 0;
+    if (this.notesFlushTimerId !== null) {
+      clearTimeout(this.notesFlushTimerId);
+      this.notesFlushTimerId = null;
+    }
     this.effortRating = null;
+    this.bodyFeel = null;
+    this.runContext = 'normal';
     this.shoeId = null;
     this.notes = null;
     this.dirtySnapshot = false;
@@ -516,11 +525,28 @@ export class WorkoutManager {
     void this.flushActiveSnapshot('effort_rating');
   }
 
+  setBodyFeel(rating: BodyFeelRating): void {
+    if (this.state !== WORKOUT_STATES.FINISHED || this.isSaving || this.isDiscarding) return;
+    if (rating !== 'fresh' && rating !== 'sore' && rating !== 'pain' && rating !== null) return;
+    this.bodyFeel = this.bodyFeel === rating ? null : rating;
+    this.dirtySnapshot = true;
+    this.emit();
+    void this.flushActiveSnapshot('body_feel');
+  }
+
+  setRunContext(tag: RunContextTag): void {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return;
+    if (tag !== 'normal' && tag !== 'hot' && tag !== 'tired') return;
+    this.runContext = this.runContext === tag ? 'normal' : tag;
+    this.emit();
+  }
+
   setShoeId(shoeId: string | null): void {
     if (this.state !== WORKOUT_STATES.FINISHED || this.isSaving || this.isDiscarding) return;
     this.shoeId = this.shoeId === shoeId ? null : shoeId;
     this.dirtySnapshot = true;
     this.emit();
+    void this.flushActiveSnapshot('shoe_id');
   }
 
   setNotes(raw: string): void {
@@ -529,11 +555,24 @@ export class WorkoutManager {
     this.notes = clean.trim().length > 0 ? clean : null;
     this.dirtySnapshot = true;
     this.emit();
+    if (this.notesFlushTimerId !== null) {
+      clearTimeout(this.notesFlushTimerId);
+    }
+    this.notesFlushTimerId = setTimeout(() => {
+      this.notesFlushTimerId = null;
+      void this.flushActiveSnapshot('notes');
+    }, 400);
   }
 
   async updateSavedActivityMetadata(
     activityId: string,
-    patch: { effortRating?: EffortRating; shoeId?: string | null; notes?: string | null }
+    patch: {
+      effortRating?: EffortRating;
+      bodyFeel?: BodyFeelRating;
+      runContext?: RunContextTag;
+      shoeId?: string | null;
+      notes?: string | null;
+    }
   ): Promise<SavedActivityRecord | null> {
     const updated = await this.storageManager.updateCompletedActivityMetadata?.(activityId, patch);
     if (updated) {
@@ -570,7 +609,11 @@ export class WorkoutManager {
     this.metronome = normalizeMetronomeConfig(partial, this.metronome);
     this.audioManager.setMetronomeConfig?.(this.metronome);
     if (this.state === WORKOUT_STATES.RECORDING) {
-      if (this.metronome.enabled && this.metronome.mode === 'continuous') {
+      if (
+        this.metronome.enabled &&
+        this.metronome.mode === 'continuous' &&
+        isActiveRunningPhase(this)
+      ) {
         this.audioManager.startMetronomeContinuous?.();
       } else {
         this.audioManager.stopMetronome?.();
@@ -682,6 +725,10 @@ export class WorkoutManager {
     if (this.bannerTimerId !== null) {
       clearTimeout(this.bannerTimerId);
       this.bannerTimerId = null;
+    }
+    if (this.notesFlushTimerId !== null) {
+      clearTimeout(this.notesFlushTimerId);
+      this.notesFlushTimerId = null;
     }
     this.gpsWatcher.stop();
     if (this.audioManager.destroy) {

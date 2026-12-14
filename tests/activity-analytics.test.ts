@@ -22,6 +22,8 @@ function makeActivity(overrides: Partial<SavedActivityRecord>): SavedActivityRec
     stepSource: 'unavailable',
     laps: overrides.laps ?? [],
     effortRating: overrides.effortRating ?? null,
+    bodyFeel: overrides.bodyFeel ?? null,
+    runContext: overrides.runContext ?? 'normal',
     runWalkConfig: null,
     intervalSplits: [],
     phaseSummary: null,
@@ -166,7 +168,7 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
       ],
     });
     expect(steady?.tone).toBe('good');
-    expect(steady?.en).toContain('Rock-steady');
+    expect(steady?.en).toContain('Very steady');
 
     const fade = computeActivityCoachingTakeaway({
       distanceMeters: 4000,
@@ -179,5 +181,115 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
       ],
     });
     expect(fade?.tone).toBe('caution');
+
+    // Hilly run should not scold late fade as a pacing mistake
+    const hillyFade = computeActivityCoachingTakeaway({
+      activityMode: 'run',
+      distanceMeters: 4000,
+      movingTimeMs: 1450_000,
+      elevationGainMeters: 95,
+      laps: [
+        { splitPaceSecPerKm: 330 },
+        { splitPaceSecPerKm: 335 },
+        { splitPaceSecPerKm: 360 },
+        { splitPaceSecPerKm: 375 },
+      ],
+    });
+    expect(hillyFade?.tone).toBe('good');
+    expect(hillyFade?.en).toContain('hilly');
+
+    // Interval mode evaluates work reps, not 1 KM splits
+    const intervalSharp = computeActivityCoachingTakeaway({
+      activityMode: 'interval',
+      distanceMeters: 4000,
+      movingTimeMs: 1500_000,
+      laps: [
+        { splitPaceSecPerKm: 300 },
+        { splitPaceSecPerKm: 340 },
+        { splitPaceSecPerKm: 410 },
+      ],
+      intervalSplits: [
+        { phase: 'work', paceSecPerKm: 250 },
+        { phase: 'recovery', paceSecPerKm: 420 },
+        { phase: 'work', paceSecPerKm: 255 },
+        { phase: 'work', paceSecPerKm: 252 },
+      ],
+    });
+    expect(intervalSharp?.tone).toBe('good');
+    expect(intervalSharp?.en).toContain('interval');
+  });
+
+  it('excludes walks from volume spikes, flags grey-zone moderate mix, and catches unrated quality load', () => {
+    const now = new Date('2026-12-09T12:00:00Z').getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    // Walks should not trigger a running volume spike
+    const walkHeavy = [
+      makeActivity({ id: 'r-prev', activityMode: 'run', startedAtMs: now - 10 * dayMs, distanceMeters: 6000, effortRating: 'easy' }),
+      makeActivity({ id: 'r-cur', activityMode: 'run', startedAtMs: now - 2 * dayMs, distanceMeters: 6000, effortRating: 'easy' }),
+      makeActivity({ id: 'w-cur', activityMode: 'walk', startedAtMs: now - dayMs, distanceMeters: 15000, effortRating: 'easy' }),
+    ];
+    expect(computeRecoveryInsight(walkHeavy, now)?.tone).toBe('good');
+
+    // 3 Moderate runs in 14d with steady volume -> grey zone caution
+    const greyZone = [
+      makeActivity({ id: 'm1', startedAtMs: now - 2 * dayMs, distanceMeters: 4000, effortRating: 'moderate' }),
+      makeActivity({ id: 'm2', startedAtMs: now - 5 * dayMs, distanceMeters: 4000, effortRating: 'moderate' }),
+      makeActivity({ id: 'm3', startedAtMs: now - 9 * dayMs, distanceMeters: 8000, effortRating: 'moderate' }),
+    ];
+    const gz = computeRecoveryInsight(greyZone, now);
+    expect(gz?.tone).toBe('caution');
+    expect(gz?.titleEn).toContain('Grey Zone');
+
+    // 2 unrated Interval/Tempo sessions in 3 days -> rest recommended
+    const unratedQuality = [
+      makeActivity({ id: 'q1', activityMode: 'interval', startedAtMs: now - dayMs, effortRating: null }),
+      makeActivity({ id: 'q2', activityMode: 'tempo', startedAtMs: now - 2 * dayMs, effortRating: null }),
+    ];
+    expect(computeRecoveryInsight(unratedQuality, now)?.tone).toBe('rest');
+
+    // No runs in 14 days -> return-to-run message instead of "Training Load Balanced"
+    const detrained = [
+      makeActivity({ id: 'old1', startedAtMs: now - 20 * dayMs, effortRating: 'easy' }),
+    ];
+    expect(computeRecoveryInsight(detrained, now)?.titleEn).toBe('Ready to Ease Back In');
+
+    // Pain / discomfort in last 3 days -> rest advised
+    const painRun = [
+      makeActivity({ id: 'pain1', startedAtMs: now - dayMs, effortRating: 'easy', bodyFeel: 'pain' }),
+    ];
+    expect(computeRecoveryInsight(painRun, now)?.tone).toBe('rest');
+    expect(computeRecoveryInsight(painRun, now)?.titleEn).toContain('Discomfort');
+
+    // Hot context + late fade -> supportive adjustment takeaway
+    const hotFade = computeActivityCoachingTakeaway({
+      activityMode: 'run',
+      distanceMeters: 4000,
+      movingTimeMs: 1450_000,
+      runContext: 'hot',
+      laps: [
+        { splitPaceSecPerKm: 330 },
+        { splitPaceSecPerKm: 335 },
+        { splitPaceSecPerKm: 360 },
+        { splitPaceSecPerKm: 375 },
+      ],
+    });
+    expect(hotFade?.tone).toBe('good');
+    expect(hotFade?.en).toContain('hot/humid');
+
+    // Pain bodyFeel overrides pace takeaway with safety advice
+    const painTakeaway = computeActivityCoachingTakeaway({
+      activityMode: 'run',
+      distanceMeters: 4000,
+      movingTimeMs: 1400_000,
+      bodyFeel: 'pain',
+      laps: [
+        { splitPaceSecPerKm: 360 },
+        { splitPaceSecPerKm: 355 },
+        { splitPaceSecPerKm: 345 },
+      ],
+    });
+    expect(painTakeaway?.tone).toBe('caution');
+    expect(painTakeaway?.en).toContain('discomfort');
   });
 });

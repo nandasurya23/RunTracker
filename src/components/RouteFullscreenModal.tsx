@@ -31,7 +31,12 @@ export function RouteFullscreenModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const attributionRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<RouteCanvasRenderer | null>(null);
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const dragRef = useRef<{ active: boolean; pointerId: number; x: number; y: number }>({
+    active: false,
+    pointerId: -1,
+    x: 0,
+    y: 0,
+  });
   const [showKmPins, setShowKmPins] = useState(true);
 
   const didFitRef = useRef(false);
@@ -95,11 +100,16 @@ export function RouteFullscreenModal({
           ref={canvasRef}
           className="route-canvas route-fs-canvas"
           onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+            if (dragRef.current.active) return;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+            dragRef.current = { active: true, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
           }}
           onPointerMove={(e) => {
-            if (!dragRef.current.active) return;
+            if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) return;
             const dx = e.clientX - dragRef.current.x;
             const dy = e.clientY - dragRef.current.y;
             dragRef.current.x = e.clientX;
@@ -107,14 +117,24 @@ export function RouteFullscreenModal({
             rendererRef.current?.panByPixels(dx, dy);
           }}
           onPointerUp={(e) => {
+            if (e.pointerId !== dragRef.current.pointerId) return;
             dragRef.current.active = false;
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
+            dragRef.current.pointerId = -1;
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // ignore
             }
           }}
-          onPointerCancel={() => {
-            dragRef.current.active = false;
+          onPointerCancel={(e) => {
+            if (e.pointerId === dragRef.current.pointerId) {
+              dragRef.current.active = false;
+              dragRef.current.pointerId = -1;
+            }
           }}
+          onContextMenu={(e) => e.preventDefault()}
         />
         <div ref={attributionRef} className="map-attribution" aria-hidden="true">
           © OpenStreetMap

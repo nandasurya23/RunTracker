@@ -116,18 +116,23 @@ export function evaluatePaceGuardrailZone(
 
 export const GUARDRAIL_WARMUP_MS = 30_000;
 export const GUARDRAIL_SUSTAIN_MS = 12_000;
+export const GUARDRAIL_RECOVERY_HOLD_MS = 8_000;
 export const GUARDRAIL_COOLDOWN_MS = 45_000;
 export const GUARDRAIL_FATIGUE_COOLDOWN_MS = 180_000;
 
 export class PaceGuardrailTracker {
   private outOfZoneSinceMs: number | null = null;
   private outOfZoneType: 'too_fast' | 'too_slow' | null = null;
+  private onPaceSinceMs: number | null = null;
+  private pendingRecoveryAck = false;
   private lastAlertMs = -Infinity;
   private consecutiveSlowAlerts = 0;
 
   reset(): void {
     this.outOfZoneSinceMs = null;
     this.outOfZoneType = null;
+    this.onPaceSinceMs = null;
+    this.pendingRecoveryAck = false;
     this.lastAlertMs = -Infinity;
     this.consecutiveSlowAlerts = 0;
   }
@@ -135,17 +140,42 @@ export class PaceGuardrailTracker {
   evaluate(
     cfg: PaceGuardrailConfig,
     movingTimeMs: number,
-    currentPaceSecPerKm: number | null
-  ): { zone: PaceGuardrailZone; alert: 'too_fast' | 'too_slow' | null } {
+    currentPaceSecPerKm: number | null,
+    options?: { suppressSlow?: boolean }
+  ): { zone: PaceGuardrailZone; alert: 'too_fast' | 'too_slow' | 'on_pace' | null } {
     const zone = evaluatePaceGuardrailZone(cfg, currentPaceSecPerKm);
-    if (!cfg.enabled || zone === null || zone === 'on_pace') {
+    if (!cfg.enabled || zone === null) {
       this.outOfZoneSinceMs = null;
       this.outOfZoneType = null;
-      if (zone === 'on_pace') this.consecutiveSlowAlerts = 0;
+      this.onPaceSinceMs = null;
       return { zone, alert: null };
     }
 
+    if (zone === 'on_pace') {
+      this.outOfZoneSinceMs = null;
+      this.outOfZoneType = null;
+      this.consecutiveSlowAlerts = 0;
+      if (this.pendingRecoveryAck) {
+        if (this.onPaceSinceMs === null) {
+          this.onPaceSinceMs = movingTimeMs;
+        } else if (movingTimeMs - this.onPaceSinceMs >= GUARDRAIL_RECOVERY_HOLD_MS) {
+          this.pendingRecoveryAck = false;
+          this.onPaceSinceMs = null;
+          return { zone, alert: 'on_pace' };
+        }
+      }
+      return { zone, alert: null };
+    }
+
+    this.onPaceSinceMs = null;
+
     if (movingTimeMs < GUARDRAIL_WARMUP_MS) {
+      return { zone, alert: null };
+    }
+
+    if (zone === 'too_slow' && options?.suppressSlow) {
+      this.outOfZoneSinceMs = null;
+      this.outOfZoneType = null;
       return { zone, alert: null };
     }
 
@@ -167,6 +197,7 @@ export class PaceGuardrailTracker {
     if (sustainedMs >= GUARDRAIL_SUSTAIN_MS && sinceLastAlertMs >= effectiveCooldownMs) {
       this.lastAlertMs = movingTimeMs;
       this.outOfZoneSinceMs = movingTimeMs;
+      this.pendingRecoveryAck = true;
       if (zone === 'too_slow') {
         this.consecutiveSlowAlerts += 1;
       } else {

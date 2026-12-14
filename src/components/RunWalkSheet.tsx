@@ -77,7 +77,7 @@ export function RunWalkSheet({
     setCoolMin(Math.floor(st.cooldownDurationSec / 60));
     setCoolSec(st.cooldownDurationSec % 60);
     setRounds(st.targetRounds);
-    setStartWith('run');
+    setStartWith(st.stage <= 3 ? 'walk' : 'run');
   };
 
   return (
@@ -94,7 +94,7 @@ export function RunWalkSheet({
       <div className="bottom-sheet-card bottom-sheet-tall">
         <div className="sheet-header">
           <h2 id="runwalk-sheet-title" className="sheet-title">
-            Run-Walk Guide Setup
+            {tr('Run-Walk Guide Setup', 'Atur Panduan Run-Walk')}
           </h2>
           <button
             type="button"
@@ -147,10 +147,10 @@ export function RunWalkSheet({
           </div>
 
           <div className="rw-field-row">
-            <div className="setting-title">Run Interval</div>
+            <div className="setting-title">{tr('Run Interval', 'Durasi Lari')}</div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
-                <span>Min</span>
+                <span>{tr('Min', 'Mnt')}</span>
                 <NumericStepperInput
                   value={runMin}
                   min={0}
@@ -162,7 +162,7 @@ export function RunWalkSheet({
                 />
               </div>
               <div className="rw-input-pair">
-                <span>Sec</span>
+                <span>{tr('Sec', 'Dtk')}</span>
                 <NumericStepperInput
                   value={runSec}
                   min={0}
@@ -177,7 +177,7 @@ export function RunWalkSheet({
           </div>
 
           <div className="rw-field-row">
-            <div className="setting-title">Walk Interval</div>
+            <div className="setting-title">{tr('Walk Interval', 'Durasi Jalan')}</div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
                 <span>Min</span>
@@ -192,7 +192,7 @@ export function RunWalkSheet({
                 />
               </div>
               <div className="rw-input-pair">
-                <span>Sec</span>
+                <span>{tr('Sec', 'Dtk')}</span>
                 <NumericStepperInput
                   value={walkSec}
                   min={0}
@@ -208,9 +208,12 @@ export function RunWalkSheet({
 
           <div className="rw-field-row">
             <div>
-              <div className="setting-title">Cool Down</div>
+              <div className="setting-title">{tr('Cool Down', 'Pendinginan')}</div>
               <div className="setting-desc">
-                Easy walk at the end so your breathing settles (0 = Off).
+                {tr(
+                  'Easy walk at the end so your breathing settles (0 = Off).',
+                  'Jalan santai di akhir sesi agar napas kembali tenang (0 = Mati).'
+                )}
               </div>
             </div>
             <div className="rw-time-inputs">
@@ -227,7 +230,7 @@ export function RunWalkSheet({
                 />
               </div>
               <div className="rw-input-pair">
-                <span>Sec</span>
+                <span>{tr('Sec', 'Dtk')}</span>
                 <NumericStepperInput
                   value={coolSec}
                   min={0}
@@ -243,7 +246,7 @@ export function RunWalkSheet({
 
           <div className="rw-field-row">
             <label className="setting-title" htmlFor="rw-rounds-select">
-              Rounds
+              {tr('Rounds', 'Jumlah Ronde')}
             </label>
             <select
               id="rw-rounds-select"
@@ -251,19 +254,21 @@ export function RunWalkSheet({
               value={rounds}
               onChange={(e) => setRounds(parseInt(e.target.value, 10) || 0)}
             >
-              <option value={0}>Open (Repeat until Cool Down / Finish)</option>
-              <option value={3}>3 Rounds</option>
-              <option value={4}>4 Rounds</option>
-              <option value={5}>5 Rounds</option>
-              <option value={7}>7 Rounds</option>
-              <option value={8}>8 Rounds</option>
-              <option value={10}>10 Rounds</option>
+              <option value={0}>
+                {tr('Open (Repeat until Cool Down / Finish)', 'Bebas (Ulangi sampai Pendinginan / Selesai)')}
+              </option>
+              <option value={3}>3 {tr('Rounds', 'Ronde')}</option>
+              <option value={4}>4 {tr('Rounds', 'Ronde')}</option>
+              <option value={5}>5 {tr('Rounds', 'Ronde')}</option>
+              <option value={7}>7 {tr('Rounds', 'Ronde')}</option>
+              <option value={8}>8 {tr('Rounds', 'Ronde')}</option>
+              <option value={10}>10 {tr('Rounds', 'Ronde')}</option>
             </select>
           </div>
 
           <div className="rw-field-row">
             <label className="setting-title" htmlFor="rw-start-with">
-              Start With
+              {tr('Start With', 'Mulai Dengan')}
             </label>
             <select
               id="rw-start-with"
@@ -271,14 +276,14 @@ export function RunWalkSheet({
               value={startWith}
               onChange={(e) => setStartWith(e.target.value === 'walk' ? 'walk' : 'run')}
             >
-              <option value="run">Run first</option>
-              <option value="walk">Walk warm-up first</option>
+              <option value="run">{tr('Run first', 'Lari dulu')}</option>
+              <option value="walk">{tr('Walk warm-up first', 'Jalan pemanasan dulu')}</option>
             </select>
           </div>
         </div>
 
         <button type="button" className="btn btn-primary btn-compact" onClick={handleApply}>
-          Apply Guide Setup
+          {tr('Apply Guide Setup', 'Terapkan Pengaturan')}
         </button>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import type { WorkoutSnapshot } from '@/engines/workout-manager';
 import { SplitsTable, type SplitsTabMode } from '@/components/SplitsTable';
+import { useI18n } from '@/lib/i18n';
 
 interface LapListDrawerProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface LapListDrawerProps {
 }
 
 export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<SplitsTabMode>('intervals');
   if (!open) return null;
   const hasStructuredSplits =
@@ -32,9 +34,10 @@ export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
       }}
     >
       <div className="bottom-sheet-card">
+        <div className="sheet-grabber" aria-hidden="true" />
         <div className="sheet-header">
           <h2 id="laps-title" className="sheet-title">
-            Splits &amp; Laps
+            {tr('Splits & Laps', 'Split & Lap')}
           </h2>
           <button
             type="button"
@@ -53,7 +56,7 @@ export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
             aria-pressed={activeTab === 'intervals'}
             onClick={() => setTab('intervals')}
           >
-            Intervals
+            {tr('Intervals', 'Interval')}
           </button>
           <button
             type="button"
@@ -61,17 +64,19 @@ export function LapListDrawer({ open, onClose, snap }: LapListDrawerProps) {
             aria-pressed={activeTab === 'laps'}
             onClick={() => setTab('laps')}
           >
-            1 KM Laps
+            {tr('1 KM Laps', 'Lap 1 KM')}
           </button>
         </div>
 
-        <SplitsTable
-          mode={activeTab}
-          laps={snap.laps}
-          intervalSplits={snap.intervalSplits}
-          totalDistanceMeters={snap.movingDistanceMeters}
-          movingTimeMs={snap.movingTimeMs}
-        />
+        <div className="laps-scroll-body">
+          <SplitsTable
+            mode={activeTab}
+            laps={snap.laps}
+            intervalSplits={snap.intervalSplits}
+            totalDistanceMeters={snap.movingDistanceMeters}
+            movingTimeMs={snap.movingTimeMs}
+          />
+        </div>
       </div>
     </div>
   );

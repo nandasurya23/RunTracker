@@ -7,6 +7,7 @@ export class WakeLockController {
   notice: string | null = null;
   private sentinel: WakeLockSentinel | null = null;
   private acquireInFlight: Promise<void> | null = null;
+  private desiredActive = false;
   private onChange: () => void;
 
   constructor(onChange: () => void) {
@@ -18,10 +19,11 @@ export class WakeLockController {
   }
 
   async acquire(): Promise<void> {
+    this.desiredActive = true;
     if (!this.supported) {
       this.active = false;
       this.notice =
-        'Screen Wake Lock is not supported in this browser. Keep the screen awake while running.';
+        'This browser cannot keep the screen awake automatically. Keep the screen open while running.';
       this.onChange();
       return;
     }
@@ -34,6 +36,11 @@ export class WakeLockController {
           return;
         }
         const nextSentinel = await navigator.wakeLock.request('screen');
+        if (!this.desiredActive) {
+          void nextSentinel.release().catch(() => {});
+          this.active = false;
+          return;
+        }
         if (this.sentinel && !this.sentinel.released && this.sentinel !== nextSentinel) {
           void this.sentinel.release().catch(() => {});
         }
@@ -41,6 +48,9 @@ export class WakeLockController {
         this.active = Boolean(this.sentinel);
         this.notice = null;
         this.sentinel.addEventListener('release', () => {
+          if (this.sentinel === nextSentinel) {
+            this.sentinel = null;
+          }
           this.active = false;
           this.onChange();
         });
@@ -56,13 +66,15 @@ export class WakeLockController {
   }
 
   async release(): Promise<void> {
+    this.desiredActive = false;
     if (this.sentinel) {
+      const target = this.sentinel;
+      this.sentinel = null;
       try {
-        await this.sentinel.release();
+        await target.release();
       } catch {
         // Ignore release errors
       }
-      this.sentinel = null;
     }
     this.active = false;
     this.onChange();
