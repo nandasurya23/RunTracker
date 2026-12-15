@@ -28,8 +28,11 @@ export const HIGH_PRIORITY_QUEUED_EVENTS = new Set<string>([
 
 export const MEDIUM_PRIORITY_QUEUED_EVENTS = new Set<string>([
   WORKOUT_EVENTS.HALFWAY_TURNAROUND,
+  WORKOUT_EVENTS.MILESTONE_75,
   WORKOUT_EVENTS.FINAL_KICK,
   WORKOUT_EVENTS.COOLDOWN_HALFWAY,
+  WORKOUT_EVENTS.TIME_CHECKIN,
+  WORKOUT_EVENTS.PHASE_PRE_SWITCH,
   'LIVE_STATUS',
 ]);
 
@@ -90,10 +93,18 @@ export interface CueQueuePlaybackAdapter {
 }
 
 const MAX_CUE_QUEUE = 5;
-const INTER_CUE_GAP_MS = 160;
+const INTER_CUE_GAP_MS = 180;
+const SMART_SILENCE_WINDOW_MS = 20_000;
+
+const AMBIENT_DEFERRABLE_EVENTS = new Set<string>([
+  WORKOUT_EVENTS.COACH_FORM_CUE,
+  WORKOUT_EVENTS.BREATH_CHECK,
+  WORKOUT_EVENTS.HILL_EFFORT_CUE,
+]);
 
 /**
  * Priority-ordered, non-overlapping cue queue for Chime + Haptic + Voice Pack / TTS.
+ * Includes Smart Silence protection so ambient coaching cues never crowd major splits/phases.
  */
 export class AudioCueQueue {
   private queue: UnifiedAudioCue[] = [];
@@ -101,6 +112,7 @@ export class AudioCueQueue {
   private generation = 0;
   private seq = 0;
   private timerId: ReturnType<typeof setTimeout> | null = null;
+  private lastMajorCueEndedMs = -Infinity;
   private adapter: CueQueuePlaybackAdapter;
 
   constructor(adapter: CueQueuePlaybackAdapter) {
@@ -152,6 +164,14 @@ export class AudioCueQueue {
       return { audioPlayed: false, voiceSpoken: false, vibrated: false };
     }
 
+    if (
+      !options.interrupt &&
+      AMBIENT_DEFERRABLE_EVENTS.has(spec.eventType) &&
+      Date.now() - this.lastMajorCueEndedMs < SMART_SILENCE_WINDOW_MS
+    ) {
+      return { audioPlayed: false, voiceSpoken: false, vibrated: false };
+    }
+
     const cue: UnifiedAudioCue = {
       ...spec,
       seq: (this.seq += 1),
@@ -184,6 +204,9 @@ export class AudioCueQueue {
 
   #finishActiveCue(gen: number): void {
     if (gen !== this.generation) return;
+    if (this.activeCue && this.activeCue.priority >= 3) {
+      this.lastMajorCueEndedMs = Date.now();
+    }
     this.activeCue = null;
     this.adapter.setMetronomeDucked(false);
     if (this.timerId !== null) {

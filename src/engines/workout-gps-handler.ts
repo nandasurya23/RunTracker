@@ -7,6 +7,10 @@ import {
 import { ElevationGainTracker } from './gps-elevation';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { computeEstimatedFinishSec, type WorkoutGoalConfig } from './sportwatch-coach';
+import {
+  evaluateLiveSplitTrend,
+  getRaceStrategyClipForKm,
+} from './audio-coach-intelligence';
 import { AutoPauseDetector } from './workout-goals';
 import { appendPointToSegments } from './workout-helpers';
 import {
@@ -350,12 +354,37 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
                 avgPaceNow
               )
             : null;
+        const splitTrend =
+          coachStyle === 'standard' || coachStyle === 'race'
+            ? evaluateLiveSplitTrend(host.laps)
+            : null;
+        const raceStrategyCue =
+          host.workoutGoal?.type === 'distance' &&
+          host.workoutGoal.pacingStrategy &&
+          host.workoutGoal.pacingStrategy !== 'none' &&
+          coachStyle !== 'chime_only' &&
+          coachStyle !== 'effort_only'
+            ? getRaceStrategyClipForKm(
+                {
+                  enabled: true,
+                  distanceKm: host.workoutGoal.targetDistanceKm,
+                  targetTimeSec: (host.workoutGoal.targetFinishMin ?? 30) * 60,
+                  strategy:
+                    host.workoutGoal.pacingStrategy === 'negative_split'
+                      ? 'negative_split'
+                      : 'even',
+                },
+                lap.lapNumber
+              )
+            : null;
         if (shouldAnnounce) {
           const fb = host.audioManager.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
             lapNumber: lap.lapNumber,
             splitPaceSecPerKm: lap.splitPaceSecPerKm,
             splitPaceLabel: formatPaceShort(lap.splitPaceSecPerKm),
             splitDeltaSec: coachStyle === 'race' ? splitDeltaSec : null,
+            splitTrend,
+            raceStrategyCue,
             etaFinishSec,
           });
           if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);

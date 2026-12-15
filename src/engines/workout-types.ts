@@ -348,6 +348,8 @@ export interface PreferencesPatch {
   splitCueMeters?: 500 | 1000 | 2000;
   twsMode?: TwsAudioMode;
   coachVolume?: CoachVolumeLevel;
+  coPilotCheckInMinutes?: 0 | 5 | 10 | 15;
+  formCuesEnabled?: boolean;
   countdownEnabled?: boolean;
   daylightMode?: boolean;
   focusMetricsMode?: boolean;

@@ -13,12 +13,14 @@ export class ElevationGainTracker {
   referenceAltitudeMeters: number | null = null;
   elevationGainMeters = 0;
   hasValidReading = false;
+  lastGainAtMs = -Infinity;
 
   reset(): void {
     this.smoothedAltitudeMeters = null;
     this.referenceAltitudeMeters = null;
     this.elevationGainMeters = 0;
     this.hasValidReading = false;
+    this.lastGainAtMs = -Infinity;
   }
 
   restore(gainMeters: number | null | undefined): void {
@@ -62,12 +64,18 @@ export class ElevationGainTracker {
     if (delta >= ELEVATION_DEADBAND_METERS) {
       this.elevationGainMeters += delta;
       this.referenceAltitudeMeters = this.smoothedAltitudeMeters;
+      this.lastGainAtMs = Date.now();
     } else if (delta <= -ELEVATION_DEADBAND_METERS) {
       // Follow descents without adding negative gain
       this.referenceAltitudeMeters = this.smoothedAltitudeMeters;
     }
 
     return this.smoothedAltitudeMeters;
+  }
+
+  isRecentUphillActive(nowMs = Date.now(), windowMs = 30_000): boolean {
+    if (!this.hasValidReading || !Number.isFinite(this.lastGainAtMs)) return false;
+    return nowMs - this.lastGainAtMs <= windowMs;
   }
 
   getGainMeters(): number | null {

@@ -182,6 +182,43 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                     ))}
                   </div>
                 </div>
+                <div className="setting-control-row" role="group" aria-label="Co-Pilot time check-in">
+                  <span className="setting-inline-label">{tr('Co-Pilot Check-In', 'Check-In Co-Pilot')}</span>
+                  <div className="setting-segment-grid setting-segment-grid-4">
+                    {([0, 5, 10, 15] as const).map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        className="setting-pill-btn"
+                        aria-pressed={(snap.feedbackPreferences.coPilotCheckInMinutes ?? 10) === mins}
+                        onClick={() => void manager.updateFeedbackPreferences({ coPilotCheckInMinutes: mins })}
+                      >
+                        {mins === 0 ? tr('Off', 'Mati') : `${mins}m`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="setting-control-row" role="group" aria-label="Periodic form cues">
+                  <span className="setting-inline-label">{tr('Form & Posture Cues', 'Panduan Postur & Napas')}</span>
+                  <div className="setting-segment-grid">
+                    <button
+                      type="button"
+                      className="setting-pill-btn"
+                      aria-pressed={snap.feedbackPreferences.formCuesEnabled !== false}
+                      onClick={() => void manager.updateFeedbackPreferences({ formCuesEnabled: true })}
+                    >
+                      {tr('On (12m)', 'Aktif (12m)')}
+                    </button>
+                    <button
+                      type="button"
+                      className="setting-pill-btn"
+                      aria-pressed={snap.feedbackPreferences.formCuesEnabled === false}
+                      onClick={() => void manager.updateFeedbackPreferences({ formCuesEnabled: false })}
+                    >
+                      {tr('Off', 'Mati')}
+                    </button>
+                  </div>
+                </div>
                 {offlinePack?.supported && (
                   <div className="setting-control-row">
                     <span className="setting-inline-label">{tr('Offline Voice Pack', 'Paket Suara Offline')}</span>
@@ -201,7 +238,7 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                         onClick={() => {
                           setDownloadingPack(true);
                           setPackError(null);
-                          setDownloadProgress({ done: 0, total: offlinePack.totalCount || 78 });
+                          setDownloadProgress({ done: 0, total: offlinePack.totalCount || 100 });
                           void manager
                             .downloadOfflineVoicePack(resolvedVoiceLang, (done, total) => {
                               setDownloadProgress({ done, total });
@@ -230,8 +267,8 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                               `Mengunduh ${downloadProgress.done}/${downloadProgress.total}...`
                             )
                           : tr(
-                              `Download ${resolvedVoiceLang.toUpperCase()} Voice (~1 MB)`,
-                              `Unduh Suara ${resolvedVoiceLang.toUpperCase()} (~1 MB)`
+                              `Download ${resolvedVoiceLang.toUpperCase()} Voice (~1.3 MB)`,
+                              `Unduh Suara ${resolvedVoiceLang.toUpperCase()} (~1.3 MB)`
                             )}
                       </button>
                     )}

@@ -36,6 +36,11 @@ export const WORKOUT_EVENTS = Object.freeze({
   HALFWAY_TURNAROUND: 'HALFWAY_TURNAROUND',
   FINAL_KICK: 'FINAL_KICK',
   GOAL_COMPLETED: 'GOAL_COMPLETED',
+  TIME_CHECKIN: 'TIME_CHECKIN',
+  COACH_FORM_CUE: 'COACH_FORM_CUE',
+  PHASE_PRE_SWITCH: 'PHASE_PRE_SWITCH',
+  HILL_EFFORT_CUE: 'HILL_EFFORT_CUE',
+  MILESTONE_75: 'MILESTONE_75',
 } as const);
 
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
@@ -54,6 +59,8 @@ export interface FeedbackPreferences {
   splitCueMeters?: 500 | 1000 | 2000;
   twsMode?: TwsAudioMode;
   coachVolume?: CoachVolumeLevel;
+  coPilotCheckInMinutes?: 0 | 5 | 10 | 15;
+  formCuesEnabled?: boolean;
 }
 
 export interface FeedbackCapabilities {
@@ -80,6 +87,11 @@ export interface SpeechPayload {
   etaFinishSec?: number | null;
   distanceTargetMeters?: number | null;
   goalLabel?: string | null;
+  elapsedSec?: number;
+  formCueId?: string;
+  splitTrend?: 'negative' | 'steady' | 'drift' | null;
+  raceStrategyCue?: 'coach_start_easy' | 'coach_push_phase' | 'coach_strong_finish' | null;
+  isFinalRound?: boolean;
 }
 
 export interface VisualNotice {
@@ -274,6 +286,26 @@ export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>
     { freq: 783.99, durationSec: 0.1, delaySec: 0.2, gain: 0.26 },
     { freq: 1046.5, durationSec: 0.24, delaySec: 0.32, gain: 0.28 },
   ],
+  [WORKOUT_EVENTS.TIME_CHECKIN]: [
+    { freq: 587.33, durationSec: 0.08, delaySec: 0, gain: 0.18 },
+    { freq: 783.99, durationSec: 0.1, delaySec: 0.09, gain: 0.2 },
+  ],
+  [WORKOUT_EVENTS.COACH_FORM_CUE]: [
+    { freq: 659.25, durationSec: 0.08, delaySec: 0, gain: 0.16 },
+  ],
+  [WORKOUT_EVENTS.PHASE_PRE_SWITCH]: [
+    { freq: 659.25, durationSec: 0.07, delaySec: 0, gain: 0.18 },
+    { freq: 880.0, durationSec: 0.09, delaySec: 0.08, gain: 0.2 },
+  ],
+  [WORKOUT_EVENTS.HILL_EFFORT_CUE]: [
+    { freq: 440.0, durationSec: 0.09, delaySec: 0, gain: 0.16 },
+    { freq: 554.37, durationSec: 0.11, delaySec: 0.1, gain: 0.18 },
+  ],
+  [WORKOUT_EVENTS.MILESTONE_75]: [
+    { freq: 587.33, durationSec: 0.09, delaySec: 0, gain: 0.2 },
+    { freq: 783.99, durationSec: 0.09, delaySec: 0.1, gain: 0.22 },
+    { freq: 987.77, durationSec: 0.14, delaySec: 0.2, gain: 0.24 },
+  ],
 });
 
 export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
@@ -307,6 +339,11 @@ export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.
   [WORKOUT_EVENTS.HALFWAY_TURNAROUND]: [100, 60, 100],
   [WORKOUT_EVENTS.FINAL_KICK]: [80, 50, 80, 50, 140],
   [WORKOUT_EVENTS.GOAL_COMPLETED]: [100, 70, 100, 70, 220],
+  [WORKOUT_EVENTS.TIME_CHECKIN]: [50, 40, 50],
+  [WORKOUT_EVENTS.COACH_FORM_CUE]: [40],
+  [WORKOUT_EVENTS.PHASE_PRE_SWITCH]: [60, 40, 60],
+  [WORKOUT_EVENTS.HILL_EFFORT_CUE]: [50],
+  [WORKOUT_EVENTS.MILESTONE_75]: [70, 50, 90],
 });
 
 export const NOVELTY_VOICE_NAMES = new Set<string>([

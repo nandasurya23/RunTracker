@@ -313,6 +313,55 @@ export function buildVisualNotice(
         detail: t(`Total distance ${distKm} km.`, `Total jarak ${distKm} km.`),
       };
     }
+    case WORKOUT_EVENTS.TIME_CHECKIN: {
+      const mins = Math.max(1, Math.round((payload.elapsedSec || 600) / 60));
+      return {
+        eventType,
+        tone: 'good',
+        title: t(`${mins} Min Check-In`, `Check-In ${mins} Menit`),
+        detail: t(
+          'Stay relaxed and check your breathing.',
+          'Tetap rileks dan cek napasmu.'
+        ),
+      };
+    }
+    case WORKOUT_EVENTS.COACH_FORM_CUE:
+      return {
+        eventType,
+        tone: 'good',
+        title: t('Form Check', 'Cek Postur'),
+        detail: t(
+          'Relax shoulders, light quick steps, steady rhythm.',
+          'Bahu rileks, langkah ringan, jaga ritme.'
+        ),
+      };
+    case WORKOUT_EVENTS.PHASE_PRE_SWITCH:
+      return {
+        eventType,
+        tone: 'warning',
+        title: t('Get Ready', 'Bersiap'),
+        detail: t('Phase change in 5 seconds.', 'Pergantian fase dalam 5 detik.'),
+      };
+    case WORKOUT_EVENTS.HILL_EFFORT_CUE:
+      return {
+        eventType,
+        tone: 'good',
+        title: t('Uphill Effort', 'Fokus Usaha Tanjakan'),
+        detail: t(
+          'Uphill detected — pace guardrail relaxed so you can focus on effort.',
+          'Tanjakan terdeteksi — batas pace dilonggarkan agar fokus pada usaha.'
+        ),
+      };
+    case WORKOUT_EVENTS.MILESTONE_75:
+      return {
+        eventType,
+        tone: 'good',
+        title: t('75% Complete', '75% Tercapai'),
+        detail: t(
+          'Three quarters done — hold your form and posture.',
+          'Tiga perempat selesai — jaga postur dan langkahmu.'
+        ),
+      };
     default:
       return null;
   }
