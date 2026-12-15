@@ -46,15 +46,27 @@ export function SplitsTable({
                   : phase === INTERVAL_PHASES.WALK || phase === INTERVAL_PHASES.RECOVERY
                     ? 'phase-badge-walk'
                     : 'phase-badge-run';
-              const label =
+              const phaseLabel =
                 phase === INTERVAL_PHASES.COOLDOWN
-                  ? 'COOL'
+                  ? tr('COOL', 'PENDINGINAN')
                   : phase === INTERVAL_PHASES.WARMUP
-                    ? 'WARM'
-                    : `#${split.index ?? idx + 1} ${phase.toUpperCase()}`;
+                    ? tr('WARM', 'PEMANASAN')
+                    : phase === INTERVAL_PHASES.WALK
+                      ? tr('WALK', 'JALAN')
+                      : phase === INTERVAL_PHASES.RECOVERY
+                        ? tr('REC', 'PULIH')
+                        : phase === INTERVAL_PHASES.WORK
+                          ? tr('WORK', 'KERJA')
+                          : phase === INTERVAL_PHASES.TEMPO
+                            ? 'TEMPO'
+                            : tr('RUN', 'LARI');
+              const label =
+                phase === INTERVAL_PHASES.COOLDOWN || phase === INTERVAL_PHASES.WARMUP
+                  ? phaseLabel
+                  : `#${split.index ?? idx + 1} ${phaseLabel}`;
               const distText = `${(Math.max(0, split.distanceMeters || 0) / 1000).toFixed(2)} km`;
               const paceText =
-                split.paceSecPerKm !== null ? formatPaceShort(split.paceSecPerKm) : '--:--';
+                split.paceSecPerKm !== null ? `${formatPaceShort(split.paceSecPerKm)} /km` : '--:--';
               return (
                 <div key={`${label}-${idx}`} className="split-row">
                   <div className="split-row-main">
@@ -106,7 +118,7 @@ export function SplitsTable({
       <div className="splits-table-header">
         <span>LAP</span>
         <span>PACE</span>
-        <span>SPLIT</span>
+        <span>{tr('SPLIT', 'WAKTU')}</span>
         <span>TOTAL</span>
       </div>
       <div className="splits-list tabular-nums">
@@ -127,8 +139,8 @@ export function SplitsTable({
                   <div className="split-row-main">
                     <strong>
                       {lap.isManual ? `LAP ${lap.lapNumber}` : `KM ${lap.lapNumber}`}
-                      {lap.isManual && <span className="split-partial-tag">M</span>}
-                      {isFastest && <span className="split-fastest-tag">BEST</span>}
+                      {lap.isManual && <span className="split-partial-tag">{tr('MAN', 'MAN')}</span>}
+                      {isFastest && <span className="split-fastest-tag">{tr('BEST', 'TERBAIK')}</span>}
                     </strong>
                     <span>{formatPaceShort(lap.splitPaceSecPerKm)} /km</span>
                     <span>{formatDuration(lap.splitDurationMs)}</span>
@@ -148,7 +160,7 @@ export function SplitsTable({
                 <div className="split-row-main">
                   <strong>
                     KM {autoLaps.length + 1}
-                    <span className="split-partial-tag">{(remMeters / 1000).toFixed(2)}</span>
+                    <span className="split-partial-tag">{(remMeters / 1000).toFixed(2)} km</span>
                   </strong>
                   <span>{formatPaceShort(partialPaceSecPerKm)} /km</span>
                   <span>{formatDuration(remMovingMs)}</span>

@@ -22,15 +22,16 @@ export interface PaceGuardrailSnapshot {
 }
 
 export const PACE_GUARDRAIL_PRESETS = Object.freeze({
-  easy: { id: 'easy', label: 'Easy 6:15–7:15', minPaceSecPerKm: 375, maxPaceSecPerKm: 435 },
-  steady: { id: 'steady', label: 'Steady 5:30–6:15', minPaceSecPerKm: 330, maxPaceSecPerKm: 375 },
-  race: { id: 'race', label: 'Fast 4:45–5:15', minPaceSecPerKm: 285, maxPaceSecPerKm: 315 },
+  relaxed: { id: 'relaxed', label: 'Relaxed 7:00–8:30', minPaceSecPerKm: 420, maxPaceSecPerKm: 510 },
+  easy: { id: 'easy', label: 'Easy 6:30–7:45', minPaceSecPerKm: 390, maxPaceSecPerKm: 465 },
+  steady: { id: 'steady', label: 'Steady 5:30–6:30', minPaceSecPerKm: 330, maxPaceSecPerKm: 390 },
+  race: { id: 'race', label: 'Fast 4:45–5:30', minPaceSecPerKm: 285, maxPaceSecPerKm: 330 },
 } as const);
 
 export const DEFAULT_PACE_GUARDRAIL: Readonly<PaceGuardrailConfig> = Object.freeze({
   enabled: false,
-  minPaceSecPerKm: 375,
-  maxPaceSecPerKm: 435,
+  minPaceSecPerKm: 390,
+  maxPaceSecPerKm: 480,
 });
 
 export interface CalibratedPaceZones {

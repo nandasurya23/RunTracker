@@ -139,6 +139,7 @@ export interface CompletedRecordInputs {
   stepCounter: StepCounterLike;
   laps: LapRecord[];
   elevationGainMeters: number | null;
+  distanceSource?: 'gps' | 'manual';
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
@@ -181,6 +182,7 @@ export function createCompletedActivityRecord(
     movingTimeMs: inputs.movingTimeMs,
     elapsedTimeMs: inputs.elapsedTimeMs,
     distanceMeters: inputs.movingDistanceMeters,
+    ...(inputs.distanceSource ? { distanceSource: inputs.distanceSource } : {}),
     averagePaceSecPerKm,
     elapsedPaceSecPerKm,
     averageSpeedKmh,

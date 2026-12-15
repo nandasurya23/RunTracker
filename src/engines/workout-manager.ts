@@ -133,6 +133,7 @@ export class WorkoutManager {
     autoLockEnabled: true,
     autoPauseEnabled: false,
     experienceLevel: 'standard',
+    reference5kSec: null,
   };
 
   sessionId: string | null = null;
@@ -448,7 +449,9 @@ export class WorkoutManager {
     return ok;
   }
   recordManualLap(): boolean { return runRecordManualLap(this as unknown as TransitionHost); }
-  saveActivity(): Promise<SaveActivityResult> { return runSaveActivity(this as unknown as SessionOpsHost); }
+  saveActivity(opts?: { manualDistanceMeters?: number }): Promise<SaveActivityResult> {
+    return runSaveActivity(this as unknown as SessionOpsHost, opts);
+  }
   async discardActivity(): Promise<void> {
     await runDiscardActivity(this as unknown as SessionOpsHost);
     this.#syncMediaSession();

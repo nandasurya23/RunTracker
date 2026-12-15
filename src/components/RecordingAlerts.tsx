@@ -157,9 +157,9 @@ export const RecordingAlerts = memo(function RecordingAlerts({
           </span>
         </div>
 
-        <div className="warning-strip" hidden={!isCoPilotSession}>
-          <i className="ri-headphone-line" aria-hidden="true" />
+        <div className="pwa-tip-row" hidden={!isCoPilotSession}>
           <span>
+            <i className="ri-headphone-line" aria-hidden="true" />{' '}
             {tr(
               'CO-PILOT MODE · Audio & Timer only (GPS & Map off to save battery)',
               'MODE CO-PILOT · Audio & Timer saja (GPS & Peta mati agar hemat baterai)'
@@ -178,7 +178,7 @@ export const RecordingAlerts = memo(function RecordingAlerts({
           <button
             type="button"
             className="banner-close"
-            aria-label="Dismiss browser notice"
+            aria-label={tr('Dismiss browser notice', 'Tutup pemberitahuan browser')}
             onClick={onDismissInAppHint}
           >
             <i className="ri-close-line" aria-hidden="true" />

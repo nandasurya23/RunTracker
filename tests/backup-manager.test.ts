@@ -85,6 +85,23 @@ describe('normalizeHydrationConfig', () => {
           createdAtMs: 1700000000000,
         },
       ],
+      savedWorkouts: [
+        {
+          id: 'wk-1',
+          name: '4x4m Norwegian',
+          steps: [
+            { phase: 'warmup', durationSec: 300 },
+            { phase: 'work', durationSec: 240 },
+            { phase: 'recovery', durationSec: 180 },
+          ],
+          createdAtMs: 1700000000000,
+        },
+      ],
+      preferences: {
+        experienceLevel: 'pro',
+        reference5kSec: 1500,
+        audioEnabled: true,
+      },
     });
     const parsed = parseAndValidateBackupJson(json);
     expect(parsed.ok).toBe(true);
@@ -92,6 +109,10 @@ describe('normalizeHydrationConfig', () => {
     expect(parsed.shoes?.[0].name).toBe('Pegasus 41');
     expect(parsed.customRoutes).toHaveLength(1);
     expect(parsed.customRoutes?.[0].name).toBe('GBK Loop');
+    expect(parsed.savedWorkouts).toHaveLength(1);
+    expect(parsed.savedWorkouts?.[0].name).toBe('4x4m Norwegian');
+    expect(parsed.preferences?.experienceLevel).toBe('pro');
+    expect(parsed.preferences?.reference5kSec).toBe(1500);
     expect(parsed.skippedCount).toBe(0);
   });
 });

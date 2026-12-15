@@ -2,7 +2,12 @@
 
 import { memo, useMemo, useState } from 'react';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
-import { computeRecoveryInsight, computeTrainingStats } from '@/lib/activity-analytics';
+import {
+  computePersonalMilestones,
+  computeProgressRecap,
+  computeRecoveryInsight,
+  computeTrainingStats,
+} from '@/lib/activity-analytics';
 import {
   computeShoeMileage,
   createShoeRecord,
@@ -10,7 +15,7 @@ import {
   type ShoeRecord,
 } from '@/lib/shoe-tracker';
 import { useI18n } from '@/lib/i18n';
-import { formatDistanceKm } from '@/lib/formatters';
+import { formatDistanceKm, formatPaceShort } from '@/lib/formatters';
 
 interface TrainingStatsTabProps {
   activities: ReadonlyArray<SavedActivityRecord>;
@@ -34,6 +39,8 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
 
   const stats = useMemo(() => computeTrainingStats(activities), [activities]);
   const recovery = useMemo(() => computeRecoveryInsight(activities), [activities]);
+  const recap = useMemo(() => computeProgressRecap(activities), [activities]);
+  const milestones = useMemo(() => computePersonalMilestones(activities), [activities]);
   const shoeSummaries = useMemo(() => computeShoeMileage(shoes, activities), [shoes, activities]);
 
   const maxWeekMeters = Math.max(
@@ -90,10 +97,11 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
               </span>
             </div>
             <div className="dashboard-kpi-item">
-              <span className="metric-label">{tr('STREAK', 'STREAK')}</span>
+              <span className="metric-label">{tr('STREAK', 'RUTIN')}</span>
               <span className="dashboard-kpi-val">
                 {stats.weeklyStreak} {tr(stats.weeklyStreak === 1 ? 'wk' : 'wks', 'mgg')}
               </span>
+              <span className="setting-desc">{tr('active weeks', 'minggu aktif')}</span>
             </div>
             <div className="dashboard-kpi-item">
               <span className="metric-label">{tr('MONTH KM', 'BULAN INI')}</span>
@@ -135,6 +143,12 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
                     : ''}
                 </span>
               )}
+              <span className="recovery-insight-note" style={{ display: 'block', marginTop: 4, opacity: 0.78 }}>
+                {tr(
+                  'General estimate from your logged effort & mileage — not medical advice.',
+                  'Estimasi umum dari catatan usaha & jarakmu — bukan saran medis.'
+                )}
+              </span>
             </div>
           )}
         </>
@@ -299,14 +313,14 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
                 {formatDistanceKm(stats.totalDistanceMeters)} km
               </span>
             </div>
-            <div className="weekly-bars-grid" aria-label="Weekly mileage bar chart">
+            <div className="weekly-bars-grid" aria-label={tr('Weekly mileage bar chart', 'Grafik batang jarak mingguan')}>
               {stats.weeklyBuckets.map((b) => {
                 const pct =
                   b.distanceMeters > 0
                     ? Math.max(8, Math.round((b.distanceMeters / maxWeekMeters) * 100))
                     : 0;
                 const kmText =
-                  b.distanceMeters > 0 ? (b.distanceMeters / 1000).toFixed(1) : '';
+                  b.distanceMeters > 0 ? `${(b.distanceMeters / 1000).toFixed(1)}k` : '';
                 return (
                   <div
                     key={b.weekStartMs}
@@ -317,7 +331,7 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
                       <div className="weekly-bar-fill" style={{ height: `${pct}%` }} />
                     </div>
                     <span className="weekly-bar-label">
-                      <span>{b.label}</span>
+                      <span>{b.isCurrentWeek ? tr('Now', 'Kini') : b.label}</span>
                       {b.count > 0 && <span className="weekly-bar-count">{b.count}×</span>}
                     </span>
                   </div>
@@ -386,6 +400,77 @@ export const TrainingStatsTab = memo(function TrainingStatsTab({
                 {stats.prs.longestRun?.subLabel || tr('No runs yet', 'Belum ada lari')}
               </span>
             </button>
+          </div>
+
+          <div className="dashboard-section tabular-nums">
+            <div className="dashboard-section-header">
+              <span className="metric-label">{tr('MONTHLY RECAP & EFFICIENCY', 'REKAP BULANAN & EFISIENSI')}</span>
+              <span>
+                {recap.thisMonthRuns} {tr(recap.thisMonthRuns === 1 ? 'run' : 'runs', 'sesi')}
+                {recap.monthDeltaPct !== null
+                  ? ` · ${recap.monthDeltaPct >= 0 ? '+' : ''}${recap.monthDeltaPct}% ${tr('vs last mo', 'vs bln lalu')}`
+                  : ''}
+              </span>
+            </div>
+            <div className="setting-desc" style={{ marginBottom: 6 }}>
+              {tr(
+                `This month: ${formatDistanceKm(recap.thisMonthDistanceMeters)} km (Easy ${recap.easyCount} · Mod ${recap.moderateCount} · Hard ${recap.hardCount})`,
+                `Bulan ini: ${formatDistanceKm(recap.thisMonthDistanceMeters)} km (Santai ${recap.easyCount} · Sedang ${recap.moderateCount} · Berat ${recap.hardCount})`
+              )}
+            </div>
+            {recap.aerobicEfficiency ? (
+              <div className="recovery-insight-block tone-good" style={{ marginTop: 4 }}>
+                <div className="recovery-insight-top">
+                  <i className="ri-line-chart-line" aria-hidden="true" />
+                  <strong>
+                    {tr('Aerobic Efficiency (90d Easy Pace)', 'Efisiensi Aerobik (Pace Santai 90h)')}
+                  </strong>
+                </div>
+                <p className="recovery-insight-desc">
+                  {recap.aerobicEfficiency.deltaSecPerKm <= -3
+                    ? tr(
+                        `Easy pace improved ${Math.abs(recap.aerobicEfficiency.deltaSecPerKm)}s/km (${formatPaceShort(recap.aerobicEfficiency.earlierAvgPaceSec)} → ${formatPaceShort(recap.aerobicEfficiency.recentAvgPaceSec)}/km) across ${recap.aerobicEfficiency.sampleCount} Easy runs.`,
+                        `Pace Santai membaik ${Math.abs(recap.aerobicEfficiency.deltaSecPerKm)} dtk/km (${formatPaceShort(recap.aerobicEfficiency.earlierAvgPaceSec)} → ${formatPaceShort(recap.aerobicEfficiency.recentAvgPaceSec)}/km) dari ${recap.aerobicEfficiency.sampleCount} lari Santai.`
+                      )
+                    : tr(
+                        `Easy pace steady (${formatPaceShort(recap.aerobicEfficiency.earlierAvgPaceSec)} → ${formatPaceShort(recap.aerobicEfficiency.recentAvgPaceSec)}/km) across ${recap.aerobicEfficiency.sampleCount} Easy runs.`,
+                        `Pace Santai stabil (${formatPaceShort(recap.aerobicEfficiency.earlierAvgPaceSec)} → ${formatPaceShort(recap.aerobicEfficiency.recentAvgPaceSec)}/km) dari ${recap.aerobicEfficiency.sampleCount} lari Santai.`
+                      )}
+                </p>
+              </div>
+            ) : (
+              <div className="setting-desc">
+                {tr(
+                  'Log 4+ Easy runs (≥ 1.5 km) to unlock your 90-day Aerobic Efficiency trend.',
+                  'Catat 4+ lari Santai (≥ 1,5 km) untuk melihat tren Efisiensi Aerobik 90 hari.'
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="dashboard-section tabular-nums">
+            <div className="dashboard-section-header">
+              <span className="metric-label">{tr('PERSONAL MILESTONES', 'PENCAPAIAN PRIBADI')}</span>
+              <span>
+                {milestones.monthlyActiveDays}{' '}
+                {tr(milestones.monthlyActiveDays === 1 ? 'active day (mo)' : 'active days (mo)', 'hari aktif (bln ini)')}
+              </span>
+            </div>
+            <div className="setting-desc" style={{ marginBottom: 6 }}>
+              {tr(
+                `Longest continuous run: ${milestones.longestContinuousRunMin} min · Total runs: ${milestones.totalRunSessions}`,
+                `Lari nonstop terlama: ${milestones.longestContinuousRunMin} mnt · Total sesi lari: ${milestones.totalRunSessions}`
+              )}
+            </div>
+            {milestones.badges.length > 0 && (
+              <div className="setting-pill-row">
+                {milestones.badges.map((b) => (
+                  <span key={b.id} className="verdict-pill verdict-good">
+                    {tr(b.labelEn, b.labelId)}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </>
       ) : (

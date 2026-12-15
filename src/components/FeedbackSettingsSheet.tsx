@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 import { SettingsAudioTab } from '@/components/settings/SettingsAudioTab';
 import { SettingsWorkoutTab } from '@/components/settings/SettingsWorkoutTab';
@@ -26,6 +26,10 @@ function FeedbackSettingsSheetInner({
 }: FeedbackSettingsSheetProps) {
   const { tr } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
 
   if (!open) return null;
 

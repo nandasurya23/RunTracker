@@ -17,7 +17,7 @@ const I18nContext = createContext<I18nContextValue>({
   lang: 'id',
   setLang: () => {},
   toggleLang: () => {},
-  tr: (en) => en,
+  tr: (_en, id) => id,
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {

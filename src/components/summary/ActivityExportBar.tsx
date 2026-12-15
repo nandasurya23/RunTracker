@@ -54,7 +54,7 @@ export function ActivityExportBar({
       <button
         type="button"
         className="chip-btn chip-btn-sm"
-        aria-label="Export route as GPX file"
+        aria-label={tr('Export route as GPX file', 'Ekspor rute sebagai file GPX')}
         disabled={totalRoutePoints === 0}
         title={
           totalRoutePoints === 0
@@ -71,7 +71,7 @@ export function ActivityExportBar({
       <button
         type="button"
         className="chip-btn chip-btn-sm"
-        aria-label="Export workout with splits as TCX file"
+        aria-label={tr('Export workout with splits as TCX file', 'Ekspor latihan beserta split sebagai file TCX')}
         disabled={movingTimeMs <= 0 && totalRoutePoints === 0}
         title={
           gpxPrivacyTrim
@@ -88,8 +88,8 @@ export function ActivityExportBar({
           type="button"
           className="chip-btn chip-btn-sm"
           aria-pressed={gpxPrivacyTrim}
-          aria-label={tr('Hide first and last 200m in GPX export', 'Samarkan 200m awal & akhir saat ekspor GPX')}
-          title={tr('Privacy Zone: hide first & last 200m in GPX export', 'Zona Privasi: samarkan 200m awal & akhir di file GPX')}
+          aria-label={tr('Hide first and last 200m in GPX & TCX export', 'Samarkan 200m awal & akhir saat ekspor GPX & TCX')}
+          title={tr('Privacy Zone: hide first & last 200m in GPX & TCX export', 'Zona Privasi: samarkan 200m awal & akhir di file GPX & TCX')}
           onClick={onTogglePrivacyTrim}
         >
           <i

@@ -66,7 +66,7 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
                 <strong>{formatTimeOnly(session.updatedAtMs)}</strong>
               </div>
               <div>
-                <span className="metric-label">{tr('ROUTE POINTS', 'TITIK RUTE')}</span>
+                <span className="metric-label">{tr('GPS POINTS', 'TITIK GPS')}</span>
                 <strong>{session.pointCount || 0}</strong>
               </div>
             </>
@@ -83,7 +83,11 @@ export function RecoveryDialog({ recovery, onResolve }: RecoveryDialogProps) {
                 onClick={() => handleAction('resume')}
               >
                 <i className="ri-play-fill" aria-hidden="true" />
-                <span>{tr('Resume Workout (Paused)', 'Lanjutkan Latihan (Jeda)')}</span>
+                <span>
+                  {busy
+                    ? tr('Processing...', 'Memproses...')
+                    : tr('Restore Session (Starts Paused)', 'Pulihkan Sesi (Kondisi Jeda)')}
+                </span>
               </button>
               <button
                 type="button"

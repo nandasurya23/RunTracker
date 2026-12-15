@@ -89,6 +89,7 @@ interface ActivitySplitsSectionProps {
   movingTimeMs: number;
   hasStructuredSplits: boolean;
   effectiveTab: SplitsTabMode;
+  targetPaceSecPerKm?: number | null;
   onSelectSplitsTab: (tab: SplitsTabMode) => void;
 }
 
@@ -99,13 +100,14 @@ export const ActivitySplitsSection = memo(function ActivitySplitsSection({
   movingTimeMs,
   hasStructuredSplits,
   effectiveTab,
+  targetPaceSecPerKm,
   onSelectSplitsTab,
 }: ActivitySplitsSectionProps) {
   const { tr } = useI18n();
 
   return (
     <>
-      <PaceCurveChart laps={laps} />
+      <PaceCurveChart laps={laps} targetPaceSecPerKm={targetPaceSecPerKm} />
 
       <div className="splits-section">
         <div className="splits-header-bar">

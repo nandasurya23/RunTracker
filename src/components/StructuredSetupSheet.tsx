@@ -9,6 +9,12 @@ import {
   type CustomWorkoutStep,
 } from '@/engines/structured-guide';
 import { useI18n } from '@/lib/i18n';
+import {
+  deleteCustomWorkout,
+  loadSavedCustomWorkouts,
+  saveCustomWorkout,
+  type SavedCustomWorkout,
+} from '@/lib/custom-workouts';
 import type {
   ActivityMode,
   IntervalWorkoutConfig,
@@ -41,6 +47,9 @@ export function StructuredSetupSheet({
   const [customSteps, setCustomSteps] = useState<CustomWorkoutStep[]>([
     ...CUSTOM_WORKOUT_TEMPLATES[0].steps,
   ]);
+  const [savedWorkouts, setSavedWorkouts] = useState<SavedCustomWorkout[]>([]);
+  const [workoutNameDraft, setWorkoutNameDraft] = useState('');
+  const [confirmDeleteWkId, setConfirmDeleteWkId] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [ivWarmMin, setIvWarmMin] = useState(3);
   const [ivWorkMin, setIvWorkMin] = useState(1);
@@ -61,6 +70,8 @@ export function StructuredSetupSheet({
 
   useEffect(() => {
     if (!open) return;
+    setSavedWorkouts(loadSavedCustomWorkouts());
+    setConfirmDeleteWkId(null);
     if (isTempo) {
       setTpWarmMin(Math.floor(tempoConfig.warmupDurationSec / 60));
       setTpDurMin(Math.max(1, Math.round(tempoConfig.tempoDurationSec / 60)));
@@ -278,6 +289,70 @@ export function StructuredSetupSheet({
                   </div>
                   <div className="rw-field-row">
                     <div className="setting-title">
+                      {tr('My Saved Workouts', 'Latihan Tersimpan')} ({savedWorkouts.length})
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      <input
+                        type="text"
+                        maxLength={48}
+                        className="route-name-input"
+                        placeholder={tr('Name this workout (e.g. 4x4m)', 'Nama latihan (mis. 4x4mnt)')}
+                        value={workoutNameDraft}
+                        onChange={(e) => setWorkoutNameDraft(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        disabled={!workoutNameDraft.trim() || customSteps.length === 0}
+                        onClick={() => {
+                          const updated = saveCustomWorkout(workoutNameDraft, customSteps);
+                          setSavedWorkouts(updated);
+                          setWorkoutNameDraft('');
+                        }}
+                      >
+                        {tr('Save', 'Simpan')}
+                      </button>
+                    </div>
+                    {savedWorkouts.length > 0 && (
+                      <div className="setting-inline-stack" style={{ marginTop: 6 }}>
+                        {savedWorkouts.map((wk) => (
+                          <div key={wk.id} className="custom-step-row">
+                            <button
+                              type="button"
+                              className="setting-pill-btn"
+                              style={{ flex: 1, textAlign: 'left' }}
+                              onClick={() => setCustomSteps(wk.steps.map((s) => ({ ...s })))}
+                            >
+                              {wk.name} · {wk.steps.length} {tr('steps', 'step')}
+                            </button>
+                            {confirmDeleteWkId === wk.id ? (
+                              <button
+                                type="button"
+                                className="chip-btn chip-btn-xs"
+                                onClick={() => {
+                                  setSavedWorkouts(deleteCustomWorkout(wk.id));
+                                  setConfirmDeleteWkId(null);
+                                }}
+                              >
+                                {tr('Confirm', 'Hapus')}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn-sm"
+                                aria-label={tr(`Delete ${wk.name}`, `Hapus ${wk.name}`)}
+                                onClick={() => setConfirmDeleteWkId(wk.id)}
+                              >
+                                <i className="ri-delete-bin-line" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="rw-field-row">
+                    <div className="setting-title">
                       {tr('Steps', 'Urutan Step')} ({customSteps.length})
                     </div>
                     <div className="setting-inline-stack">
@@ -415,7 +490,9 @@ export function StructuredSetupSheet({
                               setShareCopied(true);
                               setTimeout(() => setShareCopied(false), 2500);
                             })
-                            .catch(() => {});
+                            .catch(() => {
+                              window.prompt(tr('Copy workout link:', 'Salin tautan latihan:'), url);
+                            });
                         }}
                       >
                         <i className="ri-share-line" aria-hidden="true" />{' '}

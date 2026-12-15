@@ -1,21 +1,25 @@
 'use client';
 
+import { useState } from 'react';
 import type { LapRecord } from '@/engines/workout-manager';
 import { evaluateSplitPacingVerdict } from '@/engines/virtual-pacer';
+import { GlossaryHint } from '@/components/GlossaryHint';
 import { useI18n } from '@/lib/i18n';
 import { formatPaceShort } from '@/lib/formatters';
 
 interface PaceCurveChartProps {
   laps: ReadonlyArray<LapRecord>;
+  targetPaceSecPerKm?: number | null;
 }
 
 /**
  * Pure SVG responsive Pace Curve Chart (zero external chart libraries).
- * Higher point = faster pace (sportwatch convention), with automatic
- * Negative Split / Even Pacing verdict badge.
+ * Higher point = faster pace (sportwatch convention), with interactive KM inspection,
+ * optional target pace line, and automatic Negative Split / Even Pacing verdict badge.
  */
-export function PaceCurveChart({ laps }: PaceCurveChartProps) {
+export function PaceCurveChart({ laps, targetPaceSecPerKm }: PaceCurveChartProps) {
   const { tr } = useI18n();
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const validLaps = laps.filter(
     (l) =>
       !l.isManual &&
@@ -27,11 +31,18 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
 
   const verdict = evaluateSplitPacingVerdict(validLaps);
   const paces = validLaps.map((l) => l.splitPaceSecPerKm);
-  const minPace = Math.min(...paces); // fastest
-  const maxPace = Math.max(...paces); // slowest
-  const span = Math.max(15, maxPace - minPace);
-  const padMin = Math.max(60, minPace - span * 0.15);
-  const padMax = maxPace + span * 0.15;
+  const hasTarget =
+    typeof targetPaceSecPerKm === 'number' &&
+    Number.isFinite(targetPaceSecPerKm) &&
+    targetPaceSecPerKm > 0;
+  const allVals = hasTarget ? [...paces, targetPaceSecPerKm] : paces;
+  const minPace = Math.min(...paces); // fastest lap
+  const maxPace = Math.max(...paces); // slowest lap
+  const scaleMin = Math.min(...allVals);
+  const scaleMax = Math.max(...allVals);
+  const span = Math.max(15, scaleMax - scaleMin);
+  const padMin = Math.max(60, scaleMin - span * 0.15);
+  const padMax = scaleMax + span * 0.15;
 
   const W = 320;
   const H = 104;
@@ -41,27 +52,44 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
   const plotW = W - padX * 2;
   const plotH = H - padTop - padBot;
 
+  const yForPace = (paceSec: number) => {
+    const norm = (paceSec - padMin) / Math.max(1, padMax - padMin);
+    return padTop + norm * plotH;
+  };
+
+  const targetY = hasTarget ? yForPace(targetPaceSecPerKm) : null;
+
   const points = validLaps.map((lap, idx) => {
     const x =
       validLaps.length === 1
         ? W / 2
         : padX + (idx / (validLaps.length - 1)) * plotW;
     // Invert Y: faster pace (smaller sec/km) sits HIGHER on the chart
-    const norm = (lap.splitPaceSecPerKm - padMin) / Math.max(1, padMax - padMin);
-    const y = padTop + norm * plotH;
+    const y = yForPace(lap.splitPaceSecPerKm);
     return { x, y, lap };
   });
 
   const linePath = points
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
     .join(' ');
+  const selectedPoint =
+    selectedIdx !== null && selectedIdx >= 0 && selectedIdx < points.length
+      ? points[selectedIdx]
+      : null;
 
   return (
     <div className="pace-chart-section">
       <div className="pace-chart-header">
-        <span className="metric-label">{tr('PACE CURVE', 'KURVA PACE')}</span>
+        <span className="metric-label">
+          {tr('PACE CURVE (↑ FASTER)', 'KURVA PACE (↑ LEBIH CEPAT)')}
+        </span>
         {verdict === 'negative_split' && (
-          <span className="verdict-pill verdict-good">Negative Split</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span className="verdict-pill verdict-good">
+              {tr('Negative Split', 'Negative Split (Akhir Lebih Cepat)')}
+            </span>
+            <GlossaryHint term="negative_split" />
+          </span>
         )}
         {verdict === 'even_pacing' && (
           <span className="verdict-pill verdict-neutral">{tr('Even Pacing', 'Pace Stabil')}</span>
@@ -72,7 +100,7 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
         viewBox={`0 0 ${W} ${H}`}
         className="pace-chart-svg"
         role="img"
-        aria-label="Lap pace progression chart"
+        aria-label={tr('Lap pace progression chart', 'Grafik progresi pace per lap')}
       >
         <line
           x1={padX}
@@ -92,6 +120,30 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
           strokeOpacity="0.14"
         />
 
+        {targetY !== null && hasTarget && (
+          <g>
+            <line
+              x1={padX}
+              y1={targetY}
+              x2={W - padX}
+              y2={targetY}
+              stroke="var(--color-accent-warning, #f59e0b)"
+              strokeWidth="1.25"
+              strokeDasharray="4 3"
+              strokeOpacity="0.85"
+            />
+            <text
+              x={W - padX}
+              y={Math.max(padTop + 9, targetY - 4)}
+              textAnchor="end"
+              fontSize="9.5"
+              fill="var(--color-text-muted)"
+            >
+              Target {formatPaceShort(targetPaceSecPerKm)}/km
+            </text>
+          </g>
+        )}
+
         <path
           d={linePath}
           fill="none"
@@ -103,15 +155,25 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
 
         {points.map((p, idx) => {
           const isBest = p.lap.splitPaceSecPerKm === minPace;
+          const isSelected = selectedIdx === idx;
           const labelStep = points.length <= 10 ? 1 : Math.ceil(points.length / 8);
           const showLabel = idx === 0 || idx === points.length - 1 || idx % labelStep === 0;
           return (
-            <g key={`${p.lap.isManual ? 'm' : 'a'}-${p.lap.lapNumber}`}>
+            <g
+              key={`${p.lap.isManual ? 'm' : 'a'}-${p.lap.lapNumber}`}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedIdx((cur) => (cur === idx ? null : idx))}
+            >
+              <circle cx={p.x} cy={p.y} r={12} fill="transparent" />
               <circle
                 cx={p.x}
                 cy={p.y}
-                r={isBest ? 4.5 : 3}
-                fill={isBest ? 'var(--color-text-primary)' : 'var(--color-accent-primary)'}
+                r={isSelected ? 5.5 : isBest ? 4.5 : 3}
+                fill={
+                  isSelected || isBest
+                    ? 'var(--color-text-primary)'
+                    : 'var(--color-accent-primary)'
+                }
                 stroke="var(--color-bg-canvas)"
                 strokeWidth="1.5"
               />
@@ -130,6 +192,20 @@ export function PaceCurveChart({ laps }: PaceCurveChartProps) {
           );
         })}
       </svg>
+
+      {selectedPoint && (
+        <div className="setting-desc tabular-nums" style={{ textAlign: 'center', marginBottom: 4 }}>
+          <strong>KM {selectedPoint.lap.lapNumber}</strong> ·{' '}
+          {formatPaceShort(selectedPoint.lap.splitPaceSecPerKm)} /km
+          {hasTarget
+            ? (() => {
+                const diff = Math.round(selectedPoint.lap.splitPaceSecPerKm - targetPaceSecPerKm);
+                const sign = diff > 0 ? '+' : '';
+                return ` (${sign}${diff}${tr('s vs target', ' dtk vs target')})`;
+              })()
+            : ''}
+        </div>
+      )}
 
       <div className="pace-chart-footer tabular-nums">
         <span>

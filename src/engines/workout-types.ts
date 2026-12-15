@@ -132,6 +132,7 @@ export interface UiPreferences {
   autoLockEnabled: boolean;
   autoPauseEnabled: boolean;
   experienceLevel?: ExperienceLevel;
+  reference5kSec?: number | null;
 }
 
 export interface RoutePoint {
@@ -178,6 +179,7 @@ export interface SavedActivityRecord {
   movingTimeMs: number;
   elapsedTimeMs: number;
   distanceMeters: number;
+  distanceSource?: 'gps' | 'manual';
   averagePaceSecPerKm: number | null;
   elapsedPaceSecPerKm?: number | null;
   averageSpeedKmh?: number | null;
@@ -357,6 +359,7 @@ export interface PreferencesPatch {
   autoLockEnabled?: boolean;
   autoPauseEnabled?: boolean;
   experienceLevel?: ExperienceLevel;
+  reference5kSec?: number | null;
   activityMode?: ActivityMode;
   runWalkConfig?: RunWalkConfig;
   intervalConfig?: IntervalWorkoutConfig;

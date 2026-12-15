@@ -9,6 +9,7 @@ import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager'
 import { NumericStepperInput } from '@/components/NumericStepperInput';
 import { formatPaceShort } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
+import { GlossaryHint } from '@/components/GlossaryHint';
 
 interface SettingsAudioTabProps {
   snap: WorkoutSnapshot;
@@ -193,7 +194,7 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                         aria-pressed={(snap.feedbackPreferences.coPilotCheckInMinutes ?? 10) === mins}
                         onClick={() => void manager.updateFeedbackPreferences({ coPilotCheckInMinutes: mins })}
                       >
-                        {mins === 0 ? tr('Off', 'Mati') : `${mins}m`}
+                        {mins === 0 ? tr('Off', 'Mati') : `${mins} ${tr('min', 'mnt')}`}
                       </button>
                     ))}
                   </div>
@@ -207,7 +208,7 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                       aria-pressed={snap.feedbackPreferences.formCuesEnabled !== false}
                       onClick={() => void manager.updateFeedbackPreferences({ formCuesEnabled: true })}
                     >
-                      {tr('On (12m)', 'Aktif (12m)')}
+                      {tr('On (12 min)', 'Aktif (12 mnt)')}
                     </button>
                     <button
                       type="button"
@@ -361,7 +362,10 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                   <i className="ri-pulse-line" />
                 </span>
                 <div className="setting-copy">
-                  <div className="setting-title">{tr('Step Metronome', 'Metronom Langkah')}</div>
+                  <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span>{tr('Step Metronome', 'Metronom Langkah')}</span>
+                    <GlossaryHint term="spm" hidden={snap.uiPreferences?.experienceLevel === 'pro'} />
+                  </div>
                   <div className="setting-desc">
                     {tr('Gentle rhythm tick to help keep a steady running cadence.', 'Ketukan irama lembut untuk membantu menjaga ritme langkahmu.')}
                   </div>
@@ -505,7 +509,7 @@ export function SettingsAudioTab({ snap, manager }: SettingsAudioTabProps) {
                 <div className="setting-desc">
                   {caps.vibrationSupported
                     ? tr('Gentle phone buzz on key workout events.', 'Getaran HP saat mulai, split, dan selesai.')
-                    : tr('Not supported on iOS Safari.', 'Tidak didukung di Safari iPhone.')}
+                    : tr('Not supported by this browser/device.', 'Tidak didukung oleh browser/perangkat ini.')}
                 </div>
               </div>
             </div>

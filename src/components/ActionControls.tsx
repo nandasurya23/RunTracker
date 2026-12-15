@@ -278,29 +278,24 @@ function ActionControlsBase({
     (snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY) &&
     countdownVal === null &&
     !isDistanceInterval;
-  const gpsAccSuffix =
-    snap.state === WORKOUT_STATES.READY &&
-    typeof snap.accuracyMeters === 'number' &&
-    Number.isFinite(snap.accuracyMeters)
-      ? ` • GPS ±${Math.round(snap.accuracyMeters)}m`
-      : '';
   const startLabel =
     snap.state === WORKOUT_STATES.IDLE
       ? snap.gpsPermissionStatus === 'acquiring'
         ? tr('ACQUIRING GPS...', 'MENCARI GPS...')
         : tr('WAITING FOR GPS', 'MENUNGGU GPS')
-      : `${tr('START', 'MULAI')}${gpsAccSuffix}`;
+      : tr('START RUN', 'MULAI');
 
   return (
     <>
       <section
         className="quick-feedback-strip"
-        aria-label="Quick Notification Settings"
+        aria-label={tr('Quick Notification Settings', 'Pengaturan Notifikasi Cepat')}
         hidden={!showQuickStrip}
       >
         <button
           type="button"
           className={`quick-chip${!caps.audioSupported ? ' unsupported' : ''}`}
+          disabled={!caps.audioSupported}
           aria-pressed={audioEnabled && caps.audioSupported}
           onClick={() =>
             void manager.updateFeedbackPreferences({ audioEnabled: !audioEnabled })
@@ -312,12 +307,13 @@ function ActionControlsBase({
             }
             aria-hidden="true"
           />
-          <span>{!caps.audioSupported ? tr('No Audio', 'Tanpa Audio') : 'Audio'}</span>
+          <span>{!caps.audioSupported ? tr('No Chime', 'Tanpa Bunyi') : tr('Chime', 'Bunyi')}</span>
         </button>
 
         <button
           type="button"
           className={`quick-chip${!(caps.audioSupported || caps.speechSupported) ? ' unsupported' : ''}`}
+          disabled={!(caps.audioSupported || caps.speechSupported)}
           aria-pressed={voiceActuallyOn}
           onClick={() =>
             void manager.updateFeedbackPreferences(
@@ -331,7 +327,7 @@ function ActionControlsBase({
           }
         >
           <i
-            className={voiceActuallyOn ? 'ri-mic-line' : 'ri-mic-off-line'}
+            className={voiceActuallyOn ? 'ri-chat-voice-line' : 'ri-volume-mute-line'}
             aria-hidden="true"
           />
           <span>
@@ -342,6 +338,7 @@ function ActionControlsBase({
         <button
           type="button"
           className={`quick-chip${!caps.vibrationSupported ? ' unsupported' : ''}`}
+          disabled={!caps.vibrationSupported}
           aria-pressed={hapticEnabled && caps.vibrationSupported}
           onClick={() =>
             void manager.updateFeedbackPreferences({ hapticEnabled: !hapticEnabled })
@@ -381,7 +378,7 @@ function ActionControlsBase({
             <button
               type="button"
               className="pwa-tip-close"
-              aria-label="Dismiss tip"
+              aria-label={tr('Dismiss tip', 'Tutup tips')}
               onClick={dismissPwaTip}
             >
               ×
@@ -409,7 +406,7 @@ function ActionControlsBase({
               onClick={() => handleStartClick(true)}
             >
               <i className="ri-headphone-line" aria-hidden="true" />
-              <span>{tr('Co-Pilot Mode (Timer & Audio Only)', 'Mode Co-Pilot (Timer & Audio Saja)')}</span>
+              <span>{tr('Co-Pilot · Indoor / No GPS', 'Co-Pilot · Indoor / Tanpa GPS')}</span>
             </button>
           )}
         </div>
@@ -421,7 +418,7 @@ function ActionControlsBase({
           <button
             type="button"
             className="btn btn-secondary btn-lap"
-            aria-label="Mark manual lap"
+            aria-label={tr('Mark manual lap', 'Tandai lap manual')}
             onClick={() => manager.recordManualLap()}
           >
             <i className="ri-flag-2-line" aria-hidden="true" />
@@ -443,7 +440,7 @@ function ActionControlsBase({
             onKeyboardActivate={onRequestPausedFinish}
           >
             <i className="ri-stop-circle-line" aria-hidden="true" />
-            <span>{tr('HOLD', 'TAHAN')}</span>
+            <span>{tr('HOLD END', 'TAHAN SELESAI')}</span>
           </HoldButton>
         </div>
 

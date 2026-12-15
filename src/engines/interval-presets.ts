@@ -51,20 +51,22 @@ export interface BeginnerLadderStage {
 }
 
 export const BEGINNER_5K_LADDER: readonly BeginnerLadderStage[] = Object.freeze([
-  { stage: 1, label: 'Wk 1 · 1m/1m ×10', runDurationSec: 60, walkDurationSec: 60, targetRounds: 10, cooldownDurationSec: 180 },
-  { stage: 2, label: 'Wk 2 · 2m/1m ×8', runDurationSec: 120, walkDurationSec: 60, targetRounds: 8, cooldownDurationSec: 180 },
-  { stage: 3, label: 'Wk 3 · 3m/1m ×7', runDurationSec: 180, walkDurationSec: 60, targetRounds: 7, cooldownDurationSec: 180 },
-  { stage: 4, label: 'Wk 4 · 5m/1m ×5', runDurationSec: 300, walkDurationSec: 60, targetRounds: 5, cooldownDurationSec: 180 },
-  { stage: 5, label: 'Wk 5 · 8m/1m ×4', runDurationSec: 480, walkDurationSec: 60, targetRounds: 4, cooldownDurationSec: 180 },
-  { stage: 6, label: 'Wk 6 · 10m/1m ×3', runDurationSec: 600, walkDurationSec: 60, targetRounds: 3, cooldownDurationSec: 180 },
+  { stage: 1, label: 'Wk 1 · 1min/1min ×10', runDurationSec: 60, walkDurationSec: 60, targetRounds: 10, cooldownDurationSec: 180 },
+  { stage: 2, label: 'Wk 2 · 2min/1min ×7', runDurationSec: 120, walkDurationSec: 60, targetRounds: 7, cooldownDurationSec: 180 },
+  { stage: 3, label: 'Wk 3 · 3min/1min ×6', runDurationSec: 180, walkDurationSec: 60, targetRounds: 6, cooldownDurationSec: 180 },
+  { stage: 4, label: 'Wk 4 · 5min/1min ×4', runDurationSec: 300, walkDurationSec: 60, targetRounds: 4, cooldownDurationSec: 180 },
+  { stage: 5, label: 'Wk 5 · 7min/1min ×3', runDurationSec: 420, walkDurationSec: 60, targetRounds: 3, cooldownDurationSec: 180 },
+  { stage: 6, label: 'Wk 6 · 10min/1min ×3', runDurationSec: 600, walkDurationSec: 60, targetRounds: 3, cooldownDurationSec: 180 },
+  { stage: 7, label: 'Wk 7 · 15min/1min ×2', runDurationSec: 900, walkDurationSec: 60, targetRounds: 2, cooldownDurationSec: 180 },
+  { stage: 8, label: 'Wk 8 · 25min Continuous', runDurationSec: 1500, walkDurationSec: 180, targetRounds: 1, cooldownDurationSec: 180 },
 ]);
 
-const PROGRESSION_RECENCY_WINDOW_MS = 28 * 24 * 60 * 60 * 1000;
+const PROGRESSION_RECENCY_WINDOW_MS = 70 * 24 * 60 * 60 * 1000;
 const DETRAINING_GAP_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * Recommends the beginner's current 0-to-5K Run-Walk ladder stage based on
- * recent (last 28 days) completed comfortable (non-hard) Run-Walk sessions
+ * recent (last 56 days / 8 weeks) completed comfortable (non-hard) Run-Walk sessions
  * that meet at least 70% of the stage's target duration (3 sessions per stage).
  * Safely holds or eases back progression after >14 days off or consecutive Hard sessions.
  */

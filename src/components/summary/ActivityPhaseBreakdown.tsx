@@ -3,6 +3,7 @@
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import type { IntervalSplit, PhaseSummary, PhaseSummaryBucket } from '@/engines/workout-manager';
 import { formatDuration, formatPaceShort } from '@/lib/formatters';
+import { useI18n } from '@/lib/i18n';
 
 function fmtPhaseSub(b: PhaseSummaryBucket | undefined): string {
   const dist = `${((b?.distanceMeters || 0) / 1000).toFixed(2)} km`;
@@ -24,25 +25,26 @@ export function ActivityPhaseBreakdown({
   phaseSummary,
   intervalSplits,
 }: ActivityPhaseBreakdownProps) {
+  const { tr } = useI18n();
   if (activeMode === ACTIVITY_MODES.RUN_WALK) {
     return (
       <div className="phase-breakdown-grid">
         <div className="phase-stat-item">
-          <span className="phase-badge phase-badge-run">RUN</span>
+          <span className="phase-badge phase-badge-run">{tr('RUN', 'LARI')}</span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(phaseSummary?.run?.durationMs || 0)}
           </strong>
           <span className="setting-desc tabular-nums">{fmtPhaseSub(phaseSummary?.run)}</span>
         </div>
         <div className="phase-stat-item">
-          <span className="phase-badge phase-badge-walk">WALK</span>
+          <span className="phase-badge phase-badge-walk">{tr('WALK', 'JALAN')}</span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(phaseSummary?.walk?.durationMs || 0)}
           </strong>
           <span className="setting-desc tabular-nums">{fmtPhaseSub(phaseSummary?.walk)}</span>
         </div>
         <div className="phase-stat-item">
-          <span className="phase-badge phase-badge-cooldown">COOL DOWN</span>
+          <span className="phase-badge phase-badge-cooldown">{tr('COOL DOWN', 'PENDINGINAN')}</span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(phaseSummary?.cooldown?.durationMs || 0)}
           </strong>
@@ -80,7 +82,7 @@ export function ActivityPhaseBreakdown({
       <div className="phase-breakdown-grid">
         <div className="phase-stat-item">
           <span className="phase-badge phase-badge-run">
-            {activeMode === ACTIVITY_MODES.TEMPO ? 'TEMPO' : 'WORK'}
+            {activeMode === ACTIVITY_MODES.TEMPO ? 'TEMPO' : tr('WORK', 'KERJA')}
           </span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(mainStat.durationMs)}
@@ -89,7 +91,7 @@ export function ActivityPhaseBreakdown({
         </div>
         <div className="phase-stat-item">
           <span className="phase-badge phase-badge-walk">
-            {activeMode === ACTIVITY_MODES.TEMPO ? 'WARM UP' : 'RECOVERY'}
+            {activeMode === ACTIVITY_MODES.TEMPO ? tr('WARM UP', 'PEMANASAN') : tr('RECOVERY', 'PEMULIHAN')}
           </span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(recStat.durationMs)}
@@ -97,7 +99,7 @@ export function ActivityPhaseBreakdown({
           <span className="setting-desc tabular-nums">{fmtPhaseSub(recStat)}</span>
         </div>
         <div className="phase-stat-item">
-          <span className="phase-badge phase-badge-cooldown">COOL DOWN</span>
+          <span className="phase-badge phase-badge-cooldown">{tr('COOL DOWN', 'PENDINGINAN')}</span>
           <strong className="phase-stat-main tabular-nums">
             {formatDuration(cdStat.durationMs)}
           </strong>

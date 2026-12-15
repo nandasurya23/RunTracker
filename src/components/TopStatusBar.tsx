@@ -15,7 +15,10 @@ interface TopStatusBarProps {
   onOpenSettings: () => void;
 }
 
-function getGpsSignalMeta(snap: WorkoutSnapshot): {
+function getGpsSignalMeta(
+  snap: WorkoutSnapshot,
+  tr: (en: string, id: string) => string
+): {
   cls: string;
   shortText: string;
   label: string;
@@ -23,22 +26,25 @@ function getGpsSignalMeta(snap: WorkoutSnapshot): {
   if (!snap.gpsSupported || snap.gpsPermissionStatus === 'denied') {
     return {
       cls: 'gps-status-indicator signal-off',
-      shortText: 'GPS OFF',
-      label: snap.gpsPermissionStatus === 'denied' ? 'GPS Permission Denied' : 'GPS Unavailable',
+      shortText: tr('GPS OFF', 'GPS MATI'),
+      label:
+        snap.gpsPermissionStatus === 'denied'
+          ? tr('GPS Permission Denied', 'Izin GPS Ditolak')
+          : tr('GPS Unavailable', 'GPS Tidak Tersedia'),
     };
   }
   if (snap.gpsStale) {
     return {
       cls: 'gps-status-indicator signal-poor',
-      shortText: 'GPS WEAK',
-      label: 'GPS Signal Weak',
+      shortText: tr('GPS WEAK', 'GPS LEMAH'),
+      label: tr('GPS Signal Weak', 'Sinyal GPS Lemah'),
     };
   }
   if (snap.gpsError && snap.accuracyMeters === null) {
     return {
       cls: 'gps-status-indicator signal-searching',
       shortText: 'GPS …',
-      label: 'Searching GPS Signal',
+      label: tr('Searching GPS Signal', 'Mencari Sinyal GPS'),
     };
   }
   const accSuffix =
@@ -50,25 +56,25 @@ function getGpsSignalMeta(snap: WorkoutSnapshot): {
       return {
         cls: 'gps-status-indicator signal-good',
         shortText: `GPS${accSuffix}`,
-        label: 'GPS Signal Strong',
+        label: tr('GPS Signal Strong', 'Sinyal GPS Kuat'),
       };
     case ACCURACY_LEVELS.FAIR:
       return {
         cls: 'gps-status-indicator signal-fair',
         shortText: `GPS${accSuffix}`,
-        label: 'GPS Signal Fair',
+        label: tr('GPS Signal Fair', 'Sinyal GPS Cukup'),
       };
     case ACCURACY_LEVELS.POOR:
       return {
         cls: 'gps-status-indicator signal-poor',
         shortText: `GPS${accSuffix}`,
-        label: 'GPS Signal Weak',
+        label: tr('GPS Signal Weak', 'Sinyal GPS Lemah'),
       };
     default:
       return {
         cls: 'gps-status-indicator signal-searching',
         shortText: 'GPS …',
-        label: 'Searching GPS Signal',
+        label: tr('Searching GPS Signal', 'Mencari Sinyal GPS'),
       };
   }
 }
@@ -85,7 +91,7 @@ function TopStatusBarBase({
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
-  const signalMeta = getGpsSignalMeta(snap);
+  const signalMeta = getGpsSignalMeta(snap, tr);
 
   const lapCount =
     snap.activityMode === ACTIVITY_MODES.RUN_WALK ||
@@ -122,14 +128,14 @@ function TopStatusBarBase({
         )}
         {isPaused && (
           <span className="pill pill-paused pill-mini">
-            {snap.isAutoPaused ? '⏸ AUTO' : tr('⏸ PAUSED', '⏸ JEDA')}
+            {snap.isAutoPaused ? tr('⏸ AUTO', '⏸ AUTO-JEDA') : tr('⏸ PAUSED', '⏸ JEDA')}
           </span>
         )}
         {hasSession && (
           <button
             type="button"
             className="chip-btn chip-btn-xs tabular-nums"
-            aria-label="View Splits"
+            aria-label={tr('View Splits', 'Lihat Split & Lap')}
             onClick={onOpenLaps}
           >
             <i className="ri-flag-line" aria-hidden="true" />
@@ -156,8 +162,8 @@ function TopStatusBarBase({
         <button
           type="button"
           className="icon-btn icon-btn-sm"
-          aria-label="Lock touch controls"
-          title="Touch Lock"
+          aria-label={tr('Lock touch controls', 'Kunci layar sentuh')}
+          title={tr('Touch Lock', 'Kunci Layar')}
           hidden={!(isRecording && !isScreenLocked)}
           onClick={onLockScreen}
         >

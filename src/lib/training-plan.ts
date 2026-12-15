@@ -145,6 +145,7 @@ export function computeNextRunRecommendation(
   const recovery = computeRecoveryInsight(activities, nowMs);
   const weekStartMs = getMondayStartMs(nowMs);
   const thisWeekRuns = activities.filter((a) => {
+    if (a.activityMode === ACTIVITY_MODES.WALK) return false;
     const ts = a.startedAtMs || a.finishedAtMs || a.savedAtMs || 0;
     return ts >= weekStartMs && (a.movingTimeMs || 0) >= 60_000;
   });
@@ -155,9 +156,16 @@ export function computeNextRunRecommendation(
       (b.startedAtMs || b.finishedAtMs || b.savedAtMs || 0) -
       (a.startedAtMs || a.finishedAtMs || a.savedAtMs || 0)
   );
-  const latest = sorted[0] ?? null;
-  const latestTs = latest ? latest.startedAtMs || latest.finishedAtMs || latest.savedAtMs || 0 : 0;
-  const hoursSinceLatest = latestTs > 0 ? (nowMs - latestTs) / (60 * 60 * 1000) : Infinity;
+  const hardCutoffMs = nowMs - 36 * 60 * 60 * 1000;
+  const recentHardRun = sorted.find((a) => {
+    const ts = a.startedAtMs || a.finishedAtMs || a.savedAtMs || 0;
+    if (ts <= 0 || ts < hardCutoffMs) return false;
+    return (
+      a.effortRating === 'hard' ||
+      a.activityMode === ACTIVITY_MODES.INTERVAL ||
+      a.activityMode === ACTIVITY_MODES.TEMPO
+    );
+  });
 
   const weekNum =
     plan.planId !== 'none'
@@ -194,12 +202,7 @@ export function computeNextRunRecommendation(
   }
 
   // 2. Hard / Interval / Tempo within last 36 hours -> Easy recovery run
-  const latestWasHard =
-    latest &&
-    hoursSinceLatest < 36 &&
-    (latest.effortRating === 'hard' ||
-      latest.activityMode === ACTIVITY_MODES.INTERVAL ||
-      latest.activityMode === ACTIVITY_MODES.TEMPO);
+  const latestWasHard = Boolean(recentHardRun);
   if (latestWasHard || recovery?.tone === 'caution') {
     const isBeginner = experienceLevel === 'beginner' || plan.planId === 'beginner_5k';
     return {
@@ -257,20 +260,27 @@ export function computeNextRunRecommendation(
   if (plan.planId === 'beginner_5k' || (plan.planId === 'none' && experienceLevel === 'beginner')) {
     const prog = computeRunWalkProgression(activities, nowMs);
     const st = prog.recommendedStage;
+    const isGraduation = st.stage === 8;
     return {
       tone: 'ready',
-      badgeEn: `Stage ${st.stage} of 6`,
-      badgeId: `Tahap ${st.stage} dari 6`,
-      titleEn: `Run-Walk: ${st.label} (${st.targetRounds} rounds)`,
-      titleId: `Run-Walk: ${st.label} (${st.targetRounds} ronde)`,
-      detailEn:
-        prog.completedSessions === 0
-          ? 'Start easy at conversational effort — consistency beats speed.'
-          : `${prog.sessionsInCurrentStage}/3 comfortable runs at this stage. Keep breathing relaxed.`,
-      detailId:
-        prog.completedSessions === 0
-          ? 'Mulai santai dengan napas teratur — konsistensi jauh lebih penting dari kecepatan.'
-          : `${prog.sessionsInCurrentStage}/3 sesi nyaman di tahap ini. Jaga napas tetap santai.`,
+      badgeEn: `Stage ${st.stage} of 8`,
+      badgeId: `Tahap ${st.stage} dari 8`,
+      titleEn: isGraduation
+        ? `Graduation: ${st.label}`
+        : `Run-Walk: ${st.label} (${st.targetRounds} rounds)`,
+      titleId: isGraduation
+        ? `Tahap Lulus: ${st.label}`
+        : `Run-Walk: ${st.label} (${st.targetRounds} ronde)`,
+      detailEn: isGraduation
+        ? 'Final bridge to 5K! 3-min walk warm-up into 25 min continuous easy running.'
+        : prog.completedSessions === 0
+          ? 'Starts with a walk warm-up. Keep effort conversational — consistency beats speed.'
+          : `${prog.sessionsInCurrentStage}/3 comfortable runs at this stage. Starts with a walk warm-up.`,
+      detailId: isGraduation
+        ? 'Jembatan akhir menuju 5K! Jalan pemanasan 3 mnt lalu lari santai 25 mnt nonstop.'
+        : prog.completedSessions === 0
+          ? 'Diawali jalan pemanasan. Jaga napas santai — konsistensi jauh lebih penting dari kecepatan.'
+          : `${prog.sessionsInCurrentStage}/3 sesi nyaman di tahap ini. Diawali jalan pemanasan.`,
       weekProgressEn,
       weekProgressId,
       applyAction: {
@@ -281,7 +291,7 @@ export function computeNextRunRecommendation(
           walkDurationSec: st.walkDurationSec,
           cooldownDurationSec: st.cooldownDurationSec,
           targetRounds: st.targetRounds,
-          startWith: 'run',
+          startWith: 'walk',
         },
         goalConfig: { type: 'none' },
       },
@@ -290,34 +300,59 @@ export function computeNextRunRecommendation(
     };
   }
 
+  const isDeloadWeek = weekNum >= 4 && weekNum % 4 === 0;
+
   if (plan.planId === 'build_5k') {
     const slot = thisWeekCount % 3;
     if (slot === 0) {
       return {
         tone: 'ready',
-        badgeEn: 'Session 1 · Easy',
-        badgeId: 'Sesi 1 · Easy',
-        titleEn: 'Easy Aerobic Run (30 min)',
-        titleId: 'Easy Run Santai (30 menit)',
-        detailEn: 'Relaxed conversational pace to build your aerobic base.',
-        detailId: 'Pace santai (bisa sambil mengobrol) untuk membangun fondasi daya tahan.',
+        badgeEn: isDeloadWeek ? 'Deload Week · Easy' : 'Session 1 · Easy',
+        badgeId: isDeloadWeek ? 'Minggu Pemulihan · Santai' : 'Sesi 1 · Easy',
+        titleEn: isDeloadWeek ? 'Easy Cutback Run (25 min)' : 'Easy Aerobic Run (30 min)',
+        titleId: isDeloadWeek ? 'Lari Santai Pemulihan (25 menit)' : 'Easy Run Santai (30 menit)',
+        detailEn: isDeloadWeek
+          ? 'Every 4th week reduces volume ~25% so your body absorbs the last 3 weeks of training.'
+          : 'Relaxed conversational pace to build your aerobic base.',
+        detailId: isDeloadWeek
+          ? 'Setiap minggu ke-4 volume diturunkan ~25% agar tubuh menyerap latihan 3 minggu sebelumnya.'
+          : 'Pace santai (bisa sambil mengobrol) untuk membangun fondasi daya tahan.',
         weekProgressEn,
         weekProgressId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
-          goalConfig: { type: 'time', targetDurationSec: 30 * 60 },
+          goalConfig: { type: 'time', targetDurationSec: (isDeloadWeek ? 25 : 30) * 60 },
         },
-        applyLabelEn: 'Apply Easy 30m',
-        applyLabelId: 'Terapkan Easy 30m',
+        applyLabelEn: isDeloadWeek ? 'Apply Easy 25min' : 'Apply Easy 30min',
+        applyLabelId: isDeloadWeek ? 'Terapkan Easy 25mnt' : 'Terapkan Easy 30mnt',
       };
     }
     if (slot === 1) {
+      if (isDeloadWeek) {
+        return {
+          tone: 'ready',
+          badgeEn: 'Deload Week · Easy',
+          badgeId: 'Minggu Pemulihan · Santai',
+          titleEn: 'Relaxed Easy Run (25 min)',
+          titleId: 'Lari Santai Ringan (25 menit)',
+          detailEn: 'Recovery week: swap hard intervals for an easy jog to come back fresher next week.',
+          detailId: 'Minggu pemulihan: ganti interval berat dengan lari santai agar lebih segar minggu depan.',
+          weekProgressEn,
+          weekProgressId,
+          applyAction: {
+            activityMode: ACTIVITY_MODES.RUN,
+            goalConfig: { type: 'time', targetDurationSec: 25 * 60 },
+          },
+          applyLabelEn: 'Apply Easy 25min',
+          applyLabelId: 'Terapkan Easy 25mnt',
+        };
+      }
       return {
         tone: 'ready',
         badgeEn: 'Session 2 · Quality',
         badgeId: 'Sesi 2 · Kualitas',
-        titleEn: 'Light Intervals (2m Work / 1m Recovery)',
-        titleId: 'Interval Ringan (2m Cepat / 1m Santai)',
+        titleEn: 'Light Intervals (2min Work / 1min Recovery)',
+        titleId: 'Interval Ringan (2mnt Cepat / 1mnt Santai)',
         detailEn: 'Controlled faster repeats with full walk/jog recovery between rounds.',
         detailId: 'Repetisi lebih cepat yang terkontrol dengan pemulihan santai antar ronde.',
         weekProgressEn,
@@ -331,15 +366,20 @@ export function computeNextRunRecommendation(
         applyLabelId: 'Terapkan Interval',
       };
     }
-    const longKm = Math.min(7, 4 + Math.floor((weekNum - 1) / 2));
+    const rawLongKm = Math.min(7, 4 + Math.floor((weekNum - 1) / 2));
+    const longKm = isDeloadWeek ? Math.max(3, Math.round(rawLongKm * 0.75)) : rawLongKm;
     return {
       tone: 'ready',
-      badgeEn: 'Session 3 · Long Easy',
-      badgeId: 'Sesi 3 · Long Easy',
+      badgeEn: isDeloadWeek ? 'Deload · Long Easy' : 'Session 3 · Long Easy',
+      badgeId: isDeloadWeek ? 'Pemulihan · Long Easy' : 'Sesi 3 · Long Easy',
       titleEn: `Long Easy Run (${longKm} km)`,
       titleId: `Long Run Santai (${longKm} km)`,
-      detailEn: 'Steady, unhurried effort from start to finish.',
-      detailId: 'Usaha stabil dan tidak terburu-buru dari awal sampai akhir.',
+      detailEn: isDeloadWeek
+        ? 'Cutback long run (~25% shorter) to keep legs fresh and prevent overuse.'
+        : 'Steady, unhurried effort from start to finish.',
+      detailId: isDeloadWeek
+        ? 'Long run lebih ringan (~25% lebih pendek) agar kaki segar dan terhindar dari cedera.'
+        : 'Usaha stabil dan tidak terburu-buru dari awal sampai akhir.',
       weekProgressEn,
       weekProgressId,
       applyAction: {
@@ -356,31 +396,50 @@ export function computeNextRunRecommendation(
     if (slot === 0) {
       return {
         tone: 'ready',
-        badgeEn: 'Session 1 · Easy',
-        badgeId: 'Sesi 1 · Easy',
-        titleEn: 'Easy Base Run (5 km)',
-        titleId: 'Easy Run Dasar (5 km)',
+        badgeEn: isDeloadWeek ? 'Deload Week · Easy' : 'Session 1 · Easy',
+        badgeId: isDeloadWeek ? 'Minggu Pemulihan · Santai' : 'Sesi 1 · Easy',
+        titleEn: isDeloadWeek ? 'Easy Cutback Run (4 km)' : 'Easy Base Run (5 km)',
+        titleId: isDeloadWeek ? 'Lari Santai Pemulihan (4 km)' : 'Easy Run Dasar (5 km)',
         detailEn: 'Keep effort light and cadence smooth.',
         detailId: 'Jaga usaha tetap ringan dan irama langkah halus.',
         weekProgressEn,
         weekProgressId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
-          goalConfig: { type: 'distance', targetDistanceMeters: 5000 },
+          goalConfig: { type: 'distance', targetDistanceMeters: (isDeloadWeek ? 4 : 5) * 1000 },
         },
-        applyLabelEn: 'Apply 5K Easy',
-        applyLabelId: 'Terapkan Easy 5K',
+        applyLabelEn: isDeloadWeek ? 'Apply 4K Easy' : 'Apply 5K Easy',
+        applyLabelId: isDeloadWeek ? 'Terapkan Easy 4K' : 'Terapkan Easy 5K',
       };
     }
     if (slot === 1) {
+      if (isDeloadWeek) {
+        return {
+          tone: 'ready',
+          badgeEn: 'Deload Week · Easy',
+          badgeId: 'Minggu Pemulihan · Santai',
+          titleEn: 'Easy Aerobic Run (30 min)',
+          titleId: 'Lari Santai Pemulihan (30 menit)',
+          detailEn: 'Recovery week: skipping Tempo this week so your legs recharge for the next build block.',
+          detailId: 'Minggu pemulihan: lewati Tempo minggu ini agar kaki pulih untuk blok latihan berikutnya.',
+          weekProgressEn,
+          weekProgressId,
+          applyAction: {
+            activityMode: ACTIVITY_MODES.RUN,
+            goalConfig: { type: 'time', targetDurationSec: 30 * 60 },
+          },
+          applyLabelEn: 'Apply Easy 30min',
+          applyLabelId: 'Terapkan Easy 30mnt',
+        };
+      }
       return {
         tone: 'ready',
         badgeEn: 'Session 2 · Tempo',
         badgeId: 'Sesi 2 · Tempo',
         titleEn: 'Steady Tempo Session',
         titleId: 'Sesi Tempo Stabil',
-        detailEn: 'Comfortably hard steady rhythm — stay inside your target zone.',
-        detailId: 'Irama stabil cukup menantang — jaga tetap di dalam zona targetmu.',
+        detailEn: 'Comfortably hard steady rhythm — adjust target pace in Tempo setup if needed.',
+        detailId: 'Irama stabil cukup menantang — sesuaikan target pace di pengaturan Tempo jika perlu.',
         weekProgressEn,
         weekProgressId,
         applyAction: {
@@ -406,19 +465,24 @@ export function computeNextRunRecommendation(
           activityMode: ACTIVITY_MODES.RUN,
           goalConfig: { type: 'time', targetDurationSec: 35 * 60 },
         },
-        applyLabelEn: 'Apply 35m Easy',
-        applyLabelId: 'Terapkan Easy 35m',
+        applyLabelEn: 'Apply 35min Easy',
+        applyLabelId: 'Terapkan Easy 35mnt',
       };
     }
-    const longKm = Math.min(12, 7 + Math.floor((weekNum - 1) / 2));
+    const rawLongKm = Math.min(12, 7 + Math.floor((weekNum - 1) / 2));
+    const longKm = isDeloadWeek ? Math.max(5, Math.round(rawLongKm * 0.75)) : rawLongKm;
     return {
       tone: 'ready',
-      badgeEn: 'Long Run',
-      badgeId: 'Long Run',
+      badgeEn: isDeloadWeek ? 'Deload · Long Run' : 'Long Run',
+      badgeId: isDeloadWeek ? 'Pemulihan · Long Run' : 'Long Run',
       titleEn: `Progressive Long Run (${longKm} km)`,
       titleId: `Long Run Bertahap (${longKm} km)`,
-      detailEn: 'Start easy and stay patient; hydrate every 15–20 minutes.',
-      detailId: 'Mulai santai dan sabar; ingat minum tiap 15–20 menit.',
+      detailEn: isDeloadWeek
+        ? 'Cutback long run (~25% shorter) to recover and consolidate endurance.'
+        : 'Start easy and stay patient; hydrate every 15–20 minutes.',
+      detailId: isDeloadWeek
+        ? 'Long run pemulihan (~25% lebih pendek) untuk menyegarkan kaki dan menguatkan daya tahan.'
+        : 'Mulai santai dan sabar; ingat minum tiap 15–20 menit.',
       weekProgressEn,
       weekProgressId,
       applyAction: {
