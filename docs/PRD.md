@@ -1,11 +1,11 @@
 # Product Requirements Document (PRD)
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.0)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.0 (Synced with Production Codebase — GPS Engine 3.0 + Audio Coach V4 + Coaching Intelligence) |
+| **Versi Dokumen** | 4.1 (Synced with Production Codebase — GPS Engine 3.0 + Audio Coach V4 + Runner Evolution V4.1) |
 | **Status** | Active Production Reference |
-| **Tanggal Pembaruan** | 14 Desember 2026 |
+| **Tanggal Pembaruan** | 15 Desember 2026 |
 | **Platform Target** | Mobile Web Browser & Installable PWA (iOS Safari & Android Chrome) |
 | **Arsitektur Teknis** | Next.js 16 App Router + React 19 + TypeScript Strict + IndexedDB + Web Audio + Canvas 2D |
 | **Prinsip Inti** | *Coach-First, Data Honesty, Offline-First, Zero-Account Privacy, Anti-Bloat* |
@@ -57,9 +57,9 @@ PACELINE menyesuaikan kompleksitas UI secara otomatis melalui **Experience Level
 
 | Level | Profil Pelari | Kebutuhan Inti | Dukungan PACELINE |
 | :--- | :--- | :--- | :--- |
-| **Beginner** | Baru mulai lari, belum kuat lari nonstop, belum paham pace/zona. | Konsistensi aman, panduan run-walk, tidak terintimidasi angka teknis. | Default **Run-Walk** dengan **Program 0→5K (6 tahap)**, progresi otomatis setelah 3 sesi nyaman, rem pengaman bila istirahat >14 hari atau menandai **Nyeri**, **Talk Test**, dan **Cool Down** terpandu. |
-| **Standard (Intermediate)** | Sudah bisa lari nonstop 3–10K, ingin variasi latihan & jaga konsistensi. | Struktur latihan (Easy, Tempo, Interval), kontrol pace agar tidak terlalu ngebut di Easy Run, evaluasi progres mingguan. | **Pace Guardrail**, **Kalibrasi Zona Pace 5K**, **Even / Negative Split**, **Virtual Pacer**, **Hydration Alert**, **Beban Mingguan & Peringatan Lonjakan (>10%)**, **Rotasi Sepatu**, **Auto PR**. |
-| **Pro (Advanced)** | Punya target waktu/race, latihan terstruktur (track/tempo), mungkin sudah pakai sportwatch. | Interval jarak presisi (400m/800m/1K), metronom irama langkah, evaluasi split & elevasi, atau audio co-pilot. | **Distance & Time Interval Builder** + **cue peringatan 50 m terakhir**, **Tempo Mode (±15 dtk/km)**, **Cadence Metronome (140–210 SPM)**, **Mode Co-Pilot**, **Route Builder (OSRM snap)**, **GPX 1.1 Import/Export**. |
+| **Beginner** | Baru mulai lari, belum kuat lari nonstop, belum paham pace/zona. | Konsistensi aman, panduan run-walk, tidak terintimidasi angka teknis. | Default **Run-Walk** dengan **Program 0→5K (8 tahap hingga 25 mnt nonstop)** diawali jalan pemanasan, progresi otomatis setelah 3 sesi nyaman (jendela 70 hari), rem pengaman bila istirahat >14 hari atau menandai **Nyeri**, **Talk Test**, **Micro-Glossary `?`**, **Personal Milestones**, dan **Cool Down** terpandu. |
+| **Standard (Intermediate)** | Sudah bisa lari nonstop 3–10K, ingin variasi latihan & jaga konsistensi. | Struktur latihan (Easy, Tempo, Interval), kontrol pace agar tidak terlalu ngebut di Easy Run, evaluasi progres mingguan & bulanan. | **Pace Guardrail** (termasuk `Relaxed 7:00–8:30`), **Persistent 5K Fitness Profile**, **Even / Negative Split**, **Virtual Pacer**, **Hydration Alert**, **Deload Week tiap minggu ke-4**, **Monthly Recap & Efisiensi Aerobik 90h**, **Rotasi Sepatu**, **Auto PR**. |
+| **Pro (Advanced)** | Punya target waktu/race, latihan terstruktur (track/tempo), mungkin sudah pakai sportwatch. | Interval jarak presisi (400m/800m/1K), pustaka latihan kustom, metronom irama langkah, evaluasi split vs target, atau audio co-pilot. | **Distance, Time & My Workouts (Saved Custom Steps)** + **cue peringatan 50 m terakhir**, **Tempo Mode (±15 dtk/km)**, **Interactive Pace Curve + Garis Target**, **Cadence Metronome (140–210 SPM)**, **Mode Co-Pilot (dengan jarak manual treadmill opsional)**, **Route Builder (OSRM snap)**, **GPX 1.1 & TCX v2**. |
 
 ---
 
@@ -76,9 +76,9 @@ PACELINE menyesuaikan kompleksitas UI secara otomatis melalui **Experience Level
 
 ---
 
-## 4. Verified Feature Scope (Synced with Codebase V4.0)
+## 4. Verified Feature Scope (Synced with Codebase V4.1)
 
-Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase saat ini (22 test suites, 125 unit & calibration tests lulus):
+Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase saat ini (23 test suites, 135 unit & calibration tests lulus):
 
 ### 4.1 GPS Engine 3.0 & Tracking Reliability
 - **Pipeline Sinyal & Filtering** (`src/engines/gps-engine.ts`, `gps-kalman.ts`, `gps-math.ts`, `gps-state.ts`):
@@ -92,18 +92,17 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
   - **Auto Lap 1 KM** dengan interpolasi linier + tombol **Manual Lap**.
   - **Elevation Gain** tersaring (hanya bila GPS menyediakan ketinggian valid).
 - **Auto-Pause**: Jeda otomatis saat berhenti bergerak dan lanjut otomatis saat mulai bergerak kembali (opsional).
-- **Mode Co-Pilot (Tanpa GPS)**: Memungkinkan sesi timer, audio coach, interval, dan metronom berjalan tanpa menunggu/memakai GPS (ideal untuk treadmill atau dipakai paralel dengan Strava/jam tangan). Ringkasan & Story card otomatis menonjolkan **Moving Time** dan menyembunyikan kotak peta kosong.
+- **Mode Co-Pilot (Indoor / Tanpa GPS)**: Memungkinkan sesi timer, audio coach, interval, dan metronom berjalan tanpa menunggu/memakai GPS (ideal untuk treadmill atau dipakai paralel dengan Strava/jam tangan). Ringkasan menyediakan **input jarak manual opsional (`Manual / Treadmill`)** yang masuk ke volume mingguan & rotasi sepatu namun **dikecualikan secara jujur dari Auto PR GPS**; kartu Story otomatis menonjolkan **Moving Time** tanpa kotak peta kosong.
 
 ### 4.2 5 Mode Aktivitas Terstruktur
-1. **Run**: Lari bebas dengan **Pace Guardrail** (zona Easy / Steady / Tempo / Custom), **Workout Goal** (jarak/waktu + pengingat setengah jalan, 200 m terakhir, & estimasi waktu finis/ETA), **Virtual Pacer**, dan grafik kurva pace.
-2. **Walk**: Ambang GPS khusus jalan kaki + penghitung **Steps** nyata dari akselerometer (`DeviceMotionEvent`, `dt`-adaptif 60Hz). Menampilkan `--` secara jujur jika izin ditolak atau sensor tidak ada.
+1. **Run**: Lari bebas dengan **Pace Guardrail** (termasuk `Relaxed 7:00–8:30`, Easy, Steady, Fast, atau kalibrasi 5K), **Workout Goal** (jarak/waktu + pengingat setengah jalan, 200 m terakhir, & estimasi waktu finis/ETA), **Virtual Pacer**, dan **Interactive Pace Curve** (ketuk titik KM + garis target pace).
+2. **Walk**: Ambang GPS khusus jalan kaki + penghitung **Steps** nyata dari akselerometer (`DeviceMotionEvent`, `dt`-adaptif 60Hz). Menampilkan `--` secara jujur jika izin ditolak atau sensor tidak ada. Sesi `Walk` dipisahkan dari total lari, volume lari mingguan, Auto PR lari, dan slot jadwal lari mingguan.
 3. **Run-Walk + Cool Down** (`interval-guide.ts`, `interval-presets.ts`):
-   - **6 Tahap Pemula 0 → 5K** (`1m/1m` hingga `10m/1m`) dengan rekomendasi otomatis naik tahap setelah 3 sesi nyaman dan rem pengaman bila jeda >14 hari atau ada catatan nyeri.
+   - **8 Tahap Pemula 0 → 5K** (`1min/1min ×10` hingga `15min/1min ×2` dan tahap kelulusan **`25min Continuous`**), diawali jalan pemanasan (`startWith: 'walk'`), dengan rekomendasi otomatis naik tahap setelah 3 sesi nyaman (jendela 70 hari / 10 minggu) dan rem pengaman bila jeda >14 hari atau ada catatan nyeri.
    - Konfigurasi kustom menit:detik, pilih fase awal (`Run`/`Walk`), jumlah ronde, hitung mundur `3-2-1`, 1-ketuk **Cool Down**, dan split terpisah (`Intervals` vs `1 KM Laps`) serta warna rute per fase.
-4. **Interval (Waktu & Jarak)** (`structured-guide.ts`):
-   - Warm-Up, Work, Recovery, Rounds, dan Cool-Down dalam satuan **Waktu** (`1m/1m`, `2m/1m`, `3m/2m`, kustom) maupun **Jarak** (`400m/200m`, `800m/400m`, `1K/400m`, kustom).
-   - Dilengkapi **cue peringatan 50 m terakhir** sebelum fase jarak berakhir.
-5. **Tempo**: Panduan zona pace target (`±15 dtk/km`, melonggar otomatis jika kondisi **Panas/Lelah** aktif) dengan peringatan real-time `Pas` / `Terlalu Cepat` / `Terlalu Pelan`.
+4. **Interval (Waktu, Jarak & My Workouts)** (`structured-guide.ts`, `custom-workouts.ts`):
+   - Warm-Up, Work, Recovery, Rounds, dan Cool-Down dalam satuan **Waktu**, **Jarak** (`400m/200m`, `800m/400m`, `1K/400m` dengan **cue peringatan 50 m terakhir**), maupun **Custom Multi-Step** yang dapat disimpan ke pustaka lokal **My Saved Workouts** (maks 20 template, 1-ketuk muat, & share via URL).
+5. **Tempo**: Panduan zona pace target (`15min @ 6:30` hingga `25min @ 5:00`, default `15min @ 6:00`, `±15 dtk/km`, melonggar otomatis jika kondisi **Panas/Lelah** aktif) dengan peringatan real-time `Pas` / `Terlalu Cepat` / `Terlalu Pelan`.
 
 ### 4.3 Audio Coach V4, Metronom & Umpan Balik
 - **Offline Neural Voice Packs (`ID` & `EN`)** (`audio-voice-pack.ts`, `public/audio/`): Klip suara neural natural (Bahasa Indonesia & Inggris) yang dapat diunduh ke cache offline Service Worker dengan *silence trimming* presisi; fallback otomatis ke `SpeechSynthesis` (dengan filter suara robotik & watchdog) dan nada Web Audio.
@@ -118,14 +117,14 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
 
 ### 4.4 Coaching Intelligence, Analitik & Riwayat Lokal
 - **Pre-Run Context Tag** (`Normal` / `Panas` / `Lelah`): Menyesuaikan kelonggaran batas pace dan pesan evaluasi pasca-lari.
-- **Kalibrasi Zona Pace 5K & Strategi Pacing** (`sportwatch-coach.ts`): Menghitung estimasi zona Santai, Stabil, dan Tempo dari waktu 5K pelari, plus target per KM untuk strategi **Even** atau **Negative Split**.
-- **Post-Run Reflection & Honest Coach Verdict** (`ActivitySummaryModal.tsx`, `activity-analytics.ts`):
-  - Pencatatan **Effort Rating** (`Easy` / `Moderate` / `Hard`) dan **Body Feel** (`Segar` / `Pegal` / `Nyeri`).
-  - Evaluasi jujur berbasis data aktual (konsistensi split, kesesuaian intensitas, saran pemulihan) tanpa klaim medis.
-- **Smart "Next Run" Card & Program Mingguan Adaptif** (`src/lib/training-plan.ts`, `TrainingPlanSheet.tsx`): Kartu saran sesi berikutnya di layar utama pra-lari berbasis riwayat & kondisi pemulihan (`Pain` → istirahat/jalan santai; `Hard` → Easy Day) dengan **1-ketuk terapkan preset** + pilihan 3 program mingguan lokal (**Pemula 0→5K**, **Bangun 5K Stabil**, **Target 10K**).
-- **Training Dashboard, Filter Riwayat & Shoe Tracker** (`SavedHistorySheet.tsx`, `shoe-tracker.ts`):
-  - Grafik volume mingguan, peringatan lonjakan volume mendadak (>10% rule), konsistensi mingguan, **Auto PR** (1K, 5K, 10K, Lari Terjauh), serta **Filter Riwayat Lengkap** (mode termasuk Co-Pilot, sepatu, kondisi `Nyeri`/`Berat`, dan pencarian catatan sesi).
-  - **Pelacak Rotasi Sepatu**: Mencatat jarak tempuh per pasang sepatu (termasuk jarak awal) dengan indikator status (`OK` / `Perhatikan` / `Waktunya Ganti`).
+- **Persistent 5K Fitness Profile & Strategi Pacing** (`sportwatch-coach.ts`, `SettingsWorkoutTab.tsx`): Menyimpan referensi waktu 5K (`reference5kSec`) secara permanen di IndexedDB, menghitung estimasi zona Santai, Stabil, dan Tempo (otomatis menyinkronkan target Tempo), plus target per KM untuk strategi **Even** atau **Negative Split** (ambang selaras `<= -4 dtk/km`).
+- **Post-Run Reflection, Interactive Pace Curve & Honest Coach Verdict** (`ActivitySummaryModal.tsx`, `PaceCurveChart.tsx`, `activity-analytics.ts`):
+  - Pencatatan **Effort Rating** (`Easy` / `Moderate` / `Hard`) dan **Body Feel** (`Segar` / `Pegal` / `Nyeri`) dengan **Contextual Micro-Glossary (`?`)** 1-ketuk untuk istilah teknis (otomatis tersembunyi di level `Pro`).
+  - Evaluasi jujur berbasis data aktual (konsistensi split, kesesuaian intensitas, saran pemulihan) tanpa klaim medis, ditambah grafik kurva pace interaktif dengan garis target pace.
+- **Smart "Next Run" Card & Program Mingguan Periodisasi** (`src/lib/training-plan.ts`, `TrainingPlanSheet.tsx`): Kartu saran sesi berikutnya di layar utama pra-lari berbasis riwayat & kondisi pemulihan (`Pain` → istirahat/jalan santai; `Hard` dalam 36 jam → Easy Day tanpa bisa di-bypass oleh sesi Walk) dengan **1-ketuk terapkan preset** + pilihan 3 program mingguan lokal (**Pemula 0→5K 8-Tahap**, **Bangun 5K Stabil**, **Target 10K**) lengkap dengan **Deload / Minggu Pemulihan otomatis tiap minggu ke-4** (~25% penurunan volume & penggantian sesi berat menjadi Easy) serta konfirmasi sebelum mengganti program aktif.
+- **Training Dashboard, Monthly Recap, Efisiensi Aerobik, Milestones & Shoe Tracker** (`SavedHistorySheet.tsx`, `TrainingStatsTab.tsx`, `shoe-tracker.ts`):
+  - Grafik volume mingguan khusus lari, peringatan lonjakan volume mendadak (termasuk ambang khusus pemula), konsistensi mingguan, **Rekap Bulanan** (bulan ini vs bulan lalu + distribusi intensitas), **Tren Efisiensi Aerobik 90 Hari** (tren *Easy Pace* pada usaha *Easy* tanpa HR), **Personal Milestones & Hari Aktif Bulanan**, **Auto PR** (1K, 5K, 10K, Lari Terjauh — mengecualikan Walk & jarak manual), serta **Filter Riwayat Lengkap** (mode termasuk Co-Pilot, sepatu, kondisi `Nyeri`/`Berat`, dan pencarian catatan sesi).
+  - **Pelacak Rotasi Sepatu**: Mencatat jarak tempuh per pasang sepatu (termasuk jarak awal & sesi treadmill manual) dengan indikator status (`OK` / `Perhatikan` / `Waktunya Ganti`).
 
 ### 4.5 Peta, Route Builder, Ekspor & Story Studio
 - **Route Map Canvas 2D** (`route-canvas.ts`, `RouteMapView.tsx`, `RouteFullscreenModal.tsx`): Peta Web Mercator ringan tanpa library eksternal berat, mendukung OpenStreetMap tiles saat online dan grid + skala bersih saat offline, plus inspeksi layar penuh (zoom/pan) dan pewarnaan segmen per fase.
@@ -141,7 +140,7 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
   - Auto-save berkala + simpan instan pada transisi penting (`Start`, `Auto Lap`, `Pause`, `Resume`).
   - Dialog pemulihan otomatis saat halaman ter-refresh (`Lanjutkan Sesi` / `Simpan Hingga Titik Terakhir` / `Buang Sesi`).
   - Listing riwayat menggunakan **IndexedDB cursor streaming** (`openCursor`) tanpa memuat seluruh titik GPS historis ke RAM sekaligus.
-  - **1-Tap JSON Backup & Restore** agar pengguna tetap memegang kendali penuh atas arsip datanya.
+  - **Complete 1-Tap JSON Backup & Restore** (mencakup aktivitas, sepatu, rute kustom, **My Saved Workouts**, program latihan, dan **preferensi aplikasi** lengkap dengan konfirmasi sebelum memulihkan) agar pengguna tetap memegang kendali penuh atas arsip datanya.
 - **Optimasi Layar & Baterai**: Screen Wake Lock otomatis, **OLED Touch Lock** (redup gelap + tahan 1 detik untuk buka), jeda render canvas saat layar terkunci, dan PWA Service Worker (`public/sw.js`) untuk akses offline.
 
 ---

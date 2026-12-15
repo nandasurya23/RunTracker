@@ -1,14 +1,14 @@
 # Technical Architecture Document
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.0)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.0 (GPS Engine 3.0 + Audio Coach V4 + Coaching Intelligence) |
+| **Versi Dokumen** | 4.1 (GPS Engine 3.0 + Audio Coach V4 + Runner Evolution V4.1) |
 | **Sumber Kebenaran Utama** | [docs/PRD.md](./PRD.md) |
 | **Status** | Production Implementation Reference (Synced with Codebase) |
-| **Tanggal** | 14 Desember 2026 |
+| **Tanggal** | 15 Desember 2026 |
 | **Platform Target** | Mobile Web Browser & Installable PWA (Android Chrome & iOS Safari) |
-| **Fokus Fase** | GPS Engine 3.0, Audio Coach V4 (Offline Neural ID/EN), Mode Co-Pilot, Coaching Intelligence & IndexedDB Cursor |
+| **Fokus Fase** | GPS Engine 3.0, Audio Coach V4 (Offline Neural ID/EN), Mode Co-Pilot (Manual Treadmill), My Workouts, Aerobic Efficiency & Complete JSON Backup |
 
 ---
 
@@ -129,9 +129,9 @@ Arsitektur komponen memisahkan **UI tipis (stateless/presentational + subscriber
    - Membaca `DeviceMotionEvent` (`accelerationIncludingGravity` 3-sumbu) pada mode `Walk`.
    - Menghitung magnitudo $\sqrt{a_x^2 + a_y^2 + a_z^2}$, menerapkan *dt-adaptive low-pass baseline filter* (60Hz) untuk membuang komponen gravitasi statis, serta deteksi puncak dinamis dengan ambang batas dan *refractory window* agar goyangan acak tidak terhitung ganda.
    - Hanya menghitung saat state `RECORDING`, menangani izin eksplisit iOS (`DeviceMotionEvent.requestPermission()`), dan menandai `sensorConfirmed = false` hingga sampel akselerometer nyata diterima (mengembalikan status jujur `--` / `Sensor N/A` pada desktop/browser tanpa sensor gerak).
-7. **`G. Interval, Structured & Sportwatch Coach Engines` (`src/engines/interval-guide.ts`, `structured-guide.ts`, `sportwatch-coach.ts`, `cadence-metronome.ts`, `virtual-pacer.ts`)**
-   - Mengelola siklus fase `RUN` ↔ `WALK` → `COOLDOWN` → `COMPLETE` berbasis **`movingTimeMs`** (termasuk 6 tahap progresi 0→5K dengan rem pengaman cedera/jeda >14 hari), interval waktu & jarak (`400m`/`800m`/`1K` + cue peringatan **50 m terakhir**), Tempo (`±15 dtk/km`, adaptif terhadap konteks `Panas`/`Lelah`), Pace Guardrail & kalibrasi zona 5K, Workout Goal + ETA finis, serta **Cadence Metronome** yang otomatis jeda saat fase Jalan/Istirahat/Pendinginan.
-   - Mendukung `serialize()` / `restore()` penuh untuk pemulihan setelah *refresh*.
+7. **`G. Interval, Structured, Sportwatch Coach & Analytics Engines` (`src/engines/interval-guide.ts`, `structured-guide.ts`, `sportwatch-coach.ts`, `cadence-metronome.ts`, `virtual-pacer.ts`, `src/lib/training-plan.ts`, `src/lib/activity-analytics.ts`, `src/lib/custom-workouts.ts`)**
+   - Mengelola siklus fase `RUN` ↔ `WALK` → `COOLDOWN` → `COMPLETE` berbasis **`movingTimeMs`** (termasuk **8 tahap progresi 0→5K** hingga `25min Continuous` diawali jalan pemanasan dengan jendela 70 hari & rem pengaman cedera/jeda >14 hari), interval waktu/jarak (`400m`/`800m`/`1K` + cue peringatan **50 m terakhir**) & pustaka lokal **My Saved Workouts** (`custom-workouts.ts`), Tempo (`±15 dtk/km`, adaptif terhadap `Panas`/`Lelah`), **Persistent 5K Fitness Profile** (`reference5kSec`), **Deload Week tiap minggu ke-4** pada rencana 5K/10K, **Co-Pilot manual distance (`distanceSource: 'manual'`)**, analitik **Monthly Recap, Efisiensi Aerobik 90 Hari, & Personal Milestones**, serta **Cadence Metronome** yang otomatis jeda saat fase Jalan/Istirahat/Pendinginan.
+   - Mendukung `serialize()` / `restore()` penuh untuk pemulihan setelah *refresh*, serta **Complete JSON Backup** (`backup-manager.ts`) yang mencakup aktivitas, sepatu, rute kustom, `savedWorkouts`, `trainingPlan`, dan `preferences`.
 
 ### 2.2 Hirarki Komponen UI (Single-Screen Mobile-First)
 
@@ -143,8 +143,9 @@ Arsitektur komponen memisahkan **UI tipis (stateless/presentational + subscriber
 - **`LapListDrawer` (`src/components/LapListDrawer.tsx`)**: Panel ringkas yang dapat digeser/dibuka untuk melihat daftar *Auto Lap* per 1 KM selama atau setelah lari.
 - **`FeedbackSettingsSheet` (`src/components/FeedbackSettingsSheet.tsx`)**: Toggle independen untuk *Audio Notification*, *Voice Announcement*, dan *Vibration* beserta label jujur jika API tidak didukung perangkat.
 - **`RecoveryDialog` (`src/components/RecoveryDialog.tsx`)**: Muncul otomatis saat startup bila ada *snapshot* sesi belum selesai (`Lanjutkan Sesi`, `Simpan Hingga Titik Terakhir`, atau `Buang Sesi`).
-- **`ActivitySummaryModal` (`src/components/ActivitySummaryModal.tsx`)**: Tampil saat state `FINISHED` berisi ringkasan akhir, daftar *split* 1 KM, pratinjau rute, dan tombol **Save Activity** atau **Buang**.
-- **`SavedHistorySheet` (`src/components/SavedHistorySheet.tsx`)**: Daftar ringkas aktivitas tersimpan di IndexedDB agar pengguna dapat meninjau kembali hasil lari tanpa berpindah halaman rumit.
+- **`ActivitySummaryModal` (`src/components/ActivitySummaryModal.tsx`)**: Tampil saat state `FINISHED` atau detail riwayat berisi ringkasan akhir, input jarak manual opsional untuk sesi Co-Pilot/Treadmill, **Interactive `PaceCurveChart`** (ketuk KM + garis target pace), daftar *split* 1 KM & fase, pratinjau rute, editor Effort/Body Feel/Sepatu/Catatan, ekspor GPX/TCX/Story, dan tombol **Save Activity** atau **Buang**.
+- **`GlossaryHint` (`src/components/GlossaryHint.tsx`)**: Komponen `?` mikro bilingual 1-ketuk untuk menjelaskan istilah running (`Pace`, `Talk Test`, `Negative Split`, `SPM`) secara kontekstual bagi level `Beginner`/`Standard` dan otomatis tersembunyi di level `Pro`.
+- **`SavedHistorySheet` & `TrainingStatsTab` (`src/components/SavedHistorySheet.tsx`, `src/components/history/TrainingStatsTab.tsx`)**: Daftar aktivitas tersimpan berfilter, statistik mingguan khusus lari, **Monthly Recap & Efisiensi Aerobik 90 Hari**, **Personal Milestones**, **Auto PR**, dan **Shoe Rotation Tracker**.
 
 ### 2.3 Diagram Komponen
 

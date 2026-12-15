@@ -1,12 +1,12 @@
 # UI/UX Design Specification
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.0)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.0 (Synced with Production Codebase — Daylight Mode, OLED Touch Lock, 5 Modes + Co-Pilot, Story Studio) |
+| **Versi Dokumen** | 4.1 (Synced with Production Codebase — Daylight Mode, OLED Touch Lock, 5 Modes + Co-Pilot, Interactive Pace Curve, Micro-Glossary, Story Studio) |
 | **Acuan Utama** | [docs/PRD.md](./PRD.md) & [docs/ARCHITECTURE.md](./ARCHITECTURE.md) |
 | **Status** | Active Production Reference |
-| **Tanggal** | 14 Desember 2026 |
+| **Tanggal** | 15 Desember 2026 |
 | **Prioritas Perangkat** | 1. iPhone (Safari / PWA) · 2. Android (Chrome / PWA) · 3. Tablet · 4. Desktop |
 | **Fokus Fase** | Sistem Desain Visual, Ergonomi Satu Tangan, Adaptasi Level Pelari & Spesifikasi Interaksi |
 
@@ -21,10 +21,11 @@ Sistem antarmuka dibangun untuk satu skenario kritis: **pelari melihat dan mengo
    - Angka **Distance (KM)** menjadi jangkar visual paling dominan; *pace* dan *duration* menjadi informasi sekunder yang tersusun dalam grid simetris; seluruh metrik angka wajib memakai `tabular-nums` agar lebar karakter tidak bergeser tiap detik.
 2. **Recording-First Zero-Friction Flow (Fokus Layar Lari + Navigasi Bawah Ringkas)**
    - Seluruh siklus lari aktif (`RECORDING` → `PAUSED` → `FINISHED`) terkunci fokus pada layar `RecordingShell` agar bebas distraksi. Saat pra-lari (`IDLE` / `READY`), `BottomNavBar` menyediakan akses 1-ketuk ke panel pendukung (*Record*, *History & Dashboard*, *Route Builder*, *Settings*, dan *Panduan*). Panel pendukung hadir sebagai *sheet/modal* ringan yang dapat ditutup seketika.
-3. **One-Handed Ergonomics & Accidental-Touch Safety**
-   - Kontrol utama (*Start*, *Pause*, *Resume*, *Finish*) selalu berada di zona ibu jari bawah (*bottom thumb zone*). Aksi destruktif/pengakhiran sesi (*Finish*, *Buang*) dilindungi mekanisme tahan (*Hold-to-Finish*) atau konfirmasi dua langkah agar tidak terhenti karena layar basah keringat atau tersentuh di saku.
+3. **One-Handed Ergonomics, Clarity & Accidental-Touch Safety**
+   - Kontrol utama (*Start*, *Pause*, *Resume*, *Hold End* / *Tahan Selesai*) selalu berada di zona ibu jari bawah (*bottom thumb zone*). Aksi destruktif/pengakhiran sesi (*Hold End*, *Buang*, *Ganti Program Latihan*, *Clear/Hapus Rute*, *Restore Backup*) dilindungi mekanisme tahan (*Hold-to-Finish*) atau konfirmasi dua langkah agar tidak terpicu karena layar basah keringat atau salah sentuh.
+   - Satuan waktu (`min`/`mnt`) dan jarak (`m`) dipisahkan secara tegas tanpa kolisi, chip suara menggunakan ikon bicara (`ri-chat-voice-line`) dan label jelas (`Chime`/`Bunyi` vs `Voice`/`Suara`), serta istilah teknis dilengkapi **Contextual Micro-Glossary (`?`)** 1-ketuk yang ramah layar sentuh (otomatis tersembunyi di level `Pro`).
 4. **Data Honesty & Signal Transparency (Kejujuran Data)**
-   - UI tidak pernah menampilkan angka palsu atau menyembunyikan keterbatasan perangkat. Status GPS lemah ditampilkan jujur pada `GpsAccuracyBadge`, *current pace* saat diam menampilkan `--:--`, fitur yang tidak didukung browser (mis. *Vibration* di iOS Safari) diberi label jujur *"Tidak didukung di perangkat ini"*, dan *Moving Time* selalu dipisah tegas dari *Elapsed Time*.
+   - UI tidak pernah menampilkan angka palsu atau menyembunyikan keterbatasan perangkat. Status GPS lemah ditampilkan jujur pada `GpsAccuracyBadge`, *current pace* saat diam menampilkan `--:--`, fitur yang tidak didukung browser diberi status `disabled` dan label jujur *"Tidak didukung oleh browser/perangkat ini"*, jarak manual treadmill Co-Pilot ditandai eksplisit & dikecualikan dari PR GPS, dan *Moving Time* selalu dipisah tegas dari *Elapsed Time* (dengan sublabel `Termasuk jeda` saat sesi dijeda).
 5. **Functional Minimalism (Bebas Ornamen Dekoratif)**
    - Seluruh permukaan menggunakan warna solid yang tegas dan pemisah garis tipis (`1px`). **Dilarang keras** menggunakan *gradient* dekoratif, *glassmorphism* (`backdrop-filter: blur`), bayangan neon (*glow*), atau elemen non-fungsional.
 6. **Battery-Conscious Outdoor Contrast**
