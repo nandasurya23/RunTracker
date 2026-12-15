@@ -32,6 +32,10 @@ async function fetchWithTimeout(url: string, timeoutMs = 4500): Promise<Response
 
 export const OFFLINE_AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
+export function getVoiceClipUrl(lang: VoicePackLang, clipId: string): string {
+  return `/audio/${lang}/${clipId}.mp3`;
+}
+
 const SENTENCE_PAUSE_CLIPS = new Set<string>([
   'ev_start',
   'ev_walk_start',
@@ -62,6 +66,27 @@ const SENTENCE_PAUSE_CLIPS = new Set<string>([
   'ev_slower',
   'ev_ahead',
   'ev_behind',
+  'ev_get_ready',
+  'ev_halfway_time',
+  'ev_last_round',
+  'coach_relax_shoulders',
+  'coach_cadence_light',
+  'coach_posture_tall',
+  'coach_talk_test',
+  'coach_steady_rhythm',
+  'coach_strong_finish',
+  'coach_split_steady',
+  'coach_split_negative',
+  'coach_split_drift',
+  'coach_start_easy',
+  'coach_push_phase',
+  'coach_hill_effort',
+  'arc_start_easy',
+  'arc_start_runwalk',
+  'arc_start_interval',
+  'arc_start_tempo',
+  'arc_milestone_75',
+  'arc_finish_cooldown',
 ]);
 
 export function findAudioTrimBounds(
@@ -150,7 +175,7 @@ export class VoicePackPlayer {
     const loader = (async (): Promise<CachedClip | null> => {
       if (typeof fetch !== 'function') return null;
       try {
-        const res = await fetchWithTimeout(`/audio/${lang}/${clipId}.mp3`, 4500);
+        const res = await fetchWithTimeout(getVoiceClipUrl(lang, clipId), 4500);
         if (!res.ok) return null;
         const arrayBuf = await res.arrayBuffer();
         const decoded = await audioCtx.decodeAudioData(arrayBuf);
@@ -227,7 +252,7 @@ export class VoicePackPlayer {
       const hits = await Promise.all(
         clips.map((clipId) =>
           caches
-            .match(`/audio/${lang}/${clipId}.mp3`)
+            .match(getVoiceClipUrl(lang, clipId))
             .then((m) => Boolean(m))
             .catch(() => false)
         )
@@ -266,7 +291,7 @@ export class VoicePackPlayer {
         const batch = clips.slice(i, i + batchSize);
         const results = await Promise.all(
           batch.map(async (clipId) => {
-            const url = `/audio/${lang}/${clipId}.mp3`;
+            const url = getVoiceClipUrl(lang, clipId);
             try {
               if (cache) {
                 const existing = await cache.match(url);
@@ -316,7 +341,7 @@ export class VoicePackPlayer {
         const batch = clips.slice(i, i + batchSize);
         const results = await Promise.all(
           batch.map((clipId) =>
-            fetch(`/audio/${lang}/${clipId}.mp3`)
+            fetch(getVoiceClipUrl(lang, clipId))
               .then((r) => r.ok)
               .catch(() => false)
           )
@@ -404,23 +429,45 @@ export class VoicePackPlayer {
           ? earliestStart
           : Math.max(earliestStart, this.scheduledEndTimeSec + 0.18);
 
-        // Allocate ONE shared master bus (GainNode + optional Compressor) per sequence and track for clean stop() disposal
+        // Broadcast-grade vocal output bus: Gain -> Vocal Presence EQ (2.6 kHz) -> Soft Limiter/Compressor
+        // Cuts cleanly through outdoor wind/traffic & TWS background music without digital clipping.
         const masterGain = audioCtx.createGain();
         masterGain.gain.value = this.volumeGain;
         const seqNodes: AudioNode[] = [masterGain];
-        const useLimiter =
-          this.volumeGain > 1.1 && typeof audioCtx.createDynamicsCompressor === 'function';
-        if (useLimiter) {
-          const limiter = audioCtx.createDynamicsCompressor();
-          limiter.threshold.value = -4;
-          limiter.knee.value = 6;
-          limiter.ratio.value = 8;
-          masterGain.connect(limiter);
-          limiter.connect(audioCtx.destination);
-          seqNodes.push(limiter);
-        } else {
-          masterGain.connect(audioCtx.destination);
+        let busTail: AudioNode = masterGain;
+
+        if (typeof audioCtx.createBiquadFilter === 'function') {
+          try {
+            const vocalEq = audioCtx.createBiquadFilter();
+            vocalEq.type = 'peaking';
+            vocalEq.frequency.value = 2600;
+            vocalEq.Q.value = 1.1;
+            vocalEq.gain.value = this.volumeGain > 1.15 ? 3.5 : 2.2;
+            busTail.connect(vocalEq);
+            busTail = vocalEq;
+            seqNodes.push(vocalEq);
+          } catch {
+            // Optional vocal clarity enhancement
+          }
         }
+
+        if (typeof audioCtx.createDynamicsCompressor === 'function') {
+          try {
+            const limiter = audioCtx.createDynamicsCompressor();
+            limiter.threshold.value = this.volumeGain > 1.15 ? -6 : -10;
+            limiter.knee.value = 10;
+            limiter.ratio.value = 6;
+            if (limiter.attack) limiter.attack.value = 0.004;
+            if (limiter.release) limiter.release.value = 0.12;
+            busTail.connect(limiter);
+            busTail = limiter;
+            seqNodes.push(limiter);
+          } catch {
+            // Fall back to direct output if compressor params unsupported
+          }
+        }
+
+        busTail.connect(audioCtx.destination);
         this.activeNodes.push(...seqNodes);
 
         const disconnectSeqNodes = () => {
@@ -466,7 +513,7 @@ export class VoicePackPlayer {
               // Ignore disconnect error
             }
           };
-          const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.14 : 0.045;
+          const gapSec = SENTENCE_PAUSE_CLIPS.has(id) ? 0.16 : 0.038;
           cursor += clip.durationSec + gapSec;
         }
         this.scheduledEndTimeSec = cursor;

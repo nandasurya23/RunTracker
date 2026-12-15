@@ -240,7 +240,11 @@ export interface WorkoutGoalSnapshot {
   label: string;
 }
 
-export type GoalMilestoneCue = 'HALFWAY_TURNAROUND' | 'FINAL_KICK' | 'GOAL_COMPLETED';
+export type GoalMilestoneCue =
+  | 'HALFWAY_TURNAROUND'
+  | 'MILESTONE_75'
+  | 'FINAL_KICK'
+  | 'GOAL_COMPLETED';
 
 export const DEFAULT_WORKOUT_GOAL: Readonly<WorkoutGoalConfig> = Object.freeze({
   type: 'none',
@@ -413,27 +417,41 @@ export function computeWorkoutGoalSnapshot(
 
 export class GoalCoachTracker {
   halfwayTriggered = false;
+  milestone75Triggered = false;
   finalKickTriggered = false;
   goalTriggered = false;
 
   reset(): void {
     this.halfwayTriggered = false;
+    this.milestone75Triggered = false;
     this.finalKickTriggered = false;
     this.goalTriggered = false;
   }
 
-  serialize(): { halfwayTriggered: boolean; finalKickTriggered: boolean; goalTriggered: boolean } {
+  serialize(): {
+    halfwayTriggered: boolean;
+    milestone75Triggered: boolean;
+    finalKickTriggered: boolean;
+    goalTriggered: boolean;
+  } {
     return {
       halfwayTriggered: this.halfwayTriggered,
+      milestone75Triggered: this.milestone75Triggered,
       finalKickTriggered: this.finalKickTriggered,
       goalTriggered: this.goalTriggered,
     };
   }
 
   restore(
-    saved?: { halfwayTriggered?: boolean; finalKickTriggered?: boolean; goalTriggered?: boolean } | null
+    saved?: {
+      halfwayTriggered?: boolean;
+      milestone75Triggered?: boolean;
+      finalKickTriggered?: boolean;
+      goalTriggered?: boolean;
+    } | null
   ): void {
     this.halfwayTriggered = Boolean(saved?.halfwayTriggered);
+    this.milestone75Triggered = Boolean(saved?.milestone75Triggered);
     this.finalKickTriggered = Boolean(saved?.finalKickTriggered);
     this.goalTriggered = Boolean(saved?.goalTriggered);
   }
@@ -460,6 +478,17 @@ export class GoalCoachTracker {
       cues.push('HALFWAY_TURNAROUND');
     }
     if (
+      snapshot.progressPct >= 75 &&
+      snapshot.progressPct < 92 &&
+      !this.milestone75Triggered &&
+      !snapshot.goalReached &&
+      ((snapshot.type === 'distance' && (snapshot.targetDistanceMeters ?? 0) >= 2000) ||
+        (snapshot.type === 'time' && (snapshot.targetDurationMs ?? 0) >= 15 * 60_000))
+    ) {
+      this.milestone75Triggered = true;
+      cues.push('MILESTONE_75');
+    }
+    if (
       snapshot.type === 'distance' &&
       snapshot.targetDistanceMeters !== null &&
       snapshot.targetDistanceMeters >= 1000 &&
@@ -469,11 +498,13 @@ export class GoalCoachTracker {
       !this.finalKickTriggered
     ) {
       this.finalKickTriggered = true;
+      this.milestone75Triggered = true;
       cues.push('FINAL_KICK');
     }
     if (snapshot.goalReached && !this.goalTriggered) {
       this.goalTriggered = true;
       this.halfwayTriggered = true;
+      this.milestone75Triggered = true;
       this.finalKickTriggered = true;
       cues.push('GOAL_COMPLETED');
     }

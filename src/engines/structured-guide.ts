@@ -54,6 +54,7 @@ export type StructuredCue =
       round: number;
       durationSec: number;
       distanceTargetMeters?: number;
+      isFinalRound?: boolean;
     }
   | { type: 'TEMPO_PACE_CHECK'; zone: Exclude<TempoPaceZone, null>; targetPaceSecPerKm: number }
   | { type: 'GUIDE_COMPLETE' };
@@ -255,12 +256,17 @@ export class StructuredWorkoutEngine {
 
         if (this.stepIndex < this.steps.length) {
           const next = this.steps[this.stepIndex];
+          const isFinalRound =
+            next.phase === INTERVAL_PHASES.WORK &&
+            this.targetRounds >= 2 &&
+            next.round === this.targetRounds;
           cues.push({
             type: 'PHASE_SWITCH',
             phase: next.phase,
             round: next.round,
             durationSec: next.durationSec,
             distanceTargetMeters: next.distanceTargetMeters,
+            ...(isFinalRound ? { isFinalRound: true } : {}),
           });
         } else {
           this.active = false;
@@ -356,12 +362,17 @@ export class StructuredWorkoutEngine {
 
       if (this.stepIndex < this.steps.length) {
         const next = this.steps[this.stepIndex];
+        const isFinalRound =
+          next.phase === INTERVAL_PHASES.WORK &&
+          this.targetRounds >= 2 &&
+          next.round === this.targetRounds;
         cues.push({
           type: 'PHASE_SWITCH',
           phase: next.phase,
           round: next.round,
           durationSec: next.durationSec,
           distanceTargetMeters: next.distanceTargetMeters,
+          ...(isFinalRound ? { isFinalRound: true } : {}),
         });
       } else {
         this.active = false;

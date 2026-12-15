@@ -2,6 +2,10 @@ import { calculateAveragePaceSecPerKm } from './gps-math';
 import { WORKOUT_EVENTS } from './audio-patterns';
 import { ACTIVITY_MODES, INTERVAL_PHASES, computePhaseSummaryFromSplits } from './interval-presets';
 import { computeStrategyTargetPaceForKm } from './sportwatch-coach';
+import {
+  applyContextToGuardrail,
+  type AudioCoachSessionTracker,
+} from './audio-coach-intelligence';
 import { computeVirtualPacerSnapshot } from './virtual-pacer';
 import type { StructuredCue } from './structured-guide';
 import { seedSegmentAnchor, type GpsSessionHost } from './workout-gps-handler';
@@ -120,16 +124,20 @@ export function dispatchStructuredCues(
     if (cue.type === 'COUNTDOWN_TICK') {
       audioManager.playCountdownTick(cue.step);
     } else if (cue.type === 'DISTANCE_APPROACHING') {
-      audioManager.playCountdownTick(1);
-      showBanner(
-        {
-          eventType: 'DISTANCE_APPROACHING',
-          tone: 'info',
-          title: `${cue.remainingMeters}m Left`,
-          detail: 'Prepare for the next phase.',
-        },
-        2500
-      );
+      const fb = audioManager.dispatch(WORKOUT_EVENTS.PHASE_PRE_SWITCH);
+      if (fb.visualNotice) {
+        showBanner(fb.visualNotice, 2500);
+      } else {
+        showBanner(
+          {
+            eventType: 'DISTANCE_APPROACHING',
+            tone: 'info',
+            title: `${cue.remainingMeters}m Left`,
+            detail: 'Prepare for the next phase.',
+          },
+          2500
+        );
+      }
     } else if (cue.type === 'PHASE_SWITCH') {
       const ev =
         cue.phase === INTERVAL_PHASES.WARMUP
@@ -145,6 +153,7 @@ export function dispatchStructuredCues(
         round: cue.round,
         durationSec: cue.durationSec,
         distanceTargetMeters: cue.distanceTargetMeters,
+        isFinalRound: cue.isFinalRound,
       });
       if (fb.visualNotice) showBanner(fb.visualNotice, 4000);
     } else if (cue.type === 'TEMPO_PACE_CHECK') {
@@ -317,6 +326,34 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
     }
   }
+  // Co-Pilot Time Check-In (every 5/10/15m) & Full-Tracking Periodic Form Coaching (every 12m)
+  const audioPrefs = host.audioManager.getPreferences();
+  const coachSession = (host as unknown as { coachSessionTracker?: AudioCoachSessionTracker })
+    .coachSessionTracker;
+  if (
+    coachSession &&
+    audioPrefs.coachStyle !== 'chime_only' &&
+    isActiveRunningPhase(host)
+  ) {
+    const checkIn = coachSession.evaluateTick({
+      movingTimeMs: movingMs,
+      isTimerOnly: Boolean(host.isTimerOnly),
+      checkInIntervalMinutes: audioPrefs.coPilotCheckInMinutes ?? 10,
+      formCuesEnabled: audioPrefs.formCuesEnabled !== false,
+    });
+    if (checkIn) {
+      const fb = host.audioManager.dispatch(
+        checkIn.type === 'TIME_CHECKIN'
+          ? WORKOUT_EVENTS.TIME_CHECKIN
+          : WORKOUT_EVENTS.COACH_FORM_CUE,
+        {
+          elapsedSec: checkIn.elapsedSec,
+          formCueId: checkIn.formCueId,
+        }
+      );
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+    }
+  }
   // In Co-Pilot mode (no GPS distance), trigger periodic 20s metronome rhythm check every 5 minutes
   if (
     host.isTimerOnly &&
@@ -355,14 +392,15 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       }
     }
     if (activeGuardCfg) {
-      // Relax slow guardrail threshold (+15s/km) when runner flags Hot/Humid or Tired pre-run context
-      const contextRelaxedCfg =
-        host.runContext === 'hot' || host.runContext === 'tired'
-          ? {
-              ...activeGuardCfg,
-              maxPaceSecPerKm: Math.min(900, activeGuardCfg.maxPaceSecPerKm + 15),
-            }
-          : activeGuardCfg;
+      const isUphillActive = host.elevationTracker?.isRecentUphillActive?.(nowMs) ?? false;
+      const contextRelaxedCfg = applyContextToGuardrail(activeGuardCfg, {
+        runContext: host.runContext,
+        isUphillActive,
+      });
+      if (isUphillActive && coachSession?.canEmitHillCue(nowMs)) {
+        const fbHill = host.audioManager.dispatch(WORKOUT_EVENTS.HILL_EFFORT_CUE);
+        if (fbHill.visualNotice) host.showBanner(fbHill.visualNotice, 4000);
+      }
       const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
       const guardRes = host.paceGuardrailTracker.evaluate(contextRelaxedCfg, movingMs, curPace, {
         suppressSlow: host.uiPreferences.experienceLevel === 'beginner',
@@ -398,9 +436,11 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       const ev =
         cue === 'HALFWAY_TURNAROUND'
           ? WORKOUT_EVENTS.HALFWAY_TURNAROUND
-          : cue === 'FINAL_KICK'
-            ? WORKOUT_EVENTS.FINAL_KICK
-            : WORKOUT_EVENTS.GOAL_COMPLETED;
+          : cue === 'MILESTONE_75'
+            ? WORKOUT_EVENTS.MILESTONE_75
+            : cue === 'FINAL_KICK'
+              ? WORKOUT_EVENTS.FINAL_KICK
+              : WORKOUT_EVENTS.GOAL_COMPLETED;
       const fb = host.audioManager.dispatch(ev, { goalLabel: goalRes.snapshot?.label ?? null });
       if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
     }

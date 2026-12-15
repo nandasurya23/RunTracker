@@ -62,6 +62,8 @@ export class AudioHapticManager {
     splitCueMeters: 1000,
     twsMode: 'with_music',
     coachVolume: 'normal',
+    coPilotCheckInMinutes: 10,
+    formCuesEnabled: true,
   };
   private capabilities: InternalCapabilities;
 
@@ -187,6 +189,17 @@ export class AudioHapticManager {
         nextPrefs.coachVolume === 'boost' || nextPrefs.coachVolume === 'normal'
           ? nextPrefs.coachVolume
           : this.preferences.coachVolume ?? 'normal',
+      coPilotCheckInMinutes:
+        nextPrefs.coPilotCheckInMinutes === 0 ||
+        nextPrefs.coPilotCheckInMinutes === 5 ||
+        nextPrefs.coPilotCheckInMinutes === 10 ||
+        nextPrefs.coPilotCheckInMinutes === 15
+          ? nextPrefs.coPilotCheckInMinutes
+          : this.preferences.coPilotCheckInMinutes ?? 10,
+      formCuesEnabled:
+        typeof nextPrefs.formCuesEnabled === 'boolean'
+          ? nextPrefs.formCuesEnabled
+          : this.preferences.formCuesEnabled ?? true,
     };
     const isBoost = this.preferences.coachVolume === 'boost';
     this.voicePack.setVolumeMultiplier(isBoost ? 1.5 : 1.05);

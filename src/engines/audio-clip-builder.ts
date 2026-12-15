@@ -151,6 +151,7 @@ export function buildEventClipIds(
       if (payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase) {
         out.push(payload.initialPhase === 'walk' ? 'ev_walk' : 'ev_run');
         out.push(...buildDurationClipIds(payload.durationSec || 60));
+        out.push('arc_start_runwalk');
       } else if (
         (payload.activityMode === ACTIVITY_MODES.INTERVAL ||
           payload.activityMode === ACTIVITY_MODES.TEMPO) &&
@@ -164,6 +165,11 @@ export function buildEventClipIds(
         } else if (payload.durationSec && payload.durationSec > 0) {
           out.push(...buildDurationClipIds(payload.durationSec));
         }
+        out.push(
+          payload.activityMode === ACTIVITY_MODES.TEMPO ? 'arc_start_tempo' : 'arc_start_interval'
+        );
+      } else {
+        out.push('arc_start_easy');
       }
       return out;
     }
@@ -174,7 +180,15 @@ export function buildEventClipIds(
       if (paceClips.length > 0) {
         out.push('ev_pace', ...paceClips);
       }
-      if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
+      if (payload.raceStrategyCue) {
+        out.push(payload.raceStrategyCue);
+      } else if (payload.splitTrend === 'negative') {
+        out.push('coach_split_negative');
+      } else if (payload.splitTrend === 'steady') {
+        out.push('coach_split_steady');
+      } else if (payload.splitTrend === 'drift') {
+        out.push('coach_split_drift');
+      } else if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
         if (payload.splitDeltaSec <= -4) out.push('ev_faster');
         else if (payload.splitDeltaSec >= 4) out.push('ev_slower');
       }
@@ -211,6 +225,7 @@ export function buildEventClipIds(
       if (avgClips.length > 0) {
         out.push('ev_avg_pace', ...avgClips);
       }
+      out.push('arc_finish_cooldown');
       return out;
     }
     case WORKOUT_EVENTS.PHASE_RUN:
@@ -225,7 +240,9 @@ export function buildEventClipIds(
     case WORKOUT_EVENTS.PHASE_WARMUP:
       return ['ev_warmup', ...buildDurationClipIds(payload.durationSec || 180)];
     case WORKOUT_EVENTS.PHASE_WORK: {
-      const out = ['ev_round', ...buildNumberClipIds(payload.round ?? 1), 'ev_work'];
+      const out = payload.isFinalRound
+        ? ['ev_last_round', 'ev_work']
+        : ['ev_round', ...buildNumberClipIds(payload.round ?? 1), 'ev_work'];
       if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
         out.push(...buildDistanceMetersClipIds(payload.distanceTargetMeters));
       } else {
@@ -261,7 +278,22 @@ export function buildEventClipIds(
     case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
       return ['ev_too_slow'];
     case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
-      return ['ev_halfway'];
+      return payload.goalLabel?.toLowerCase().includes('min') || payload.elapsedSec
+        ? ['ev_halfway_time']
+        : ['ev_halfway'];
+    case WORKOUT_EVENTS.TIME_CHECKIN: {
+      const out: string[] = ['ev_time_elapsed', ...buildDurationClipIds(payload.elapsedSec || 600)];
+      if (payload.formCueId) out.push(payload.formCueId);
+      return out;
+    }
+    case WORKOUT_EVENTS.COACH_FORM_CUE:
+      return payload.formCueId ? [payload.formCueId] : ['coach_relax_shoulders'];
+    case WORKOUT_EVENTS.PHASE_PRE_SWITCH:
+      return ['ev_get_ready'];
+    case WORKOUT_EVENTS.HILL_EFFORT_CUE:
+      return ['coach_hill_effort'];
+    case WORKOUT_EVENTS.MILESTONE_75:
+      return ['arc_milestone_75'];
     case WORKOUT_EVENTS.FINAL_KICK:
       return ['ev_final_kick'];
     case WORKOUT_EVENTS.GOAL_COMPLETED:

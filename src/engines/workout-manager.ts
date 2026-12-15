@@ -7,6 +7,7 @@ import {
   ACCURACY_LEVELS, DEFAULT_GPS_CONFIG, GPS_ERROR_CODES, GpsTrackProcessor, GpsWatcher, getGpsConfigForMode,
 } from './gps-engine';
 import { AudioHapticManager, WORKOUT_EVENTS } from './audio-manager';
+import { AudioCoachSessionTracker } from './audio-coach-intelligence';
 import { StorageManager } from './storage-manager';
 import { StepCounterEngine } from './step-counter';
 import {
@@ -153,6 +154,7 @@ export class WorkoutManager {
   phaseSummary: PhaseSummary | null = null;
   lastLapBoundaryMovingMs = 0;
   lastBreathCheckIndex = 0;
+  coachSessionTracker = new AudioCoachSessionTracker();
   private notesFlushTimerId: ReturnType<typeof setTimeout> | null = null;
   effortRating: EffortRating = null;
   bodyFeel: BodyFeelRating = null;
@@ -238,6 +240,7 @@ export class WorkoutManager {
     this.structuredGuide.reset();
     this.elevationTracker.reset();
     this.paceGuardrailTracker.reset();
+    this.coachSessionTracker.reset();
     this.goalCoachTracker.reset();
     this.audioManager.stopMetronome?.();
     this.stepCounter.stopAndReset();

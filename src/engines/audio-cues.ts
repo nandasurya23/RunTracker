@@ -314,7 +314,31 @@ export function buildSpeechText(
         : isId
           ? `Kilometer ${km} selesai.`
           : `Kilometer ${km} completed.`;
-      if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
+      if (payload.raceStrategyCue === 'coach_start_easy') {
+        base += isId
+          ? ' Awal santai dulu, jangan terpancing ngebut.'
+          : " Start easy, don't go out too fast.";
+      } else if (payload.raceStrategyCue === 'coach_push_phase') {
+        base += isId
+          ? ' Waktunya naikkan pace secara bertahap.'
+          : ' Time to gradually pick up the pace.';
+      } else if (payload.raceStrategyCue === 'coach_strong_finish') {
+        base += isId
+          ? ' Sedikit lagi, tuntaskan dengan kuat.'
+          : ' Almost there, finish strong.';
+      } else if (payload.splitTrend === 'negative') {
+        base += isId
+          ? ' Lebih cepat dari kilometer sebelumnya, mantap.'
+          : ' Negative split, nicely done.';
+      } else if (payload.splitTrend === 'steady') {
+        base += isId
+          ? ' Pace sangat stabil, pertahankan.'
+          : ' Very steady pace, hold it.';
+      } else if (payload.splitTrend === 'drift') {
+        base += isId
+          ? ' Pace mulai melambat, fokus jaga irama.'
+          : ' Pace is drifting, focus on your rhythm.';
+      } else if (typeof payload.splitDeltaSec === 'number' && Number.isFinite(payload.splitDeltaSec)) {
         if (payload.splitDeltaSec <= -4) {
           base += isId
             ? ` ${Math.abs(Math.round(payload.splitDeltaSec))} detik lebih cepat dari kilometer sebelumnya.`
@@ -354,6 +378,39 @@ export function buildSpeechText(
           ? `Sesi selesai. Total jarak, ${distKm} ${unit}.`
           : `Workout finished. Total distance, ${distKm} ${unit}.`;
     }
+    case WORKOUT_EVENTS.TIME_CHECKIN: {
+      const formMap: Record<string, [string, string]> = {
+        coach_relax_shoulders: ['Relax your shoulders and hands.', 'Rilekskan bahu dan tanganmu.'],
+        coach_cadence_light: ['Keep your steps light and quick.', 'Jaga langkah tetap ringan dan cepat.'],
+        coach_posture_tall: ['Run tall, eyes forward.', 'Tegakkan badan, pandangan lurus ke depan.'],
+        coach_talk_test: ['Check your breathing, keep it conversational.', 'Cek napasmu, pastikan masih bisa bicara santai.'],
+        coach_steady_rhythm: ['Great rhythm, keep it steady.', 'Ritme bagus, jaga tetap konsisten.'],
+      };
+      const pair = formMap[payload.formCueId || 'coach_talk_test'] || formMap.coach_talk_test;
+      const elapsedText = dur(payload.elapsedSec || 600);
+      return isId ? `Waktu berjalan ${elapsedText}. ${pair[1]}` : `Time elapsed, ${elapsedText}. ${pair[0]}`;
+    }
+    case WORKOUT_EVENTS.COACH_FORM_CUE: {
+      const formMap: Record<string, [string, string]> = {
+        coach_relax_shoulders: ['Relax your shoulders and hands.', 'Rilekskan bahu dan tanganmu.'],
+        coach_cadence_light: ['Keep your steps light and quick.', 'Jaga langkah tetap ringan dan cepat.'],
+        coach_posture_tall: ['Run tall, eyes forward.', 'Tegakkan badan, pandangan lurus ke depan.'],
+        coach_talk_test: ['Check your breathing, keep it conversational.', 'Cek napasmu, pastikan masih bisa bicara santai.'],
+        coach_steady_rhythm: ['Great rhythm, keep it steady.', 'Ritme bagus, jaga tetap konsisten.'],
+      };
+      const pair = formMap[payload.formCueId || 'coach_relax_shoulders'] || formMap.coach_relax_shoulders;
+      return isId ? pair[1] : pair[0];
+    }
+    case WORKOUT_EVENTS.PHASE_PRE_SWITCH:
+      return isId ? 'Bersiap.' : 'Get ready.';
+    case WORKOUT_EVENTS.HILL_EFFORT_CUE:
+      return isId
+        ? 'Tanjakan terdeteksi, fokus pada usaha bukan pace.'
+        : 'Uphill detected, focus on effort not pace.';
+    case WORKOUT_EVENTS.MILESTONE_75:
+      return isId
+        ? 'Tiga perempat selesai, jaga postur dan langkahmu.'
+        : 'Three quarters done, hold your form and posture.';
     default:
       return '';
   }
@@ -442,6 +499,10 @@ export function buildLiveStatusSpeech(
   return { speech, detail: paceShort ? `${distKm} km • ${paceShort} /km` : `${distKm} km` };
 }
 
+/**
+ * Synthesizes a warm harmonic bell/marimba chime (fundamental sine + soft 2nd-harmonic
+ * triangle overtone with faster natural decay) so cues feel crisp and premium on TWS earbuds.
+ */
 export function playOscillatorNotes(
   audioCtx: AudioContext,
   notes: readonly AudioNote[],
@@ -450,19 +511,18 @@ export function playOscillatorNotes(
   const now = audioCtx.currentTime;
   const safeMult = Number.isFinite(gainMultiplier) && gainMultiplier > 0 ? gainMultiplier : 1;
   for (const note of notes) {
-    const osc = audioCtx.createOscillator();
-    const gainNode = audioCtx.createGain();
     const startAt = now + note.delaySec;
     const stopAt = startAt + note.durationSec;
     const targetGain = Math.max(0.001, Math.min(0.65, note.gain * safeMult));
 
+    // Fundamental warm sine body
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(note.freq, startAt);
-
     gainNode.gain.setValueAtTime(0.0001, startAt);
-    gainNode.gain.exponentialRampToValueAtTime(targetGain, startAt + 0.015);
-    gainNode.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-
+    gainNode.gain.exponentialRampToValueAtTime(targetGain, startAt + 0.012);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, stopAt + 0.03);
     osc.connect(gainNode);
     gainNode.connect(audioCtx.destination);
     osc.onended = () => {
@@ -473,8 +533,35 @@ export function playOscillatorNotes(
         // Ignore disconnect errors
       }
     };
-
     osc.start(startAt);
-    osc.stop(stopAt + 0.02);
+    osc.stop(stopAt + 0.04);
+
+    // Subtle 2nd harmonic overtone (shimmering bell/marimba attack, decays faster)
+    const harmonicFreq = note.freq * 2;
+    if (harmonicFreq <= 4200) {
+      const overtone = audioCtx.createOscillator();
+      const overtoneGain = audioCtx.createGain();
+      const overtoneStop = startAt + Math.max(0.035, note.durationSec * 0.58);
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(harmonicFreq, startAt);
+      overtoneGain.gain.setValueAtTime(0.0001, startAt);
+      overtoneGain.gain.exponentialRampToValueAtTime(
+        Math.max(0.0008, targetGain * 0.16),
+        startAt + 0.008
+      );
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, overtoneStop);
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(audioCtx.destination);
+      overtone.onended = () => {
+        try {
+          overtone.disconnect();
+          overtoneGain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
+      overtone.start(startAt);
+      overtone.stop(overtoneStop + 0.015);
+    }
   }
 }
