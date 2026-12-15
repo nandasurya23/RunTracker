@@ -96,7 +96,7 @@ export function evaluateSplitPacingVerdict(
   const avgSecond = secondHalf.reduce((s, l) => s + l.splitPaceSecPerKm, 0) / secondHalf.length;
   const diff = avgSecond - avgFirst; // negative = 2nd half faster
 
-  if (diff <= -2) return 'negative_split';
+  if (diff <= -4) return 'negative_split';
   if (Math.abs(diff) <= 5) return 'even_pacing';
   return 'positive_split';
 }

@@ -180,7 +180,7 @@ export function RunWalkSheet({
             <div className="setting-title">{tr('Walk Interval', 'Durasi Jalan')}</div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
-                <span>Min</span>
+                <span>{tr('Min', 'Mnt')}</span>
                 <NumericStepperInput
                   value={walkMin}
                   min={0}
@@ -218,7 +218,7 @@ export function RunWalkSheet({
             </div>
             <div className="rw-time-inputs">
               <div className="rw-input-pair">
-                <span>Min</span>
+                <span>{tr('Min', 'Mnt')}</span>
                 <NumericStepperInput
                   value={coolMin}
                   min={0}

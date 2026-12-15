@@ -18,6 +18,7 @@ import {
   getModeLabel,
 } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
+import { GlossaryHint } from '@/components/GlossaryHint';
 
 interface MetricsGridProps {
   snap: WorkoutSnapshot;
@@ -114,8 +115,8 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
             <button
               type="button"
               className="hero-micro-btn"
-              aria-label="Announce current distance and pace"
-              title="Tap to Announce Status"
+              aria-label={tr('Announce current distance and pace', 'Umumkan jarak dan pace saat ini')}
+              title={tr('Tap to Announce Status', 'Ketuk untuk Info Suara')}
               hidden={!hasSession}
               onClick={() => manager.announceLiveStatus()}
             >
@@ -124,8 +125,8 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
             <button
               type="button"
               className="hero-micro-btn"
-              aria-label="Toggle Focus Metrics mode"
-              title="Hide / Show Map"
+              aria-label={tr('Toggle Focus Metrics mode', 'Sembunyikan / Tampilkan Peta')}
+              title={tr('Hide / Show Map', 'Sembunyikan / Tampilkan Peta')}
               onClick={() =>
                 void manager.updatePreferences({ focusMetricsMode: !isFocusMetrics })
               }
@@ -164,7 +165,11 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
                   <span>Pacer {formatPaceShort(snap.virtualPacerStatus.targetPaceSecPerKm)}/km</span>
                 </span>
                 <strong className="pacer-live-delta tabular-nums">
-                  {snap.virtualPacerStatus.label}
+                  {snap.virtualPacerStatus.status === 'on_target'
+                    ? tr('On Target', 'Pas Target')
+                    : snap.virtualPacerStatus.status === 'ahead'
+                      ? `${snap.virtualPacerStatus.label.replace('Ahead', tr('Ahead', 'Depan'))}`
+                      : `${snap.virtualPacerStatus.label.replace('Behind', tr('Behind', 'Tertinggal'))}`}
                 </strong>
               </div>
             )}
@@ -222,7 +227,10 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
       <div className="secondary-grid">
         <div className="metric-cell">
           <div className="metric-label-row">
-            <span className="metric-label">{tr('CURRENT PACE', 'PACE SAAT INI')}</span>
+            <span className="metric-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+              <span>{tr('CURRENT PACE', 'PACE SAAT INI')}</span>
+              <GlossaryHint term="pace" hidden={snap.uiPreferences?.experienceLevel === 'pro'} />
+            </span>
             {isWalkMode && snap.currentSpeedKmh !== null && snap.currentSpeedKmh !== undefined && (
               <span className="metric-subhint tabular-nums">
                 {formatSpeedKmh(snap.currentSpeedKmh)} km/h
@@ -272,7 +280,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
           <div className="metric-label-row">
             <span className="metric-label">{tr('ELAPSED', 'TOTAL WAKTU')}</span>
             <span className="metric-subhint" hidden={!isPaused}>
-              {tr('Running', 'Berjalan')}
+              {tr('Incl. pause', 'Termasuk jeda')}
             </span>
           </div>
           <div className="metric-value-row">

@@ -96,15 +96,34 @@ function ModeAndIntervalControlsBase({
         ? `${tr('Round', 'Ronde')} ${guide.round} / ${guide.targetRounds}`
         : `${tr('Round', 'Ronde')} ${guide.round}`;
 
+    const locPhase = (p: string) => {
+      switch (p) {
+        case INTERVAL_PHASES.RUN:
+          return tr('RUN', 'LARI');
+        case INTERVAL_PHASES.WALK:
+          return tr('WALK', 'JALAN');
+        case INTERVAL_PHASES.COOLDOWN:
+          return tr('COOL DOWN', 'PENDINGINAN');
+        case INTERVAL_PHASES.WARMUP:
+          return tr('WARM UP', 'PEMANASAN');
+        case INTERVAL_PHASES.WORK:
+          return tr('WORK', 'KERJA');
+        case INTERVAL_PHASES.RECOVERY:
+          return tr('RECOVERY', 'PEMULIHAN');
+        case INTERVAL_PHASES.TEMPO:
+          return 'TEMPO';
+        default:
+          return String(p).toUpperCase();
+      }
+    };
+
     if (guide.nextPhase === INTERVAL_PHASES.COMPLETE) {
       nextLabelText =
         phase === INTERVAL_PHASES.COMPLETE
           ? tr('Ready to finish', 'Siap selesai')
           : tr('Final stretch', 'Tahap akhir');
-    } else if (guide.nextPhase === INTERVAL_PHASES.COOLDOWN) {
-      nextLabelText = `${tr('Next: COOL', 'Lanjut: COOL')} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
     } else {
-      nextLabelText = `${tr('Next:', 'Lanjut:')} ${String(guide.nextPhase).toUpperCase()} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
+      nextLabelText = `${tr('Next:', 'Lanjut:')} ${locPhase(String(guide.nextPhase))} ${formatDurationCompact(guide.nextPhaseDurationSec)}`;
     }
 
     if (phase === INTERVAL_PHASES.COMPLETE) {
@@ -193,7 +212,7 @@ function ModeAndIntervalControlsBase({
             {snap.workoutGoal.type === 'distance'
               ? `${snap.workoutGoal.targetDistanceKm} km`
               : snap.workoutGoal.type === 'time'
-                ? `${snap.workoutGoal.targetDurationMin}m`
+                ? `${snap.workoutGoal.targetDurationMin} ${tr('min', 'mnt')}`
                 : tr('Goal', 'Target')}
           </span>
         </button>
@@ -281,10 +300,23 @@ function ModeAndIntervalControlsBase({
               }
             >
               <i className="ri-drop-line" aria-hidden="true" />
-              <span>{tr('+ Drink 15m', '+ Minum 15m')}</span>
+              <span>{tr('+ Drink 15min', '+ Minum 15mnt')}</span>
             </button>
           )}
       </section>
+      {isPreRun && (snap.runContext === 'hot' || snap.runContext === 'tired') && (
+        <div className="mode-setup-summary" style={{ marginTop: -2, marginBottom: 4 }}>
+          {snap.runContext === 'hot'
+            ? tr(
+                'Hot mode active: pace zone relaxed +15s/km & heat-adjusted feedback.',
+                'Mode Panas aktif: zona pace dilonggarkan +15 dtk/km & catatan disesuaikan.'
+              )
+            : tr(
+                'Tired mode active: pace zone relaxed +15s/km & gentler feedback.',
+                'Mode Lelah aktif: zona pace dilonggarkan +15 dtk/km & catatan lebih ringan.'
+              )}
+        </div>
+      )}
 
       <section
         className="mode-setup-strip"
@@ -298,7 +330,7 @@ function ModeAndIntervalControlsBase({
             aria-pressed={rwCfg.presetId === '1_1'}
             onClick={() => void manager.updateRunWalkConfig(RUN_WALK_PRESETS['1_1'])}
           >
-            1m/1m
+            1/1 {tr('min', 'mnt')}
           </button>
           <button
             type="button"
@@ -306,7 +338,7 @@ function ModeAndIntervalControlsBase({
             aria-pressed={rwCfg.presetId === '2_1'}
             onClick={() => void manager.updateRunWalkConfig(RUN_WALK_PRESETS['2_1'])}
           >
-            2m/1m
+            2/1 {tr('min', 'mnt')}
           </button>
           <button
             type="button"
@@ -314,7 +346,7 @@ function ModeAndIntervalControlsBase({
             aria-pressed={rwCfg.presetId === '3_1'}
             onClick={() => void manager.updateRunWalkConfig(RUN_WALK_PRESETS['3_1'])}
           >
-            3m/1m
+            3/1 {tr('min', 'mnt')}
           </button>
           <button
             type="button"
@@ -322,7 +354,7 @@ function ModeAndIntervalControlsBase({
             aria-pressed={rwCfg.presetId === '5_1'}
             onClick={() => void manager.updateRunWalkConfig(RUN_WALK_PRESETS['5_1'])}
           >
-            5m/1m
+            5/1 {tr('min', 'mnt')}
           </button>
           <button
             type="button"
@@ -331,7 +363,7 @@ function ModeAndIntervalControlsBase({
             onClick={onOpenRunWalkSheet}
           >
             <i className="ri-sliders-horizontal-line" aria-hidden="true" />
-            <span>Custom</span>
+            <span>{tr('Custom', 'Kustom')}</span>
           </button>
         </div>
         <div className="mode-setup-summary tabular-nums">
@@ -354,14 +386,14 @@ function ModeAndIntervalControlsBase({
                   walkDurationSec: rwProgression.recommendedStage.walkDurationSec,
                   targetRounds: rwProgression.recommendedStage.targetRounds,
                   cooldownDurationSec: rwProgression.recommendedStage.cooldownDurationSec,
-                  startWith: rwProgression.recommendedStage.stage <= 3 ? 'walk' : 'run',
+                  startWith: 'walk',
                 })
               }
             >
               <i className="ri-road-map-line" aria-hidden="true" />{' '}
               {tr(
-                `Next 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3)`,
-                `Lanjut 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3)`
+                `Next 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3 sessions)`,
+                `Lanjut 0→5K: ${rwProgression.recommendedStage.label} (${rwProgression.sessionsInCurrentStage + 1}/3 sesi)`
               )}
             </button>
           </div>
@@ -403,11 +435,11 @@ function ModeAndIntervalControlsBase({
             </>
           ) : (
             <>
-              Warm {formatDurationCompact(ivCfg.warmupDurationSec)} •{' '}
+              {tr('Warm', 'Pemanasan')} {formatDurationCompact(ivCfg.warmupDurationSec)} •{' '}
               {ivCfg.unit === 'distance'
-                ? `Work ${ivCfg.workDistanceMeters ?? 400}m / Rec ${ivCfg.recoveryDistanceMeters ?? 200}m`
-                : `Work ${formatDurationCompact(ivCfg.workDurationSec)} / Rec ${formatDurationCompact(ivCfg.recoveryDurationSec)}`}{' '}
-              × {ivCfg.targetRounds} • Cool {formatDurationCompact(ivCfg.cooldownDurationSec)}
+                ? `${tr('Work', 'Kerja')} ${ivCfg.workDistanceMeters ?? 400}m / ${tr('Rec', 'Pulih')} ${ivCfg.recoveryDistanceMeters ?? 200}m`
+                : `${tr('Work', 'Kerja')} ${formatDurationCompact(ivCfg.workDurationSec)} / ${tr('Rec', 'Pulih')} ${formatDurationCompact(ivCfg.recoveryDurationSec)}`}{' '}
+              × {ivCfg.targetRounds} • {tr('Cool', 'Pendinginan')} {formatDurationCompact(ivCfg.cooldownDurationSec)}
             </>
           )}
         </div>
@@ -441,9 +473,9 @@ function ModeAndIntervalControlsBase({
           </button>
         </div>
         <div className="mode-setup-summary tabular-nums">
-          Warm {formatDurationCompact(tpCfg.warmupDurationSec)} • Tempo{' '}
+          {tr('Warm', 'Pemanasan')} {formatDurationCompact(tpCfg.warmupDurationSec)} • Tempo{' '}
           {formatDurationCompact(tpCfg.tempoDurationSec)} @{' '}
-          {formatPaceShort(tpCfg.targetPaceSecPerKm)}/km • Cool{' '}
+          {formatPaceShort(tpCfg.targetPaceSecPerKm)}/km • {tr('Cool', 'Pendinginan')}{' '}
           {formatDurationCompact(tpCfg.cooldownDurationSec)}
         </div>
       </section>
@@ -466,7 +498,7 @@ function ModeAndIntervalControlsBase({
             onClick={() => manager.triggerCooldownNow()}
           >
             <i className="ri-windy-line" aria-hidden="true" />
-            <span>Cool Down</span>
+            <span>{tr('Cool Down', 'Pendinginan')}</span>
           </button>
         </div>
         <div className="interval-guide-middle">
@@ -509,14 +541,24 @@ function ModeAndIntervalControlsBase({
                       : 'phase-badge-run'
                 }`}
               >
-                {structured.phase.toUpperCase()}
+                {structured.phase === INTERVAL_PHASES.WARMUP
+                  ? tr('WARM UP', 'PEMANASAN')
+                  : structured.phase === INTERVAL_PHASES.WORK
+                    ? tr('WORK', 'KERJA')
+                    : structured.phase === INTERVAL_PHASES.RECOVERY
+                      ? tr('RECOVERY', 'PEMULIHAN')
+                      : structured.phase === INTERVAL_PHASES.COOLDOWN
+                        ? tr('COOL DOWN', 'PENDINGINAN')
+                        : structured.phase === INTERVAL_PHASES.COMPLETE
+                          ? tr('COMPLETE', 'SELESAI')
+                          : 'TEMPO'}
               </span>
               <span className="interval-round-label tabular-nums">
                 {structured.mode === ACTIVITY_MODES.TEMPO && structured.targetPaceSecPerKm
                   ? `Target ${formatPaceShort(structured.targetPaceSecPerKm)} /km`
                   : structured.round > 0
-                    ? `Round ${structured.round} / ${structured.targetRounds}`
-                    : 'Warm-Up'}
+                    ? `${tr('Round', 'Ronde')} ${structured.round} / ${structured.targetRounds}`
+                    : tr('Warm-Up', 'Pemanasan')}
               </span>
             </div>
             {structured.tempoZone && (
@@ -542,14 +584,30 @@ function ModeAndIntervalControlsBase({
                   : structured.nextPhase === INTERVAL_PHASES.COMPLETE
                     ? tr('Final stretch', 'Tahap akhir')
                     : structured.nextPhaseDistanceMeters && structured.nextPhaseDistanceMeters > 0
-                      ? `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${structured.nextPhaseDistanceMeters}m`
-                      : `${tr('Next:', 'Lanjut:')} ${structured.nextPhase.toUpperCase()} ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
+                      ? `${tr('Next:', 'Lanjut:')} ${
+                          structured.nextPhase === INTERVAL_PHASES.WORK
+                            ? tr('WORK', 'KERJA')
+                            : structured.nextPhase === INTERVAL_PHASES.RECOVERY
+                              ? tr('RECOVERY', 'PEMULIHAN')
+                              : structured.nextPhase === INTERVAL_PHASES.COOLDOWN
+                                ? tr('COOL DOWN', 'PENDINGINAN')
+                                : structured.nextPhase.toUpperCase()
+                        } ${structured.nextPhaseDistanceMeters}m`
+                      : `${tr('Next:', 'Lanjut:')} ${
+                          structured.nextPhase === INTERVAL_PHASES.WORK
+                            ? tr('WORK', 'KERJA')
+                            : structured.nextPhase === INTERVAL_PHASES.RECOVERY
+                              ? tr('RECOVERY', 'PEMULIHAN')
+                              : structured.nextPhase === INTERVAL_PHASES.COOLDOWN
+                                ? tr('COOL DOWN', 'PENDINGINAN')
+                                : structured.nextPhase.toUpperCase()
+                        } ${formatDurationCompact(structured.nextPhaseDurationSec)}`}
               </span>
               <span className="interval-phase-cue">
                 {structured.phase === INTERVAL_PHASES.COMPLETE
                   ? tr('All done! Hold finish to save.', 'Selesai! Tahan selesai untuk simpan.')
                   : structured.phase === INTERVAL_PHASES.WORK
-                    ? tr('Push hard — stay strong!', 'Pacu kuat — tetap fokus!')
+                    ? tr('Controlled fast pace — stay strong!', 'Pace cepat terkontrol — tetap fokus!')
                     : structured.phase === INTERVAL_PHASES.RECOVERY
                       ? tr('Easy jog to recover', 'Jogging santai untuk pulih')
                       : structured.phase === INTERVAL_PHASES.TEMPO

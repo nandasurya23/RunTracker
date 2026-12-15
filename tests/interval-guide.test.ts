@@ -192,7 +192,7 @@ describe('IntervalGuideEngine state machine', () => {
   });
 
   it('tracks beginner 0-to-5K Run-Walk progression ladder every 3 comfortable sessions', () => {
-    expect(BEGINNER_5K_LADDER).toHaveLength(6);
+    expect(BEGINNER_5K_LADDER).toHaveLength(8);
     expect(computeRunWalkProgression([]).recommendedStage.stage).toBe(1);
 
     const sessions = [
@@ -225,5 +225,14 @@ describe('IntervalGuideEngine state machine', () => {
     const painProg = computeRunWalkProgression(painSessions, now);
     expect(painProg.recommendedStage.stage).toBe(1);
     expect(painProg.sessionsInCurrentStage).toBe(0);
+
+    // 21 comfortable sessions at 3x/week over 49 days must reach Stage 8 (25min Continuous graduation)
+    const sevenWeekSessions = Array.from({ length: 21 }, (_, i) => ({
+      activityMode: 'run_walk',
+      startedAtMs: now - (49 - Math.floor(i * 2.2)) * dayMs,
+      movingTimeMs: 2100_000,
+      effortRating: 'easy',
+    }));
+    expect(computeRunWalkProgression(sevenWeekSessions, now).recommendedStage.stage).toBe(8);
   });
 });

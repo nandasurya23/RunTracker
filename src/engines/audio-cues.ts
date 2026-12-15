@@ -234,12 +234,12 @@ export function buildSpeechText(
             ? `${payload.distanceTargetMeters / 1000} ${isId ? 'kilometer' : `kilometer${payload.distanceTargetMeters === 1000 ? '' : 's'}`}`
             : `${Math.round(payload.distanceTargetMeters)} ${isId ? 'meter' : 'meters'}`;
         return isId
-          ? `Interval ${payload.round ?? 1}. Lari cepat ${distStr}!`
-          : `Interval ${payload.round ?? 1}. Push hard for ${distStr}!`;
+          ? `Interval ${payload.round ?? 1}. Pace cepat terkontrol ${distStr}!`
+          : `Interval ${payload.round ?? 1}. Controlled fast pace for ${distStr}!`;
       }
       return isId
-        ? `Interval ${payload.round ?? 1}. Lari cepat ${dur(payload.durationSec || 60)}!`
-        : `Interval ${payload.round ?? 1}. Push hard for ${dur(payload.durationSec || 60)}!`;
+        ? `Interval ${payload.round ?? 1}. Pace cepat terkontrol ${dur(payload.durationSec || 60)}!`
+        : `Interval ${payload.round ?? 1}. Controlled fast pace for ${dur(payload.durationSec || 60)}!`;
     }
     case WORKOUT_EVENTS.PHASE_RECOVERY: {
       if (payload.distanceTargetMeters && payload.distanceTargetMeters > 0) {
@@ -293,9 +293,13 @@ export function buildSpeechText(
     case WORKOUT_EVENTS.PACE_GUARDRAIL_SLOW:
       return isId ? 'Terlalu pelan. Sedikit percepat langkahmu.' : 'Too slow. Pick up your pace slightly.';
     case WORKOUT_EVENTS.HALFWAY_TURNAROUND:
-      return isId ? 'Setengah jalan tercapai. Waktunya putar balik.' : 'Halfway there. Time to turn around.';
+      return isId
+        ? 'Setengah perjalanan tercapai. Putar balik jika rute pulang-pergi.'
+        : 'Halfway there. Turn around if on an out-and-back route.';
     case WORKOUT_EVENTS.FINAL_KICK:
-      return isId ? 'Tersisa dua ratus meter. Finis kuat!' : 'Two hundred meters left. Strong finish!';
+      return isId
+        ? 'Tersisa dua ratus meter. Tuntaskan dengan mulus!'
+        : 'Two hundred meters left. Finish smoothly!';
     case WORKOUT_EVENTS.GOAL_COMPLETED:
       return payload.goalLabel
         ? isId

@@ -64,6 +64,8 @@ export function RouteBuilderModal({
   const snapping = snappingCount > 0;
   const [savedListOpen, setSavedListOpen] = useState(false);
   const [savedRoutes, setSavedRoutes] = useState<SavedCustomRoute[]>([]);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const routeGenRef = useRef(0);
   const activeSnapAbortRef = useRef<Set<AbortController>>(new Set());
@@ -384,21 +386,27 @@ export function RouteBuilderModal({
         <div className="route-fs-controls">
           <button
             type="button"
-            className={`icon-btn icon-btn-sm${toolMode === 'draw' ? ' rb-tool-active' : ''}`}
-            aria-label={tr('Draw or Pan mode', 'Mode gambar atau geser')}
-            title={toolMode === 'draw' ? tr('Draw Mode', 'Mode Gambar') : tr('Pan Only', 'Mode Geser')}
-            onClick={() => setToolMode((m) => (m === 'draw' ? 'pan' : 'draw'))}
+            className="icon-btn icon-btn-sm"
+            aria-label={tr('Zoom in', 'Perbesar peta')}
+            onClick={() => rendererRef.current?.zoomIn()}
           >
-            <i className={toolMode === 'draw' ? 'ri-pencil-line' : 'ri-drag-move-2-line'} aria-hidden="true" />
-          </button>
-          <button type="button" className="icon-btn icon-btn-sm" aria-label="Zoom in" onClick={() => rendererRef.current?.zoomIn()}>
             <i className="ri-add-line" aria-hidden="true" />
           </button>
-          <button type="button" className="icon-btn icon-btn-sm" aria-label="Zoom out" onClick={() => rendererRef.current?.zoomOut()}>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label={tr('Zoom out', 'Perkecil peta')}
+            onClick={() => rendererRef.current?.zoomOut()}
+          >
             <i className="ri-subtract-line" aria-hidden="true" />
           </button>
           {hasValidRoute && (
-            <button type="button" className="icon-btn icon-btn-sm" aria-label="Fit route" onClick={() => rendererRef.current?.fitPoints(points)}>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label={tr('Fit route', 'Sesuaikan tampilan rute')}
+              onClick={() => rendererRef.current?.fitPoints(points)}
+            >
               <i className="ri-focus-3-line" aria-hidden="true" />
             </button>
           )}
@@ -419,7 +427,12 @@ export function RouteBuilderModal({
           <div className="rb-saved-drawer">
             <div className="rb-saved-header">
               <strong>{tr('Saved Routes', 'Rute Tersimpan')}</strong>
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => setSavedListOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label={tr('Close saved routes', 'Tutup daftar rute tersimpan')}
+                onClick={() => setSavedListOpen(false)}
+              >
                 <i className="ri-close-line" aria-hidden="true" />
               </button>
             </div>
@@ -442,14 +455,36 @@ export function RouteBuilderModal({
                       <strong>{rt.name}</strong>
                       <span className="tabular-nums">{formatDistanceKm(rt.distanceMeters)} km</span>
                     </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn-sm"
-                      aria-label={tr('Delete route', 'Hapus rute')}
-                      onClick={() => setSavedRoutes(deleteCustomRoute(rt.id))}
-                    >
-                      <i className="ri-delete-bin-line" aria-hidden="true" />
-                    </button>
+                    {confirmDeleteId === rt.id ? (
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="chip-btn chip-btn-xs"
+                          onClick={() => {
+                            setSavedRoutes(deleteCustomRoute(rt.id));
+                            setConfirmDeleteId(null);
+                          }}
+                        >
+                          {tr('Delete', 'Hapus')}
+                        </button>
+                        <button
+                          type="button"
+                          className="chip-btn chip-btn-xs"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          {tr('Cancel', 'Batal')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn-sm"
+                        aria-label={tr('Delete route', 'Hapus rute')}
+                        onClick={() => setConfirmDeleteId(rt.id)}
+                      >
+                        <i className="ri-delete-bin-line" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -475,16 +510,28 @@ export function RouteBuilderModal({
             }}
           >
             <i className="ri-arrow-go-back-line" aria-hidden="true" />
-            <span>Undo</span>
+            <span>{tr('Undo', 'Urung')}</span>
           </button>
           <button
             type="button"
             className="rb-tool-chip"
-            aria-pressed={snapToRoad}
-            onClick={() => setSnapToRoad((v) => !v)}
+            aria-pressed={snapToRoad && isOnline}
+            onClick={() => {
+              if (!isOnline) {
+                flashMsg(tr('Offline: drawing direct lines.', 'Offline: menggambar garis lurus.'));
+                return;
+              }
+              setSnapToRoad((v) => !v);
+            }}
           >
-            <i className={snapToRoad ? 'ri-road-map-line' : 'ri-git-commit-line'} aria-hidden="true" />
-            <span>{snapToRoad ? tr('Road', 'Jalan') : tr('Direct', 'Lurus')}</span>
+            <i className={snapToRoad && isOnline ? 'ri-road-map-line' : 'ri-git-commit-line'} aria-hidden="true" />
+            <span>
+              {!isOnline
+                ? tr('Direct (Offline)', 'Lurus (Offline)')
+                : snapToRoad
+                  ? tr('Road', 'Jalan')
+                  : tr('Direct', 'Lurus')}
+            </span>
           </button>
           <button
             type="button"
@@ -516,10 +563,18 @@ export function RouteBuilderModal({
             type="button"
             className="rb-tool-chip"
             disabled={!anchor}
-            onClick={() => loadPointsIntoState([])}
+            onClick={() => {
+              if (points.length >= 2 && !confirmClear) {
+                setConfirmClear(true);
+                flashMsg(tr('Tap Clear again to erase route.', 'Ketuk Hapus sekali lagi untuk menghapus rute.'));
+                return;
+              }
+              setConfirmClear(false);
+              loadPointsIntoState([]);
+            }}
           >
             <i className="ri-delete-bin-6-line" aria-hidden="true" />
-            <span>{tr('Clear', 'Hapus')}</span>
+            <span>{confirmClear ? tr('Confirm?', 'Yakin?') : tr('Clear', 'Hapus')}</span>
           </button>
         </div>
 

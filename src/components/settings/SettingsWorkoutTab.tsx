@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import {
   PACE_GUARDRAIL_PRESETS,
   calibratePaceZonesFrom5k,
@@ -18,9 +17,11 @@ interface SettingsWorkoutTabProps {
 
 export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
   const { tr } = useI18n();
-  const [calib5kMin, setCalib5kMin] = useState(30);
-
   const uiPrefs = snap.uiPreferences;
+  const calib5kMin =
+    typeof uiPrefs?.reference5kSec === 'number' && uiPrefs.reference5kSec >= 900
+      ? Math.round(uiPrefs.reference5kSec / 60)
+      : 30;
   const pacer = snap.virtualPacer;
   const hydration = snap.hydrationAlert;
   const guardrail = snap.paceGuardrail;
@@ -212,7 +213,9 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
                     step={1}
                     ariaLabel="Recent or target 5K time minutes"
                     compact
-                    onChange={setCalib5kMin}
+                    onChange={(mins) => {
+                      void manager.updatePreferences({ reference5kSec: mins * 60 });
+                    }}
                   />
                 </div>
                 <div className="setting-pill-row" role="group" aria-label="Apply calibrated pace zone">
@@ -233,12 +236,20 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
                           guardrail.minPaceSecPerKm === band.minPaceSecPerKm &&
                           guardrail.maxPaceSecPerKm === band.maxPaceSecPerKm
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          void manager.updatePreferences({ reference5kSec: calib5kMin * 60 });
                           void manager.updatePaceGuardrail({
                             minPaceSecPerKm: band.minPaceSecPerKm,
                             maxPaceSecPerKm: band.maxPaceSecPerKm,
-                          })
-                        }
+                          });
+                          if (label === 'Tempo') {
+                            void manager.updateTempoConfig({
+                              targetPaceSecPerKm: Math.round(
+                                (band.minPaceSecPerKm + band.maxPaceSecPerKm) / 2
+                              ),
+                            });
+                          }
+                        }}
                       >
                         {label} {formatPaceShort(band.minPaceSecPerKm)}
                       </button>
@@ -334,6 +345,23 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
                     />
                   </div>
                 </div>
+                <div className="setting-desc">
+                  {tr(
+                    'Calibrated zones are general estimates — faster pace = smaller number (e.g. 6:00 is faster than 7:00/km).',
+                    'Zona kalibrasi bersifat estimasi umum — pace lebih cepat = angka lebih kecil (mis. 6:00 lebih cepat dari 7:00/km).'
+                  )}
+                </div>
+                {guardrail.minPaceSecPerKm >= guardrail.maxPaceSecPerKm && (
+                  <div className="warning-strip" style={{ marginTop: 4 }}>
+                    <i className="ri-alert-line" aria-hidden="true" />
+                    <span>
+                      {tr(
+                        'Fast pace must be smaller (faster) than Slow pace.',
+                        'Batas Pace Cepat harus lebih kecil (lebih cepat) dari batas Pace Pelan.'
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>

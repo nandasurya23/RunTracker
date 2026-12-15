@@ -231,6 +231,7 @@ function RouteMapViewBase({
         <input
           ref={fileInputRef}
           type="file"
+          accept=".gpx,application/gpx+xml,application/xml,text/xml"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];

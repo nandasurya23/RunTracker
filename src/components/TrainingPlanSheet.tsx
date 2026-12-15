@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useI18n } from '@/lib/i18n';
 import {
   TRAINING_PLAN_TEMPLATES,
@@ -21,14 +22,24 @@ export function TrainingPlanSheet({
   onClose,
 }: TrainingPlanSheetProps) {
   const { tr } = useI18n();
+  const [pendingSwitch, setPendingSwitch] = useState<{ planId: TrainingPlanId; defaultDays: 3 | 4 } | null>(null);
   if (!open) return null;
 
-  const pickPlan = (planId: TrainingPlanId, defaultDays: 3 | 4 = 3) => {
+  const applyPlanNow = (planId: TrainingPlanId, defaultDays: 3 | 4 = 3) => {
+    setPendingSwitch(null);
     onSelectPlan({
       planId,
       daysPerWeek: planId === 'build_10k' ? plan.daysPerWeek || defaultDays : 3,
       startedAtMs: plan.planId === planId ? plan.startedAtMs : Date.now(),
     });
+  };
+
+  const pickPlan = (planId: TrainingPlanId, defaultDays: 3 | 4 = 3) => {
+    if (plan.planId !== 'none' && plan.planId !== planId) {
+      setPendingSwitch({ planId, defaultDays });
+      return;
+    }
+    applyPlanNow(planId, defaultDays);
   };
 
   return (
@@ -64,6 +75,32 @@ export function TrainingPlanSheet({
               'Tersimpan pribadi di HP kamu. Saran otomatis melonggar jika kamu menandai nyeri atau sempat istirahat.'
             )}
           </p>
+          {pendingSwitch && (
+            <div className="warning-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+              <span>
+                {tr(
+                  'Switching plans will reset your current week counter to Week 1. Saved runs stay safe.',
+                  'Mengganti program akan mereset hitungan minggu ke Minggu 1. Riwayat larimu tetap aman.'
+                )}
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  onClick={() => applyPlanNow(pendingSwitch.planId, pendingSwitch.defaultDays)}
+                >
+                  {tr('Switch Plan', 'Ganti Program')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => setPendingSwitch(null)}
+                >
+                  {tr('Cancel', 'Batal')}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="settings-list-group">
             {TRAINING_PLAN_TEMPLATES.map((tpl) => {

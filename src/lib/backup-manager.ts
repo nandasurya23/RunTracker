@@ -1,6 +1,7 @@
-import type { SavedActivityRecord } from '@/engines/workout-manager';
+import type { PreferencesPatch, SavedActivityRecord } from '@/engines/workout-manager';
 import type { ShoeRecord } from '@/lib/shoe-tracker';
 import type { SavedCustomRoute } from '@/lib/route-builder-codec';
+import { isValidWorkoutStep, type SavedCustomWorkout } from '@/lib/custom-workouts';
 import type { UserTrainingPlanConfig } from '@/lib/training-plan';
 
 export interface PacelineBackupPayload {
@@ -10,7 +11,9 @@ export interface PacelineBackupPayload {
   activities: SavedActivityRecord[];
   shoes?: ShoeRecord[];
   customRoutes?: SavedCustomRoute[];
+  savedWorkouts?: SavedCustomWorkout[];
   trainingPlan?: UserTrainingPlanConfig;
+  preferences?: Partial<PreferencesPatch>;
 }
 
 export interface BackupParseResult {
@@ -18,7 +21,9 @@ export interface BackupParseResult {
   activities?: SavedActivityRecord[];
   shoes?: ShoeRecord[];
   customRoutes?: SavedCustomRoute[];
+  savedWorkouts?: SavedCustomWorkout[];
   trainingPlan?: UserTrainingPlanConfig;
+  preferences?: Partial<PreferencesPatch>;
   skippedCount?: number;
   error?: string;
 }
@@ -30,7 +35,9 @@ export function buildBackupJson(
   extras?: {
     shoes?: ReadonlyArray<ShoeRecord>;
     customRoutes?: ReadonlyArray<SavedCustomRoute>;
+    savedWorkouts?: ReadonlyArray<SavedCustomWorkout>;
     trainingPlan?: UserTrainingPlanConfig | null;
+    preferences?: Partial<PreferencesPatch> | null;
   }
 ): string {
   const payload: PacelineBackupPayload = {
@@ -42,9 +49,13 @@ export function buildBackupJson(
     ...(extras?.customRoutes && extras.customRoutes.length > 0
       ? { customRoutes: [...extras.customRoutes] }
       : {}),
+    ...(extras?.savedWorkouts && extras.savedWorkouts.length > 0
+      ? { savedWorkouts: [...extras.savedWorkouts] }
+      : {}),
     ...(extras?.trainingPlan && extras.trainingPlan.planId !== 'none'
       ? { trainingPlan: extras.trainingPlan }
       : {}),
+    ...(extras?.preferences ? { preferences: extras.preferences } : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -54,7 +65,9 @@ export function downloadBackupJson(
   extras?: {
     shoes?: ReadonlyArray<ShoeRecord>;
     customRoutes?: ReadonlyArray<SavedCustomRoute>;
+    savedWorkouts?: ReadonlyArray<SavedCustomWorkout>;
     trainingPlan?: UserTrainingPlanConfig | null;
+    preferences?: Partial<PreferencesPatch> | null;
   }
 ): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -178,13 +191,33 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
                 : Date.now(),
           }
         : undefined;
+    const savedWorkouts = Array.isArray(parsed.savedWorkouts)
+      ? parsed.savedWorkouts.filter(
+          (w): w is SavedCustomWorkout =>
+            Boolean(
+              w &&
+                typeof w === 'object' &&
+                typeof w.id === 'string' &&
+                typeof w.name === 'string' &&
+                Array.isArray(w.steps) &&
+                w.steps.length > 0 &&
+                w.steps.every(isValidWorkoutStep)
+            )
+        )
+      : undefined;
+    const preferences =
+      parsed.preferences && typeof parsed.preferences === 'object' && !Array.isArray(parsed.preferences)
+        ? (parsed.preferences as Partial<PreferencesPatch>)
+        : undefined;
     return {
       ok: true,
       activities: valid,
       skippedCount,
       ...(shoes && shoes.length > 0 ? { shoes } : {}),
       ...(customRoutes && customRoutes.length > 0 ? { customRoutes } : {}),
+      ...(savedWorkouts && savedWorkouts.length > 0 ? { savedWorkouts } : {}),
       ...(trainingPlan ? { trainingPlan } : {}),
+      ...(preferences ? { preferences } : {}),
     };
   } catch {
     return { ok: false, error: 'Could not parse JSON backup file.' };

@@ -365,6 +365,22 @@ export function WelcomeGuideModal({
                     </button>
                   ))}
                 </div>
+                <div className="setting-desc" style={{ marginTop: 6 }}>
+                  {experienceLevel === 'beginner'
+                    ? tr(
+                        'Simplified interface (Run, Walk, Run-Walk) with calm audio cues. Change anytime in Settings.',
+                        'Tampilan ringkas (Lari, Jalan, Run-Walk) dengan panduan suara tenang. Bisa diubah kapan saja di Pengaturan.'
+                      )
+                    : experienceLevel === 'pro'
+                      ? tr(
+                          'All 5 modes unlocked with Pace Zone, Virtual Pacer, and Metronome visible up front.',
+                          'Semua 5 mode aktif dengan Zona Pace, Virtual Pacer, dan Metronom langsung terlihat.'
+                        )
+                      : tr(
+                          'All 5 modes (including Interval & Tempo) with balanced pacing tools. Change anytime in Settings.',
+                          'Semua 5 mode (termasuk Interval & Tempo) dengan alat pacing seimbang. Bisa diubah kapan saja di Pengaturan.'
+                        )}
+                </div>
               </div>
             )}
             <div className="guide-list">

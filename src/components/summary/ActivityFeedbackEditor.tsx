@@ -3,6 +3,7 @@
 import type { EffortRating } from '@/engines/workout-manager';
 import type { ShoeRecord } from '@/lib/shoe-tracker';
 import { useI18n } from '@/lib/i18n';
+import { GlossaryHint } from '@/components/GlossaryHint';
 
 interface ActivityFeedbackEditorProps {
   isFinished: boolean;
@@ -40,7 +41,10 @@ export function ActivityFeedbackEditor({
   return (
     <>
       <div className="effort-section">
-        <h2 className="section-heading">{tr('EFFORT (TALK TEST)', 'RASA USAHA (TALK TEST)')}</h2>
+        <h2 className="section-heading" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span>{tr('EFFORT (TALK TEST)', 'RASA USAHA (TALK TEST)')}</span>
+          <GlossaryHint term="talk_test" />
+        </h2>
         <div className="effort-grid">
           <button
             type="button"

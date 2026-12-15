@@ -96,7 +96,7 @@ export function ActivityMetricsOverview({
             <span className="summary-stat-val tabular-nums">
               {bestLap ? formatPaceShort(bestLap.splitPaceSecPerKm) : '--:--'}
             </span>
-            {bestLap && <span className="metric-unit">KM {bestLap.lapNumber}</span>}
+            {bestLap && <span className="metric-unit">/km · KM {bestLap.lapNumber}</span>}
           </div>
         </div>
         <div className="summary-stat-item">

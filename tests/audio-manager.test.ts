@@ -77,7 +77,7 @@ describe('audio-manager', () => {
       'Warm up, 3 minutes. Easy pace.'
     );
     expect(buildSpeechText(WORKOUT_EVENTS.PHASE_WORK, { round: 4, durationSec: 60 })).toBe(
-      'Interval 4. Push hard for 1 minute!'
+      'Interval 4. Controlled fast pace for 1 minute!'
     );
     expect(buildSpeechText(WORKOUT_EVENTS.PHASE_RECOVERY, { round: 4, durationSec: 60 })).toBe(
       'Recovery, 1 minute. Jog easy.'

@@ -76,6 +76,7 @@ export function computeTrainingStats(
   const monthStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
 
   const weekMap = new Map<number, { distanceMeters: number; count: number }>();
+  let totalRuns = 0;
   let totalDistanceMeters = 0;
   let thisMonthDistanceMeters = 0;
 
@@ -91,6 +92,10 @@ export function computeTrainingStats(
   let longestId = '';
 
   for (const act of activities) {
+    const isWalk = act.activityMode === 'walk';
+    if (isWalk) continue;
+
+    totalRuns += 1;
     const dist = Math.max(0, act.distanceMeters || 0);
     const movingMs = Math.max(0, act.movingTimeMs || 0);
     const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || nowMs;
@@ -103,8 +108,8 @@ export function computeTrainingStats(
     curWk.count += 1;
     weekMap.set(wk, curWk);
 
-    const isWalk = act.activityMode === 'walk';
-    if (isWalk) continue;
+    // Honest PR rule: manual treadmill distance counts toward weekly volume & shoes, not GPS PRs
+    if (act.distanceSource === 'manual') continue;
 
     if (dist > longestDist) {
       longestDist = dist;
@@ -122,7 +127,7 @@ export function computeTrainingStats(
     if (fullAutoLaps.length > 0) {
       for (const lap of fullAutoLaps) {
         const p = lap.splitPaceSecPerKm;
-        if (typeof p === 'number' && Number.isFinite(p) && p > 120 && p < best1kSec) {
+        if (typeof p === 'number' && Number.isFinite(p) && p > 145 && p < best1kSec) {
           best1kSec = p;
           best1kId = act.id;
         }
@@ -213,7 +218,7 @@ export function computeTrainingStats(
   const thisWeek = weekMap.get(currentWeekStart);
 
   return {
-    totalRuns: activities.length,
+    totalRuns,
     totalDistanceMeters,
     thisWeekDistanceMeters: thisWeek?.distanceMeters || 0,
     thisWeekCount: thisWeek?.count || 0,
@@ -360,7 +365,11 @@ export function computeRecoveryInsight(
     };
   }
 
-  if (runDistPrev7d >= 5000 && runDistLast7d >= 10000 && runDistLast7d > runDistPrev7d * 1.25) {
+  const isStandardSpike =
+    runDistPrev7d >= 5000 && runDistLast7d >= 10000 && runDistLast7d > runDistPrev7d * 1.25;
+  const isBeginnerSpike =
+    runDistPrev7d >= 2000 && runDistPrev7d < 5000 && runDistLast7d >= 5000 && runDistLast7d > runDistPrev7d * 1.5;
+  if (isStandardSpike || isBeginnerSpike) {
     const jumpPct = Math.round(((runDistLast7d - runDistPrev7d) / runDistPrev7d) * 100);
     return {
       tone: 'caution',
@@ -390,7 +399,7 @@ export function computeRecoveryInsight(
       tone: 'caution',
       titleEn: 'High Intensity Mix',
       titleId: 'Proporsi Latihan Berat Tinggi',
-      detailEn: `Only ${easyPct}% of recent rated runs felt truly Easy. Aim for ~80% easy mileage to build endurance steadily.`,
+      detailEn: `Only ${easyPct}% of recent rated runs felt truly Easy. Aim for ~80% easy sessions to build endurance steadily.`,
       detailId: `Baru ${easyPct}% sesi terakhir terasa benar-benar Santai. Usahakan ~80% lari santai agar daya tahan berkembang bertahap.`,
       easyPct,
       hardCountLast7d: hardLast7d,
@@ -636,5 +645,178 @@ export function computeActivityCoachingTakeaway(input: {
     tone: 'good',
     en: 'Controlled session logged — consistency builds endurance step by step.',
     id: 'Sesi terkendali tercatat — konsistensi membangun daya tahan secara bertahap.',
+  };
+}
+
+export interface AerobicEfficiencyTrend {
+  sampleCount: number;
+  earlierAvgPaceSec: number;
+  recentAvgPaceSec: number;
+  deltaSecPerKm: number; // negative = faster at the same Easy effort
+}
+
+export interface MonthlyProgressRecap {
+  thisMonthRuns: number;
+  thisMonthDistanceMeters: number;
+  prevMonthRuns: number;
+  prevMonthDistanceMeters: number;
+  monthDeltaPct: number | null;
+  easyCount: number;
+  moderateCount: number;
+  hardCount: number;
+  aerobicEfficiency: AerobicEfficiencyTrend | null;
+}
+
+/**
+ * Computes Monthly Recap (this month vs previous month) and 90-day Aerobic Efficiency
+ * (Easy Pace at Easy Effort, excluding hot/tired/manual/walk sessions) without fake HR/VO2.
+ */
+export function computeProgressRecap(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  nowMs = Date.now()
+): MonthlyProgressRecap {
+  const nowDate = new Date(nowMs);
+  const thisMonthStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
+  const prevMonthStart = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1).getTime();
+  const cutoff90d = nowMs - 90 * 24 * 60 * 60 * 1000;
+
+  let thisMonthRuns = 0;
+  let thisMonthDistanceMeters = 0;
+  let prevMonthRuns = 0;
+  let prevMonthDistanceMeters = 0;
+  let easyCount = 0;
+  let moderateCount = 0;
+  let hardCount = 0;
+
+  const easySamples: Array<{ ts: number; paceSec: number }> = [];
+
+  for (const act of activities) {
+    if (act.activityMode === 'walk') continue;
+    const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
+    const dist = Math.max(0, act.distanceMeters || 0);
+
+    if (ts >= thisMonthStart) {
+      thisMonthRuns += 1;
+      thisMonthDistanceMeters += dist;
+      if (act.effortRating === 'easy') easyCount += 1;
+      else if (act.effortRating === 'moderate') moderateCount += 1;
+      else if (act.effortRating === 'hard') hardCount += 1;
+    } else if (ts >= prevMonthStart && ts < thisMonthStart) {
+      prevMonthRuns += 1;
+      prevMonthDistanceMeters += dist;
+    }
+
+    if (
+      ts >= cutoff90d &&
+      act.effortRating === 'easy' &&
+      act.distanceSource !== 'manual' &&
+      act.runContext !== 'hot' &&
+      act.runContext !== 'tired' &&
+      dist >= 1500 &&
+      typeof act.averagePaceSecPerKm === 'number' &&
+      Number.isFinite(act.averagePaceSecPerKm) &&
+      act.averagePaceSecPerKm >= 180 &&
+      act.averagePaceSecPerKm <= 900
+    ) {
+      easySamples.push({ ts, paceSec: act.averagePaceSecPerKm });
+    }
+  }
+
+  const monthDeltaPct =
+    prevMonthDistanceMeters >= 1000
+      ? Math.round(((thisMonthDistanceMeters - prevMonthDistanceMeters) / prevMonthDistanceMeters) * 100)
+      : null;
+
+  let aerobicEfficiency: AerobicEfficiencyTrend | null = null;
+  if (easySamples.length >= 4) {
+    easySamples.sort((a, b) => a.ts - b.ts);
+    const mid = Math.floor(easySamples.length / 2);
+    const earlier = easySamples.slice(0, mid);
+    const recent = easySamples.slice(easySamples.length - mid);
+    const earlierAvg = earlier.reduce((s, x) => s + x.paceSec, 0) / earlier.length;
+    const recentAvg = recent.reduce((s, x) => s + x.paceSec, 0) / recent.length;
+    aerobicEfficiency = {
+      sampleCount: easySamples.length,
+      earlierAvgPaceSec: Math.round(earlierAvg),
+      recentAvgPaceSec: Math.round(recentAvg),
+      deltaSecPerKm: Math.round(recentAvg - earlierAvg),
+    };
+  }
+
+  return {
+    thisMonthRuns,
+    thisMonthDistanceMeters,
+    prevMonthRuns,
+    prevMonthDistanceMeters,
+    monthDeltaPct,
+    easyCount,
+    moderateCount,
+    hardCount,
+    aerobicEfficiency,
+  };
+}
+
+export interface PersonalMilestones {
+  totalRunSessions: number;
+  longestContinuousRunMin: number;
+  monthlyActiveDays: number;
+  badges: Array<{ id: string; labelEn: string; labelId: string }>;
+}
+
+/**
+ * Computes beginner-friendly, healthy consistency milestones (continuous duration,
+ * monthly active days, and unlocked personal milestones) without toxic streak pressure.
+ */
+export function computePersonalMilestones(
+  activities: ReadonlyArray<SavedActivityRecord>,
+  nowMs = Date.now()
+): PersonalMilestones {
+  const nowDate = new Date(nowMs);
+  const thisMonthStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
+  const activeDayKeys = new Set<string>();
+  let totalRunSessions = 0;
+  let longestContinuousMs = 0;
+  let has5kRun = false;
+
+  for (const act of activities) {
+    const ts = act.startedAtMs || act.finishedAtMs || act.savedAtMs || 0;
+    if (ts >= thisMonthStart && (act.movingTimeMs || 0) >= 60_000) {
+      const d = new Date(ts);
+      activeDayKeys.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+    }
+    if (act.activityMode === 'walk') continue;
+    totalRunSessions += 1;
+    if ((act.distanceMeters || 0) >= 5000) has5kRun = true;
+
+    if (act.activityMode === 'run_walk' && Array.isArray(act.intervalSplits) && act.intervalSplits.length > 0) {
+      for (const sp of act.intervalSplits) {
+        if (sp.phase === 'run' && (sp.durationMs || 0) > longestContinuousMs) {
+          longestContinuousMs = sp.durationMs || 0;
+        }
+      }
+    } else if ((act.movingTimeMs || 0) > longestContinuousMs) {
+      longestContinuousMs = act.movingTimeMs || 0;
+    }
+  }
+
+  const longestContinuousRunMin = Math.floor(longestContinuousMs / 60_000);
+  const badges: Array<{ id: string; labelEn: string; labelId: string }> = [];
+  if (totalRunSessions >= 1) badges.push({ id: 'first_run', labelEn: 'First Run', labelId: 'Lari Pertama' });
+  if (totalRunSessions >= 5) badges.push({ id: 'runs_5', labelEn: '5 Runs', labelId: '5 Sesi Lari' });
+  if (totalRunSessions >= 10) badges.push({ id: 'runs_10', labelEn: '10 Runs', labelId: '10 Sesi Lari' });
+  if (totalRunSessions >= 25) badges.push({ id: 'runs_25', labelEn: '25 Runs', labelId: '25 Sesi Lari' });
+  if (longestContinuousRunMin >= 15) {
+    badges.push({ id: 'cont_15', labelEn: '15m Continuous', labelId: '15 mnt Nonstop' });
+  }
+  if (longestContinuousRunMin >= 30) {
+    badges.push({ id: 'cont_30', labelEn: '30m Continuous', labelId: '30 mnt Nonstop' });
+  }
+  if (has5kRun) badges.push({ id: 'dist_5k', labelEn: '5K Finisher', labelId: 'Finisher 5K' });
+
+  return {
+    totalRunSessions,
+    longestContinuousRunMin,
+    monthlyActiveDays: activeDayKeys.size,
+    badges,
   };
 }

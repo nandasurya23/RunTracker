@@ -79,10 +79,53 @@ describe('training-plan', () => {
     expect(recDone.badgeEn).toBe('Weekly Goal Done');
   });
 
-  it('suggests Run-Walk stage 1 for beginner users with no history', () => {
+  it('suggests Run-Walk stage 1 with walk warm-up for beginner users with no history', () => {
     const plan: UserTrainingPlanConfig = { planId: 'none', daysPerWeek: 3, startedAtMs: now };
     const rec = computeNextRunRecommendation([], plan, 'beginner', now);
     expect(rec.applyAction?.activityMode).toBe('run_walk');
     expect(rec.applyAction?.runWalkConfig?.presetId).toBe('1_1');
+    expect(rec.applyAction?.runWalkConfig?.startWith).toBe('walk');
+  });
+
+  it('excludes walks from weekly run slots and preserves 36h hard-session guardrail after a walk', () => {
+    const plan: UserTrainingPlanConfig = {
+      planId: 'build_5k',
+      daysPerWeek: 3,
+      startedAtMs: now - 2 * 24 * 60 * 60 * 1000,
+    };
+    const walkOnly = makeAct({
+      activityMode: 'walk',
+      startedAtMs: now - 48 * 60 * 60 * 1000,
+      movingTimeMs: 1200_000,
+    });
+    // Walk alone should not advance slot 0 (Easy Run) to slot 1 (Interval)
+    expect(computeNextRunRecommendation([walkOnly], plan, 'standard', now).applyAction?.activityMode).toBe('run');
+
+    // A walk logged after a hard interval within 36h must not bypass recovery caution
+    const hardMorning = makeAct({
+      activityMode: 'interval',
+      effortRating: 'hard',
+      startedAtMs: now - 18 * 60 * 60 * 1000,
+    });
+    const eveningWalk = makeAct({
+      activityMode: 'walk',
+      effortRating: 'easy',
+      startedAtMs: now - 6 * 60 * 60 * 1000,
+    });
+    const rec = computeNextRunRecommendation([hardMorning, eveningWalk], plan, 'standard', now);
+    expect(rec.tone).toBe('caution');
+  });
+
+  it('applies 4th-week Deload in build_5k by swapping intervals for Easy Run', () => {
+    const week4Start = now - 23 * 24 * 60 * 60 * 1000; // Week 4
+    const plan: UserTrainingPlanConfig = {
+      planId: 'build_5k',
+      daysPerWeek: 3,
+      startedAtMs: week4Start,
+    };
+    const monRun = makeAct({ startedAtMs: now - 48 * 60 * 60 * 1000, effortRating: 'easy' });
+    const rec = computeNextRunRecommendation([monRun], plan, 'standard', now);
+    expect(rec.badgeEn).toContain('Deload');
+    expect(rec.applyAction?.activityMode).toBe('run');
   });
 });

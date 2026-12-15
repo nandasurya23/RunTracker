@@ -9,6 +9,7 @@ import {
 } from '@/lib/backup-manager';
 import { loadShoes, saveShoes } from '@/lib/shoe-tracker';
 import { loadSavedCustomRoutes, saveCustomRoute } from '@/lib/route-builder-codec';
+import { loadSavedCustomWorkouts, saveCustomWorkoutsList } from '@/lib/custom-workouts';
 import { loadTrainingPlan, saveTrainingPlan } from '@/lib/training-plan';
 import { useI18n } from '@/lib/i18n';
 
@@ -20,6 +21,7 @@ interface SettingsDisplayTabProps {
 export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
   const { tr } = useI18n();
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagTapCount, setDiagTapCount] = useState(0);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
@@ -64,8 +66,17 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
             }
           }
         }
+        if (Array.isArray(res.savedWorkouts) && res.savedWorkouts.length > 0) {
+          const existingWks = loadSavedCustomWorkouts();
+          const byId = new Map(existingWks.map((w) => [w.id, w]));
+          for (const wk of res.savedWorkouts) byId.set(wk.id, wk);
+          saveCustomWorkoutsList(Array.from(byId.values()));
+        }
         if (res.trainingPlan) {
           saveTrainingPlan(res.trainingPlan);
+        }
+        if (res.preferences) {
+          await manager.updatePreferences(res.preferences);
         }
         const skippedNote =
           res.skippedCount && res.skippedCount > 0
@@ -188,8 +199,8 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
               <div className="setting-title">{tr('Back Up or Restore Data', 'Cadangkan atau Pulihkan Data')}</div>
               <div className="setting-desc">
                 {tr(
-                  'Keep a private copy of your runs, shoes, plan & PRs when switching browsers or phones.',
-                  'Simpan salinan pribadi riwayat lari, sepatu, program & PR untuk pindah HP/browser.'
+                  'Keep a private copy of your runs, shoes, routes, plan & settings when switching browsers or phones.',
+                  'Simpan salinan pribadi riwayat lari, sepatu, rute, program & pengaturan untuk pindah HP/browser.'
                 )}
               </div>
             </div>
@@ -202,7 +213,17 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
                     downloadBackupJson(fullList, {
                       shoes: loadShoes(),
                       customRoutes: loadSavedCustomRoutes(),
+                      savedWorkouts: loadSavedCustomWorkouts(),
                       trainingPlan: loadTrainingPlan(),
+                      preferences: {
+                        ...snap.feedbackPreferences,
+                        ...snap.uiPreferences,
+                        paceGuardrail: snap.paceGuardrail,
+                        virtualPacer: snap.virtualPacer,
+                        hydrationAlert: snap.hydrationAlert,
+                        metronome: snap.metronome,
+                        tempoConfig: snap.tempoConfig,
+                      },
                     });
                     setBackupMsg(
                       tr(
@@ -227,14 +248,48 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
               <input
                 ref={backupInputRef}
                 type="file"
+                accept=".json,application/json"
                 hidden
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) handleRestoreFile(f);
+                  if (f) {
+                    setBackupMsg(null);
+                    setPendingRestoreFile(f);
+                  }
                   e.target.value = '';
                 }}
               />
             </div>
+            {pendingRestoreFile && (
+              <div className="warning-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8, marginTop: 8 }}>
+                <span>
+                  {tr(
+                    `Restore "${pendingRestoreFile.name}"? Runs, shoes & routes will be merged and your active training plan will be replaced.`,
+                    `Pulihkan "${pendingRestoreFile.name}"? Riwayat lari, sepatu & rute akan digabungkan dan program latihan aktif akan diganti.`
+                  )}
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-compact"
+                    onClick={() => {
+                      const f = pendingRestoreFile;
+                      setPendingRestoreFile(null);
+                      handleRestoreFile(f);
+                    }}
+                  >
+                    {tr('Confirm Restore', 'Konfirmasi Pulihkan')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-compact"
+                    onClick={() => setPendingRestoreFile(null)}
+                  >
+                    {tr('Cancel', 'Batal')}
+                  </button>
+                </div>
+              </div>
+            )}
             {backupMsg && <div className="setting-desc">{backupMsg}</div>}
           </div>
         </div>

@@ -198,6 +198,7 @@ export interface CompletedActivity {
   movingTimeMs?: number;
   elapsedTimeMs?: number;
   distanceMeters: number;
+  distanceSource?: 'gps' | 'manual';
   averagePaceSecPerKm?: number | null;
   elapsedPaceSecPerKm?: number | null;
   averageSpeedKmh?: number | null;
@@ -234,6 +235,7 @@ export interface UserPreferencesRecord {
   autoLockEnabled: boolean;
   autoPauseEnabled: boolean;
   experienceLevel: 'beginner' | 'standard' | 'pro';
+  reference5kSec?: number | null;
   activityMode: string;
   runWalkConfig: StoredRunWalkConfig;
   intervalConfig: IntervalWorkoutConfig;
@@ -367,6 +369,7 @@ export function createDefaultPreferences(): UserPreferencesRecord {
     autoLockEnabled: true,
     autoPauseEnabled: false,
     experienceLevel: 'standard',
+    reference5kSec: null,
     activityMode: ACTIVITY_MODES.RUN,
     runWalkConfig: { ...DEFAULT_RUN_WALK_CONFIG },
     intervalConfig: { ...DEFAULT_INTERVAL_CONFIG },
@@ -428,6 +431,13 @@ export function normalizeStoredPreferences(
     autoLockEnabled: typeof saved.autoLockEnabled === 'boolean' ? saved.autoLockEnabled : true,
     autoPauseEnabled: typeof saved.autoPauseEnabled === 'boolean' ? saved.autoPauseEnabled : false,
     experienceLevel,
+    reference5kSec:
+      typeof saved.reference5kSec === 'number' &&
+      Number.isFinite(saved.reference5kSec) &&
+      saved.reference5kSec >= 900 &&
+      saved.reference5kSec <= 3600
+        ? Math.round(saved.reference5kSec)
+        : null,
     activityMode:
       saved.activityMode && validModes.has(saved.activityMode)
         ? saved.activityMode

@@ -33,6 +33,7 @@ import {
   downloadGpxFile,
   downloadTcxFile,
   formatDateTime,
+  formatPaceShort,
   getModeLabel,
 } from '@/lib/formatters';
 
@@ -76,6 +77,7 @@ export function ActivitySummaryModal({
   const [editedShoeId, setEditedShoeId] = useState<string | null | undefined>(undefined);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [noteSavedHint, setNoteSavedHint] = useState<boolean>(false);
+  const [manualKmDraft, setManualKmDraft] = useState<string>('');
   const noteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,6 +94,7 @@ export function ActivitySummaryModal({
       setSaveError(null);
       setShoes(loadShoes());
       setCaptionCopied(false);
+      setManualKmDraft('');
       setEditedEffort(undefined);
       setEditedBodyFeel(undefined);
       setEditedShoeId(undefined);
@@ -266,10 +269,22 @@ export function ActivitySummaryModal({
   const effectiveTab: SplitsTabMode = hasStructuredSplits ? splitsTab : 'laps';
   const totalRoutePoints = segments.reduce((acc, s) => acc + (s.points?.length || 0), 0);
 
+  const parsedManualKm = Number.parseFloat(manualKmDraft.replace(',', '.'));
+  const validManualMeters =
+    isFinished && snap.isTimerOnly && Number.isFinite(parsedManualKm) && parsedManualKm > 0 && parsedManualKm <= 100
+      ? Math.round(parsedManualKm * 1000)
+      : 0;
+  const previewManualPaceSec =
+    validManualMeters >= 100 && movingTimeMs > 0
+      ? movingTimeMs / 1000 / (validManualMeters / 1000)
+      : null;
+
   const handleSave = async () => {
     setSaving(true);
     setSaveError(null);
-    const res = await manager.saveActivity();
+    const res = await manager.saveActivity(
+      validManualMeters > 0 ? { manualDistanceMeters: validManualMeters } : undefined
+    );
     setSaving(false);
     if (!res.ok) {
       const errObj = res.error as { message?: string } | null | undefined;
@@ -326,11 +341,26 @@ export function ActivitySummaryModal({
       void navigator.clipboard
         .writeText(caption)
         .then(() => {
+          setSaveError(null);
           setCaptionCopied(true);
           if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
           copyTimerRef.current = setTimeout(() => setCaptionCopied(false), 2500);
         })
-        .catch(() => {});
+        .catch(() => {
+          setSaveError(
+            tr(
+              'Could not copy to clipboard. Check browser permissions.',
+              'Gagal menyalin ke clipboard. Periksa izin browser.'
+            )
+          );
+        });
+    } else {
+      setSaveError(
+        tr(
+          'Clipboard copy is unavailable in this browser.',
+          'Salin clipboard tidak tersedia di browser ini.'
+        )
+      );
     }
   };
 
@@ -410,6 +440,44 @@ export function ActivitySummaryModal({
           coachTakeaway={coachTakeaway}
         />
 
+        {isFinished && snap.isTimerOnly && (
+          <div className="setting-item-block" style={{ marginBottom: 12 }}>
+            <div className="setting-copy">
+              <div className="setting-title">
+                {tr('Treadmill / Watch Distance (Optional)', 'Jarak Treadmill / Jam (Opsional)')}
+              </div>
+              <div className="setting-desc">
+                {tr(
+                  'Enter distance to include in weekly volume & shoe mileage (tagged Manual, excluded from GPS PRs).',
+                  'Masukkan jarak agar masuk volume mingguan & sepatu (ditandai Manual, dikecualikan dari PR GPS).'
+                )}
+              </div>
+            </div>
+            <div className="rw-input-pair" style={{ marginTop: 8 }}>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max="100"
+                step="0.01"
+                placeholder={tr('e.g. 5.00', 'mis. 5.00')}
+                aria-label={tr('Manual treadmill distance in km', 'Jarak treadmill manual dalam km')}
+                value={manualKmDraft}
+                disabled={saving}
+                onChange={(e) => setManualKmDraft(e.target.value)}
+                className="route-name-input"
+                style={{ maxWidth: 130 }}
+              />
+              <span>km</span>
+              {previewManualPaceSec !== null && (
+                <span className="setting-desc tabular-nums" style={{ marginLeft: 8 }}>
+                  ≈ {formatPaceShort(previewManualPaceSec)} /km
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         <ActivityFeedbackEditor
           isFinished={isFinished}
           saving={saving}
@@ -446,6 +514,19 @@ export function ActivitySummaryModal({
           movingTimeMs={movingTimeMs}
           hasStructuredSplits={hasStructuredSplits}
           effectiveTab={effectiveTab}
+          targetPaceSecPerKm={
+            isFinished
+              ? activeMode === ACTIVITY_MODES.TEMPO
+                ? snap.tempoConfig.targetPaceSecPerKm
+                : snap.virtualPacer.enabled
+                  ? snap.virtualPacer.targetPaceSecPerKm
+                  : snap.paceGuardrail.enabled
+                    ? Math.round(
+                        (snap.paceGuardrail.minPaceSecPerKm + snap.paceGuardrail.maxPaceSecPerKm) / 2
+                      )
+                    : null
+              : null
+          }
           onSelectSplitsTab={setSplitsTab}
         />
       </div>

@@ -163,6 +163,13 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
         prefs.experienceLevel === 'pro'
           ? prefs.experienceLevel
           : 'standard',
+      reference5kSec:
+        typeof prefs.reference5kSec === 'number' &&
+        Number.isFinite(prefs.reference5kSec) &&
+        prefs.reference5kSec >= 900 &&
+        prefs.reference5kSec <= 3600
+          ? Math.round(prefs.reference5kSec)
+          : null,
     };
     const validModes = new Set<string>(Object.values(ACTIVITY_MODES));
     host.activityMode =
@@ -301,7 +308,10 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
   host.emit();
 }
 
-export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivityResult> {
+export async function runSaveActivity(
+  host: SessionOpsHost,
+  opts?: { manualDistanceMeters?: number }
+): Promise<SaveActivityResult> {
   if (
     host.isSaving ||
     host.isDiscarding ||
@@ -313,6 +323,15 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
   host.isSaving = true;
   try {
     const endTs = host.finishedAtMs || Date.now();
+    const rawManual = opts?.manualDistanceMeters;
+    const validManualMeters =
+      host.isTimerOnly &&
+      typeof rawManual === 'number' &&
+      Number.isFinite(rawManual) &&
+      rawManual > 0
+        ? Math.min(100_000, Math.round(rawManual))
+        : 0;
+    const finalDistanceMeters = validManualMeters > 0 ? validManualMeters : host.movingDistanceMeters;
     const record = createCompletedActivityRecord({
       sessionId: host.sessionId,
       activityMode: host.activityMode,
@@ -321,7 +340,8 @@ export async function runSaveActivity(host: SessionOpsHost): Promise<SaveActivit
       movingTimeMs: host.computeMovingTimeMs(endTs),
       paceTimeMs: host.computePaceTimeMs(endTs),
       elapsedTimeMs: host.computeElapsedTimeMs(endTs),
-      movingDistanceMeters: host.movingDistanceMeters,
+      movingDistanceMeters: finalDistanceMeters,
+      distanceSource: validManualMeters > 0 ? 'manual' : 'gps',
       maxSpeedKmh: host.trackProcessor.getMaxSpeedKmh(),
       config: host.config,
       stepCounter: host.stepCounter,

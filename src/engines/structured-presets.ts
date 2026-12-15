@@ -250,9 +250,18 @@ export const DEFAULT_INTERVAL_CONFIG: Readonly<IntervalWorkoutConfig> = Object.f
 });
 
 export const TEMPO_WORKOUT_PRESETS = Object.freeze({
+  '15m_630': {
+    id: '15m_630',
+    label: '15min @ 6:30',
+    warmupDurationSec: 300,
+    tempoDurationSec: 900,
+    cooldownDurationSec: 300,
+    targetPaceSecPerKm: 390,
+    toleranceSecPerKm: 15,
+  },
   '15m_600': {
     id: '15m_600',
-    label: '15m @ 6:00',
+    label: '15min @ 6:00',
     warmupDurationSec: 300,
     tempoDurationSec: 900,
     cooldownDurationSec: 300,
@@ -261,7 +270,7 @@ export const TEMPO_WORKOUT_PRESETS = Object.freeze({
   },
   '20m_530': {
     id: '20m_530',
-    label: '20m @ 5:30',
+    label: '20min @ 5:30',
     warmupDurationSec: 300,
     tempoDurationSec: 1200,
     cooldownDurationSec: 300,
@@ -270,7 +279,7 @@ export const TEMPO_WORKOUT_PRESETS = Object.freeze({
   },
   '25m_500': {
     id: '25m_500',
-    label: '25m @ 5:00',
+    label: '25min @ 5:00',
     warmupDurationSec: 300,
     tempoDurationSec: 1500,
     cooldownDurationSec: 300,
@@ -280,8 +289,8 @@ export const TEMPO_WORKOUT_PRESETS = Object.freeze({
 } as const);
 
 export const DEFAULT_TEMPO_CONFIG: Readonly<TempoWorkoutConfig> = Object.freeze({
-  presetId: TEMPO_WORKOUT_PRESETS['20m_530'].id,
-  ...TEMPO_WORKOUT_PRESETS['20m_530'],
+  presetId: TEMPO_WORKOUT_PRESETS['15m_600'].id,
+  ...TEMPO_WORKOUT_PRESETS['15m_600'],
 });
 
 function clampNum(v: unknown, min: number, max: number, fb: number): number {

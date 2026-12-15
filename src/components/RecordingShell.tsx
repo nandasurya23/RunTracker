@@ -174,7 +174,7 @@ export function RecordingShell() {
       // Ignore storage errors in restricted WebViews
     }
     const ua = navigator.userAgent || '';
-    if (/Barcelona|Threads|Instagram|FBAN|FBAV|Line\/|TikTok/i.test(ua)) {
+    if (/Barcelona|Threads|Instagram|WhatsApp|FBAN|FBAV|Line\/|TikTok/i.test(ua)) {
       setInAppBrowserHint(true);
     }
   }, []);
@@ -257,7 +257,7 @@ export function RecordingShell() {
   const handleImportGpxFile = useCallback((file: File) => {
     setGpxError(null);
     if (file.size > MAX_GPX_FILE_BYTES) {
-      setGpxError('GPX file is too large (max 5 MB).');
+      setGpxError(tr('GPX file is too large (max 5 MB).', 'File GPX terlalu besar (maks 5 MB).'));
       return;
     }
     file
@@ -267,13 +267,13 @@ export function RecordingShell() {
         if (res.ok && res.route) {
           setGuideRoute(res.route);
         } else {
-          setGpxError(res.error || 'Could not read GPX file.');
+          setGpxError(res.error || tr('Could not read GPX file.', 'File GPX tidak dapat dibaca.'));
         }
       })
       .catch(() => {
-        setGpxError('Failed to read selected GPX file.');
+        setGpxError(tr('Failed to read selected GPX file.', 'Gagal membaca file GPX yang dipilih.'));
       });
-  }, []);
+  }, [tr]);
 
   const handleClearGuideRoute = useCallback(() => {
     setGuideRoute(null);

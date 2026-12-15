@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeActivityCoachingTakeaway,
+  computePersonalMilestones,
+  computeProgressRecap,
   computeRecoveryInsight,
   computeTrainingStats,
 } from '@/lib/activity-analytics';
@@ -17,6 +19,7 @@ function makeActivity(overrides: Partial<SavedActivityRecord>): SavedActivityRec
     movingTimeMs: overrides.movingTimeMs ?? 1500000,
     elapsedTimeMs: overrides.elapsedTimeMs ?? 1500000,
     distanceMeters: overrides.distanceMeters ?? 5000,
+    distanceSource: overrides.distanceSource,
     averagePaceSecPerKm: overrides.averagePaceSecPerKm ?? 300,
     steps: null,
     stepSource: 'unavailable',
@@ -112,10 +115,27 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
     });
 
     const stats = computeTrainingStats([walkAct, run6k], now);
+    expect(stats.totalRuns).toBe(1);
+    expect(stats.thisWeekDistanceMeters).toBe(6000);
     expect(stats.prs.longestRun?.activityId).toBe('run-6k');
     expect(stats.prs.fastest10k).toBeNull();
     expect(stats.prs.fastest5k?.activityId).toBe('run-6k');
     expect(stats.prs.fastest5k?.valueLabel).toBe('22:30');
+
+    // Manual treadmill distance counts toward weekly volume, but is honestly excluded from GPS PRs
+    const treadmill12k = makeActivity({
+      id: 'treadmill-12k',
+      activityMode: 'run',
+      distanceSource: 'manual',
+      startedAtMs: now - 2000,
+      distanceMeters: 12000,
+      movingTimeMs: 3600000,
+    });
+    const statsWithManual = computeTrainingStats([run6k, treadmill12k], now);
+    expect(statsWithManual.totalRuns).toBe(2);
+    expect(statsWithManual.thisWeekDistanceMeters).toBe(18000);
+    expect(statsWithManual.prs.longestRun?.activityId).toBe('run-6k');
+    expect(statsWithManual.prs.fastest10k).toBeNull();
   });
 
   it('computes honest RPE & mileage-based recovery insights', () => {
@@ -291,5 +311,37 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
     });
     expect(painTakeaway?.tone).toBe('caution');
     expect(painTakeaway?.en).toContain('discomfort');
+  });
+
+  it('computes Monthly Recap, 90-day Aerobic Efficiency, and Personal Milestones honestly', () => {
+    const now = new Date('2026-12-15T12:00:00Z').getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const runs: SavedActivityRecord[] = [
+      // Earlier easy runs (~7:00/km = 420s)
+      makeActivity({ id: 'e1', startedAtMs: now - 45 * dayMs, distanceMeters: 5000, averagePaceSecPerKm: 425, effortRating: 'easy', movingTimeMs: 2125_000 }),
+      makeActivity({ id: 'e2', startedAtMs: now - 35 * dayMs, distanceMeters: 5000, averagePaceSecPerKm: 415, effortRating: 'easy', movingTimeMs: 2075_000 }),
+      // Recent easy runs (~6:30/km = 390s) in current month
+      makeActivity({ id: 'e3', startedAtMs: now - 8 * dayMs, distanceMeters: 5000, averagePaceSecPerKm: 395, effortRating: 'easy', movingTimeMs: 1975_000 }),
+      makeActivity({ id: 'e4', startedAtMs: now - 2 * dayMs, distanceMeters: 5000, averagePaceSecPerKm: 385, effortRating: 'easy', movingTimeMs: 1925_000 }),
+      // Hot easy run must be excluded from aerobic efficiency
+      makeActivity({ id: 'e-hot', startedAtMs: now - dayMs, distanceMeters: 5000, averagePaceSecPerKm: 480, effortRating: 'easy', runContext: 'hot', movingTimeMs: 2400_000 }),
+    ];
+
+    const recap = computeProgressRecap(runs, now);
+    expect(recap.thisMonthRuns).toBe(3);
+    expect(recap.thisMonthDistanceMeters).toBe(15000);
+    expect(recap.aerobicEfficiency).not.toBeNull();
+    expect(recap.aerobicEfficiency?.sampleCount).toBe(4);
+    expect(recap.aerobicEfficiency?.earlierAvgPaceSec).toBe(420);
+    expect(recap.aerobicEfficiency?.recentAvgPaceSec).toBe(390);
+    expect(recap.aerobicEfficiency?.deltaSecPerKm).toBe(-30);
+
+    const ms = computePersonalMilestones(runs, now);
+    expect(ms.totalRunSessions).toBe(5);
+    expect(ms.longestContinuousRunMin).toBe(40);
+    expect(ms.monthlyActiveDays).toBe(3);
+    expect(ms.badges.map((b) => b.id)).toContain('runs_5');
+    expect(ms.badges.map((b) => b.id)).toContain('cont_30');
+    expect(ms.badges.map((b) => b.id)).toContain('dist_5k');
   });
 });

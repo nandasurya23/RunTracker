@@ -170,6 +170,15 @@ export async function runUpdatePreferences(
       partial.experienceLevel === 'pro'
         ? partial.experienceLevel
         : host.uiPreferences.experienceLevel ?? 'standard',
+    reference5kSec:
+      partial.reference5kSec === null
+        ? null
+        : typeof partial.reference5kSec === 'number' &&
+            Number.isFinite(partial.reference5kSec) &&
+            partial.reference5kSec >= 900 &&
+            partial.reference5kSec <= 3600
+          ? Math.round(partial.reference5kSec)
+          : host.uiPreferences.reference5kSec ?? null,
   };
   host.emit();
   await host.storageManager.savePreferences({
