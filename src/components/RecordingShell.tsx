@@ -136,8 +136,12 @@ export function RecordingShell() {
       setRouteBuilderOpen(true);
       setGuideOpen(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !manager) return;
     const sharedWorkout = decodeCustomWorkoutFromSearch(window.location.search);
-    if (sharedWorkout && manager) {
+    if (sharedWorkout) {
       void manager
         .setActivityMode('interval')
         .then(() => manager.updateIntervalConfig({ customSteps: sharedWorkout }));
