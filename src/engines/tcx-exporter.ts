@@ -235,6 +235,22 @@ export function buildTcxXml(
     : rawSegments;
   const flatPts = flattenTrackPoints(exportSegments, rawStartedMs, privacyTrimApplied);
 
+  // Backfill null altitudes if the session has valid altitude readings so Strava receives a continuous stream
+  const firstValidAlt =
+    flatPts.find((p) => typeof p.altitudeMeters === 'number' && Number.isFinite(p.altitudeMeters))
+      ?.altitudeMeters ?? null;
+  const hasAltitude = firstValidAlt !== null;
+  if (hasAltitude) {
+    let lastKnownAlt = firstValidAlt;
+    for (const pt of flatPts) {
+      if (typeof pt.altitudeMeters === 'number' && Number.isFinite(pt.altitudeMeters)) {
+        lastKnownAlt = pt.altitudeMeters;
+      } else {
+        pt.altitudeMeters = lastKnownAlt;
+      }
+    }
+  }
+
   // Align Activity Id & first Lap StartTime with first actual trackpoint when available
   // so Strava & Garmin always see <Id> === first <Lap StartTime>
   const startedMs = flatPts.length > 0 ? flatPts[0].timestampMs : rawStartedMs;
@@ -348,6 +364,8 @@ export function buildTcxXml(
   if (safeAct.notes) noteParts.push(safeAct.notes);
   const notesXml = `      <Notes>${escapeXml(noteParts.join(' — '))}</Notes>`;
 
+  const creatorDeviceName = hasAltitude ? 'PACELINE with barometer' : 'PACELINE';
+
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd">',
@@ -357,7 +375,7 @@ export function buildTcxXml(
     lapsXml,
     notesXml,
     '      <Creator xsi:type="Device_t">',
-    '        <Name>PACELINE</Name>',
+    `        <Name>${creatorDeviceName}</Name>`,
     '        <UnitId>0</UnitId>',
     '        <ProductID>0</ProductID>',
     '        <Version>',
