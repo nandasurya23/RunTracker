@@ -36,9 +36,9 @@ describe('route-builder-codec', () => {
     expect(computeRouteDistanceMeters(outBack)).toBeCloseTo(baseDist * 2, 0);
   });
 
-  it('encodes and decodes shared route URL cleanly and rejects malformed payloads', () => {
+  it('encodes and decodes shared route URL cleanly with readable ?route=nama_route and exact untrimmed endpoints', () => {
     const url = encodeSharedRouteUrl('GBK Morning 5K', SAMPLE_POINTS, 'https://paceline.app/');
-    expect(url).toContain('?route=');
+    expect(url).toContain('?route=GBK_Morning_5K&d=');
 
     const search = `?${url!.split('?')[1]}`;
     const decoded = decodeSharedRouteFromSearch(search);
@@ -46,7 +46,8 @@ describe('route-builder-codec', () => {
     expect(decoded?.name).toBe('GBK Morning 5K');
     expect(decoded?.points.length).toBe(3);
     expect(decoded!.points[0].lat).toBeCloseTo(SAMPLE_POINTS[0].lat, 4);
-    expect(decoded!.distanceMeters).toBeGreaterThan(900);
+    expect(decoded!.points[2].lng).toBeCloseTo(SAMPLE_POINTS[2].lng, 4);
+    expect(decoded!.distanceMeters).toBeCloseTo(computeRouteDistanceMeters(SAMPLE_POINTS), 0);
 
     expect(decodeSharedRouteFromSearch('?route=invalid!!!')).toBeNull();
     expect(decodeSharedRouteFromSearch('')).toBeNull();
