@@ -29,6 +29,11 @@ import { evaluateSplitPacingVerdict } from '@/engines/virtual-pacer';
 import { computeActivityCoachingTakeaway } from '@/lib/activity-analytics';
 import { loadShoes, type ShoeRecord } from '@/lib/shoe-tracker';
 import {
+  fetchStravaStatus,
+  getStravaConnectUrl,
+  syncActivityToStrava,
+} from '@/lib/strava-sync';
+import {
   buildStravaCaption,
   downloadGpxFile,
   downloadTcxFile,
@@ -49,6 +54,8 @@ interface ActivitySummaryModalProps {
   onCloseDetail: () => void;
   onRequestDiscard: () => void;
   onRequestDeleteHistory: (activityId: string) => void;
+  onActivitySaved?: (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => void;
+  onActivityMetadataUpdated?: (activity: SavedActivityRecord) => void;
 }
 
 export function ActivitySummaryModal({
@@ -58,6 +65,8 @@ export function ActivitySummaryModal({
   onCloseDetail,
   onRequestDiscard,
   onRequestDeleteHistory,
+  onActivitySaved,
+  onActivityMetadataUpdated,
 }: ActivitySummaryModalProps) {
   const { tr } = useI18n();
   const isFinished = snap.state === WORKOUT_STATES.FINISHED;
@@ -65,6 +74,7 @@ export function ActivitySummaryModal({
   const [splitsTab, setSplitsTab] = useState<SplitsTabMode>('intervals');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [stravaSyncing, setStravaSyncing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [gpxPrivacyTrim, setGpxPrivacyTrim] = useState(false);
@@ -289,6 +299,53 @@ export function ActivitySummaryModal({
     if (!res.ok) {
       const errObj = res.error as { message?: string } | null | undefined;
       setSaveError(errObj?.message || 'Failed to save activity locally. Try again or export GPX.');
+      return;
+    }
+    if (res.activity && onActivitySaved) {
+      onActivitySaved(res.activity, { trimPrivacyMeters: gpxPrivacyTrim ? 200 : 0 });
+    }
+  };
+
+  const handleManualStravaSync = async () => {
+    if (isFinished || !detailActivity || stravaSyncing) return;
+    if (!snap.isOnline) {
+      setSaveError(
+        tr('Connect to the internet to sync with Strava.', 'Hubungkan ke internet untuk sync ke Strava.')
+      );
+      return;
+    }
+    setSaveError(null);
+    setStravaSyncing(true);
+    const status = await fetchStravaStatus();
+    if (!status.configured) {
+      setStravaSyncing(false);
+      setSaveError(
+        tr('Strava sync is not configured on this server yet.', 'Sinkronisasi Strava belum dikonfigurasi di server ini.')
+      );
+      return;
+    }
+    if (!status.connected) {
+      setStravaSyncing(false);
+      window.location.assign(getStravaConnectUrl());
+      return;
+    }
+
+    const outcome = await syncActivityToStrava(detailActivity, {
+      trimPrivacyMeters: gpxPrivacyTrim ? 200 : 0,
+    });
+    const updated = await manager.updateSavedActivityMetadata(detailActivity.id, {
+      stravaSync: outcome.meta,
+    });
+    setStravaSyncing(false);
+    if (updated && onActivityMetadataUpdated) {
+      onActivityMetadataUpdated(updated);
+    }
+    if (!outcome.ok) {
+      setSaveError(
+        outcome.reconnectRequired
+          ? tr('Strava session expired. Reconnect in Settings.', 'Sesi Strava kedaluwarsa. Hubungkan ulang di Pengaturan.')
+          : outcome.meta.lastError || tr('Failed to sync with Strava.', 'Gagal sinkronisasi ke Strava.')
+      );
     }
   };
 
@@ -404,6 +461,10 @@ export function ActivitySummaryModal({
             totalRoutePoints={totalRoutePoints}
             distanceMeters={distanceMeters}
             movingTimeMs={movingTimeMs}
+            showStravaSync={!isFinished && Boolean(detailActivity)}
+            stravaSync={detailActivity?.stravaSync ?? null}
+            stravaSyncing={stravaSyncing}
+            onSyncStrava={() => void handleManualStravaSync()}
             onCopyCaption={handleCopyStravaCaption}
             onOpenShare={() => setShareOpen(true)}
             onExportGpx={handleExportGpx}

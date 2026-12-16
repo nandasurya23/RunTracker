@@ -188,6 +188,16 @@ export type RecoveredSession =
       integrityRepaired?: undefined;
     };
 
+export type StravaSyncStatus = 'idle' | 'uploading' | 'synced' | 'failed';
+
+export interface StravaSyncMeta {
+  status: StravaSyncStatus;
+  uploadId?: number | null;
+  activityId?: number | null;
+  syncedAtMs?: number | null;
+  lastError?: string | null;
+}
+
 export interface CompletedActivity {
   id: string;
   schemaVersion?: number;
@@ -212,6 +222,7 @@ export interface CompletedActivity {
   runContext?: 'normal' | 'hot' | 'tired';
   shoeId?: string | null;
   notes?: string | null;
+  stravaSync?: StravaSyncMeta | null;
   runWalkConfig?: StoredRunWalkConfig | null;
   intervalSplits?: unknown[];
   phaseSummary?: unknown | null;

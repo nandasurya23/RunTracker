@@ -1,6 +1,8 @@
 'use client';
 
 import { useI18n } from '@/lib/i18n';
+import type { StravaSyncMeta } from '@/engines/workout-types';
+import { getStravaActivityUrl } from '@/lib/strava-sync';
 
 interface ActivityExportBarProps {
   captionCopied: boolean;
@@ -8,6 +10,10 @@ interface ActivityExportBarProps {
   totalRoutePoints: number;
   distanceMeters: number;
   movingTimeMs: number;
+  showStravaSync?: boolean;
+  stravaSync?: StravaSyncMeta | null;
+  stravaSyncing?: boolean;
+  onSyncStrava?: () => void;
   onCopyCaption: () => void;
   onOpenShare: () => void;
   onExportGpx: () => void;
@@ -21,6 +27,10 @@ export function ActivityExportBar({
   totalRoutePoints,
   distanceMeters,
   movingTimeMs,
+  showStravaSync,
+  stravaSync,
+  stravaSyncing,
+  onSyncStrava,
   onCopyCaption,
   onOpenShare,
   onExportGpx,
@@ -28,6 +38,10 @@ export function ActivityExportBar({
   onTogglePrivacyTrim,
 }: ActivityExportBarProps) {
   const { tr } = useI18n();
+  const isSyncedWithLink = stravaSync?.status === 'synced' && typeof stravaSync.activityId === 'number';
+  const isSyncedNoLink = stravaSync?.status === 'synced' && !stravaSync.activityId;
+  const isFailed = stravaSync?.status === 'failed';
+  const isUploading = Boolean(stravaSyncing) || stravaSync?.status === 'uploading';
 
   return (
     <div className="summary-header-actions">
@@ -98,6 +112,61 @@ export function ActivityExportBar({
           />
           <span>200m</span>
         </button>
+      )}
+      {showStravaSync && totalRoutePoints >= 2 && (
+        isSyncedWithLink ? (
+          <a
+            href={getStravaActivityUrl(stravaSync.activityId!)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="chip-btn chip-btn-sm"
+            aria-label={tr('Open synced activity on Strava', 'Buka aktivitas di Strava')}
+            title={tr('Synced to Strava — open activity', 'Tersinkron ke Strava — buka aktivitas')}
+          >
+            <i className="ri-check-double-line" aria-hidden="true" />
+            <span>Strava</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="chip-btn chip-btn-sm"
+            disabled={isUploading || isSyncedNoLink}
+            aria-label={
+              isFailed
+                ? tr('Retry upload to Strava', 'Coba unggah ulang ke Strava')
+                : tr('Upload activity to Strava', 'Unggah aktivitas ke Strava')
+            }
+            title={
+              stravaSync?.lastError ||
+              (isSyncedNoLink
+                ? tr('Synced to Strava', 'Tersinkron ke Strava')
+                : tr('Sync activity to Strava', 'Sinkronkan ke Strava'))
+            }
+            onClick={onSyncStrava}
+          >
+            <i
+              className={
+                isUploading
+                  ? 'ri-loader-4-line'
+                  : isSyncedNoLink
+                    ? 'ri-check-double-line'
+                    : isFailed
+                      ? 'ri-refresh-line'
+                      : 'ri-upload-cloud-2-line'
+              }
+              aria-hidden="true"
+            />
+            <span>
+              {isUploading
+                ? tr('Syncing...', 'Sync...')
+                : isSyncedNoLink
+                  ? 'Strava ✓'
+                  : isFailed
+                    ? tr('Retry Strava', 'Ulang Strava')
+                    : 'Strava'}
+            </span>
+          </button>
+        )
       )}
     </div>
   );

@@ -50,6 +50,7 @@ import type {
   FeedbackDispatchResult, GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike,
   IntervalCue, IntervalSplit, LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch,
   RecoveryAction, RouteSegment, RunContextTag, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  StravaSyncMeta,
   StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
   WorkoutListener, WorkoutManagerOptions, WorkoutSnapshot, WorkoutState,
 } from './workout-types';
@@ -608,6 +609,7 @@ export class WorkoutManager {
       runContext?: RunContextTag;
       shoeId?: string | null;
       notes?: string | null;
+      stravaSync?: StravaSyncMeta | null;
     }
   ): Promise<SavedActivityRecord | null> {
     return runUpdateSavedActivityMetadata(this as unknown as ConfigOpsHost, activityId, patch);

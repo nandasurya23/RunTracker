@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 import {
   MAX_BACKUP_BYTES,
@@ -11,6 +11,12 @@ import { loadShoes, saveShoes } from '@/lib/shoe-tracker';
 import { loadSavedCustomRoutes, saveCustomRoute } from '@/lib/route-builder-codec';
 import { loadSavedCustomWorkouts, saveCustomWorkoutsList } from '@/lib/custom-workouts';
 import { loadTrainingPlan, saveTrainingPlan } from '@/lib/training-plan';
+import {
+  disconnectStrava,
+  fetchStravaStatus,
+  getStravaConnectUrl,
+  type StravaConnectionStatus,
+} from '@/lib/strava-sync';
 import { useI18n } from '@/lib/i18n';
 
 interface SettingsDisplayTabProps {
@@ -24,8 +30,20 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagTapCount, setDiagTapCount] = useState(0);
+  const [stravaStatus, setStravaStatus] = useState<StravaConnectionStatus | null>(null);
+  const [stravaBusy, setStravaBusy] = useState(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const uiPrefs = snap.uiPreferences;
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchStravaStatus().then((status) => {
+      if (!cancelled) setStravaStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [snap.isOnline]);
 
   const handleRestoreFile = (file: File) => {
     setBackupMsg(null);
@@ -188,6 +206,78 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
               onChange={(e) => void manager.updatePreferences({ focusMetricsMode: e.target.checked })}
             />
           </label>
+        </div>
+      </div>
+
+      <div className="settings-group">
+        <p className="settings-group-label">{tr('Strava Companion Sync', 'Sinkronisasi Strava')}</p>
+        <div className="settings-list-group">
+          <div className="setting-item-block">
+            <div className="setting-copy">
+              <div className="setting-title">
+                {stravaStatus?.connected
+                  ? tr(
+                      `Connected${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`,
+                      `Terhubung${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`
+                    )
+                  : tr('Auto-Sync Runs to Strava', 'Auto-Sync Lari ke Strava')}
+              </div>
+              <div className="setting-desc">
+                {!snap.isOnline
+                  ? tr(
+                      'Connect to the internet to manage Strava sync. Offline recording stays 100% available.',
+                      'Hubungkan ke internet untuk mengatur Strava. Perekaman offline tetap 100% berjalan.'
+                    )
+                  : stravaStatus && !stravaStatus.configured
+                    ? tr(
+                        'Strava integration is not configured on this server yet.',
+                        'Integrasi Strava belum dikonfigurasi di server ini.'
+                      )
+                    : stravaStatus?.connected
+                      ? tr(
+                          'Saved GPS runs auto-sync to Strava after a 4s cancelable delay (Co-Pilot sessions stay local).',
+                          'Lari GPS yang disimpan otomatis masuk Strava setelah jeda 4 detik (bisa dibatalkan). Mode Co-Pilot tetap lokal.'
+                        )
+                      : tr(
+                          'Optional: auto-upload your saved GPS runs (with splits & 200m privacy trim) directly to Strava.',
+                          'Opsional: unggah otomatis lari GPS tersimpan (lengkap dengan split & privasi 200m) langsung ke Strava.'
+                        )}
+              </div>
+            </div>
+            <div className="dialog-actions">
+              {stravaStatus?.connected ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  disabled={stravaBusy || !snap.isOnline}
+                  onClick={() => {
+                    setStravaBusy(true);
+                    void disconnectStrava().then((ok) => {
+                      setStravaBusy(false);
+                      if (ok) {
+                        setStravaStatus({ configured: true, connected: false });
+                      }
+                    });
+                  }}
+                >
+                  <i className="ri-link-unlink-m" aria-hidden="true" />
+                  <span>{stravaBusy ? tr('Disconnecting...', 'Memutuskan...') : tr('Disconnect Strava', 'Putuskan Strava')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  disabled={!snap.isOnline || (stravaStatus !== null && !stravaStatus.configured)}
+                  onClick={() => {
+                    window.location.assign(getStravaConnectUrl());
+                  }}
+                >
+                  <i className="ri-links-line" aria-hidden="true" />
+                  <span>{tr('Connect with Strava', 'Hubungkan Strava')}</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

@@ -22,6 +22,12 @@ import {
 } from '@/engines/structured-guide';
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
+import {
+  fetchStravaStatus,
+  getStravaActivityUrl,
+  hasGpsRoutePoints,
+  syncActivityToStrava,
+} from '@/lib/strava-sync';
 import { TopStatusBar } from '@/components/TopStatusBar';
 import { BottomNavBar, type NavTabId } from '@/components/BottomNavBar';
 import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
@@ -34,6 +40,12 @@ import type { ConfirmModalConfig } from '@/components/DialogsAndOverlays';
 
 const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
 const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
+const STRAVA_AUTO_SYNC_DELAY_SEC = 4;
+
+type StravaBannerState =
+  | { kind: 'notice'; text: string; activityId?: number | null }
+  | { kind: 'countdown'; secondsLeft: number }
+  | { kind: 'uploading' };
 
 export function RecordingShell() {
   const { snap, manager } = useWorkout();
@@ -61,7 +73,10 @@ export function RecordingShell() {
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
   const [appliedHint, setAppliedHint] = useState(false);
   const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
+  const [stravaBanner, setStravaBanner] = useState<StravaBannerState | null>(null);
   const appliedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stravaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stravaIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     return () => {
@@ -181,7 +196,97 @@ export function RecordingShell() {
     if (/Barcelona|Threads|Instagram|WhatsApp|FBAN|FBAV|Line\/|TikTok/i.test(ua)) {
       setInAppBrowserHint(true);
     }
+
+    const params = new URLSearchParams(window.location.search);
+    const stravaResult = params.get('strava');
+    if (stravaResult) {
+      params.delete('strava');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+
+      const messageMap: Record<string, string> = {
+        connected: tr('Connected to Strava. Saved GPS runs will auto-sync.', 'Terhubung ke Strava. Lari GPS tersimpan akan auto-sync.'),
+        denied: tr('Strava connection was cancelled.', 'Koneksi Strava dibatalkan.'),
+        missing_scope: tr('Strava permission "Upload activities" is required.', 'Izin Strava "Unggah aktivitas" diperlukan.'),
+        rate_limited: tr('Strava rate limit reached. Try again later.', 'Batas API Strava tercapai. Coba lagi nanti.'),
+        not_configured: tr('Strava sync is not configured on this server.', 'Sinkronisasi Strava belum dikonfigurasi di server ini.'),
+      };
+      setStravaBanner({
+        kind: 'notice',
+        text: messageMap[stravaResult] || tr('Could not connect to Strava. Please try again.', 'Gagal menghubungkan Strava. Silakan coba lagi.'),
+      });
+      if (stravaTimerRef.current) clearTimeout(stravaTimerRef.current);
+      stravaTimerRef.current = setTimeout(() => setStravaBanner(null), 6000);
+    }
+  }, [tr]);
+
+  useEffect(() => {
+    return () => {
+      if (stravaTimerRef.current) clearTimeout(stravaTimerRef.current);
+      if (stravaIntervalRef.current) clearInterval(stravaIntervalRef.current);
+    };
   }, []);
+
+  const cancelPendingStravaAutoSync = useCallback(() => {
+    if (stravaIntervalRef.current) {
+      clearInterval(stravaIntervalRef.current);
+      stravaIntervalRef.current = null;
+    }
+    if (stravaTimerRef.current) {
+      clearTimeout(stravaTimerRef.current);
+      stravaTimerRef.current = null;
+    }
+    setStravaBanner(null);
+  }, []);
+
+  const handleActivitySaved = useCallback(
+    (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => {
+      if (!manager || !hasGpsRoutePoints(activity)) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      void fetchStravaStatus().then((status) => {
+        if (!status.configured || !status.connected) return;
+
+        cancelPendingStravaAutoSync();
+        let remaining = STRAVA_AUTO_SYNC_DELAY_SEC;
+        setStravaBanner({ kind: 'countdown', secondsLeft: remaining });
+
+        stravaIntervalRef.current = setInterval(() => {
+          remaining -= 1;
+          if (remaining > 0) {
+            setStravaBanner({ kind: 'countdown', secondsLeft: remaining });
+            return;
+          }
+          if (stravaIntervalRef.current) {
+            clearInterval(stravaIntervalRef.current);
+            stravaIntervalRef.current = null;
+          }
+          setStravaBanner({ kind: 'uploading' });
+          void syncActivityToStrava(activity, options).then(async (outcome) => {
+            await manager.updateSavedActivityMetadata(activity.id, { stravaSync: outcome.meta });
+            if (outcome.ok) {
+              setStravaBanner({
+                kind: 'notice',
+                text: tr('Synced to Strava', 'Tersinkron ke Strava'),
+                activityId: outcome.meta.activityId ?? null,
+              });
+            } else {
+              setStravaBanner({
+                kind: 'notice',
+                text: outcome.reconnectRequired
+                  ? tr('Strava session expired. Reconnect in Settings.', 'Sesi Strava kedaluwarsa. Hubungkan ulang di Pengaturan.')
+                  : tr('Strava sync failed — retry anytime in History.', 'Gagal sync Strava — coba lagi di Riwayat.'),
+              });
+            }
+            if (stravaTimerRef.current) clearTimeout(stravaTimerRef.current);
+            stravaTimerRef.current = setTimeout(() => setStravaBanner(null), 6500);
+          });
+        }, 1000);
+      });
+    },
+    [manager, cancelPendingStravaAutoSync, tr]
+  );
 
   const isDaylight = Boolean(snap?.uiPreferences?.daylightMode);
   const isFocusMetrics = Boolean(snap?.uiPreferences?.focusMetricsMode);
@@ -398,6 +503,62 @@ export function RecordingShell() {
         onDismissBanner={setDismissedBannerKey}
       />
 
+      {stravaBanner && (
+        <div
+          className="warning-strip"
+          role="status"
+          aria-live="polite"
+          style={{
+            margin: '0 12px 8px',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <span>
+            {stravaBanner.kind === 'countdown'
+              ? tr(
+                  `Auto-syncing to Strava in ${stravaBanner.secondsLeft}s...`,
+                  `Auto-sync ke Strava dalam ${stravaBanner.secondsLeft} dtk...`
+                )
+              : stravaBanner.kind === 'uploading'
+                ? tr('Syncing activity to Strava...', 'Menyinkronkan aktivitas ke Strava...')
+                : stravaBanner.text}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {stravaBanner.kind === 'countdown' && (
+              <button
+                type="button"
+                className="chip-btn chip-btn-sm"
+                onClick={cancelPendingStravaAutoSync}
+              >
+                {tr('Cancel', 'Batal')}
+              </button>
+            )}
+            {stravaBanner.kind === 'notice' && typeof stravaBanner.activityId === 'number' && (
+              <a
+                href={getStravaActivityUrl(stravaBanner.activityId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chip-btn chip-btn-sm"
+              >
+                {tr('Open ↗', 'Buka ↗')}
+              </a>
+            )}
+            {stravaBanner.kind === 'notice' && (
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label={tr('Dismiss', 'Tutup')}
+                onClick={() => setStravaBanner(null)}
+              >
+                <i className="ri-close-line" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="workspace-grid">
         <div className="workspace-map-pane">
           <RouteMapView
@@ -476,6 +637,8 @@ export function RecordingShell() {
           setHistoryOpen(false);
           setDetailActivityId(act.id);
         }}
+        onActivitySaved={handleActivitySaved}
+        onActivityMetadataUpdated={(updated) => setLoadedDetailActivity(updated)}
         onSetConfirmConfig={setConfirmConfig}
         onRequestDeleteHistory={requestDeleteActivity}
         onCloseSettings={() => setSettingsOpen(false)}

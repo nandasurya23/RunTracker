@@ -37,6 +37,7 @@ import type {
   VirtualPacerConfig,
   VirtualPacerSnapshot,
 } from './virtual-pacer';
+import type { StravaSyncMeta, StravaSyncStatus } from './storage-types';
 
 export type {
   AccuracyLevel,
@@ -59,6 +60,8 @@ export type {
   PhaseSummaryBucket,
   RunWalkConfig,
   StepSnapshot,
+  StravaSyncMeta,
+  StravaSyncStatus,
   StructuredGuideSnapshot,
   TempoPaceZone,
   TempoWorkoutConfig,
@@ -193,6 +196,7 @@ export interface SavedActivityRecord {
   runContext?: RunContextTag;
   shoeId?: string | null;
   notes?: string | null;
+  stravaSync?: StravaSyncMeta | null;
   runWalkConfig: RunWalkConfig | null;
   intervalSplits: IntervalSplit[];
   phaseSummary: PhaseSummary | null;
@@ -236,6 +240,7 @@ export interface ActiveSessionRecord {
   runContext?: RunContextTag;
   shoeId?: string | null;
   notes?: string | null;
+  stravaSync?: StravaSyncMeta | null;
   runWalkConfig: RunWalkConfig | null;
   intervalState: Record<string, unknown> | null;
   structuredState?: Record<string, unknown> | null;
@@ -454,6 +459,7 @@ export interface StorageManagerLike {
       runContext?: RunContextTag;
       shoeId?: string | null;
       notes?: string | null;
+      stravaSync?: StravaSyncMeta | null;
     }
   ): Promise<SavedActivityRecord | null>;
   importCompletedActivities?(records: ReadonlyArray<SavedActivityRecord>): Promise<number>;
