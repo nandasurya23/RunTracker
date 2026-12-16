@@ -183,4 +183,51 @@ describe('tcx-exporter', () => {
       expect(lapStarts[i]).toBeGreaterThan(lapStarts[i - 1]);
     }
   });
+
+  it('uses "with barometer" Creator and backfills null altitudes only when altitude data exists', () => {
+    const start = Date.UTC(2026, 0, 1, 6, 0, 0);
+    const withAltXml = buildTcxXml({
+      id: 'alt_tcx_1',
+      activityMode: 'run',
+      startedAtMs: start,
+      movingTimeMs: 60_000,
+      distanceMeters: 200,
+      segments: [
+        {
+          segmentIndex: 0,
+          points: [
+            { lat: -6.2, lng: 106.8, altitudeMeters: null, timestampMs: start, cumulativeDistanceMeters: 0 },
+            { lat: -6.201, lng: 106.8, altitudeMeters: 42.5, timestampMs: start + 30_000, cumulativeDistanceMeters: 100 },
+            { lat: -6.202, lng: 106.8, altitudeMeters: null, timestampMs: start + 60_000, cumulativeDistanceMeters: 200 },
+          ],
+        },
+      ],
+    });
+
+    expect(withAltXml).toContain('<Name>PACELINE with barometer</Name>');
+    // Author stays clean
+    expect(withAltXml).toContain('<Author xsi:type="Application_t">\n    <Name>PACELINE</Name>');
+    // All 3 trackpoints have backfilled <AltitudeMeters>
+    expect((withAltXml.match(/<AltitudeMeters>42\.5<\/AltitudeMeters>/g) || []).length).toBe(3);
+
+    const noAltXml = buildTcxXml({
+      id: 'no_alt_tcx_1',
+      activityMode: 'run',
+      startedAtMs: start,
+      movingTimeMs: 60_000,
+      distanceMeters: 200,
+      segments: [
+        {
+          segmentIndex: 0,
+          points: [
+            { lat: -6.2, lng: 106.8, altitudeMeters: null, timestampMs: start, cumulativeDistanceMeters: 0 },
+            { lat: -6.201, lng: 106.8, altitudeMeters: null, timestampMs: start + 30_000, cumulativeDistanceMeters: 100 },
+          ],
+        },
+      ],
+    });
+
+    expect(noAltXml).not.toContain('with barometer');
+    expect(noAltXml).not.toContain('<AltitudeMeters>');
+  });
 });
