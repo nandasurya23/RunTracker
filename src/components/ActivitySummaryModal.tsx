@@ -31,6 +31,7 @@ import { loadShoes, type ShoeRecord } from '@/lib/shoe-tracker';
 import {
   fetchStravaStatus,
   getStravaConnectUrl,
+  pollStravaUploadStatus,
   syncActivityToStrava,
 } from '@/lib/strava-sync';
 import {
@@ -54,7 +55,7 @@ interface ActivitySummaryModalProps {
   onCloseDetail: () => void;
   onRequestDiscard: () => void;
   onRequestDeleteHistory: (activityId: string) => void;
-  onActivitySaved?: (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => void;
+  onActivitySaved?: (activity: SavedActivityRecord) => void;
   onActivityMetadataUpdated?: (activity: SavedActivityRecord) => void;
 }
 
@@ -302,7 +303,7 @@ export function ActivitySummaryModal({
       return;
     }
     if (res.activity && onActivitySaved) {
-      onActivitySaved(res.activity, { trimPrivacyMeters: gpxPrivacyTrim ? 200 : 0 });
+      onActivitySaved(res.activity);
     }
   };
 
@@ -330,9 +331,16 @@ export function ActivitySummaryModal({
       return;
     }
 
-    const outcome = await syncActivityToStrava(detailActivity, {
-      trimPrivacyMeters: gpxPrivacyTrim ? 200 : 0,
-    });
+    const pendingUploadId =
+      detailActivity.stravaSync?.status === 'uploading' &&
+      typeof detailActivity.stravaSync.uploadId === 'number' &&
+      detailActivity.stravaSync.uploadId > 0
+        ? detailActivity.stravaSync.uploadId
+        : null;
+
+    const outcome = pendingUploadId
+      ? await pollStravaUploadStatus(pendingUploadId)
+      : await syncActivityToStrava(detailActivity);
     const updated = await manager.updateSavedActivityMetadata(detailActivity.id, {
       stravaSync: outcome.meta,
     });

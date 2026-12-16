@@ -105,6 +105,109 @@ interface UploadApiResponse {
   };
 }
 
+export async function pollStravaUploadStatus(
+  uploadId: number,
+  delaysMs: ReadonlyArray<number> = [0, 2500, 4000]
+): Promise<StravaSyncOutcome> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      meta: {
+        status: 'uploading',
+        uploadId,
+        lastError: 'Device is offline. Tap to check Strava status when online.',
+      },
+    };
+  }
+
+  try {
+    for (const delayMs of delaysMs) {
+      if (delayMs > 0) await sleep(delayMs);
+      const pollRes = await fetch(`/api/strava/uploads/${uploadId}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const pollData = (await pollRes.json().catch(() => ({}))) as UploadApiResponse;
+      if (!pollRes.ok || !pollData.ok || !pollData.upload) {
+        const code = pollData.code || '';
+        if (code === 'RECONNECT_REQUIRED' || code === 'NOT_CONNECTED' || pollRes.status === 401) {
+          return {
+            ok: false,
+            reconnectRequired: true,
+            meta: {
+              status: 'failed',
+              uploadId,
+              lastError: pollData.message || 'Strava session expired. Please reconnect.',
+            },
+          };
+        }
+        if (code === 'RATE_LIMITED' || pollRes.status === 429) {
+          return {
+            ok: false,
+            rateLimited: true,
+            meta: {
+              status: 'uploading',
+              uploadId,
+              lastError: 'Uploaded to Strava; status check delayed by rate limit.',
+            },
+          };
+        }
+        return {
+          ok: false,
+          meta: {
+            status: 'uploading',
+            uploadId,
+            lastError: pollData.message || `Could not check Strava status (HTTP ${pollRes.status}).`,
+          },
+        };
+      }
+
+      const current = pollData.upload;
+      if (current.state === 'ready' || current.state === 'duplicate') {
+        return {
+          ok: true,
+          meta: {
+            status: 'synced',
+            uploadId: current.uploadId || uploadId,
+            activityId: current.activityId,
+            syncedAtMs: Date.now(),
+            lastError: null,
+          },
+        };
+      }
+      if (current.state === 'error') {
+        return {
+          ok: false,
+          meta: {
+            status: 'failed',
+            uploadId: current.uploadId || uploadId,
+            lastError: current.error || 'Strava could not process this activity.',
+          },
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      meta: {
+        status: 'uploading',
+        uploadId,
+        lastError: null,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      meta: {
+        status: 'uploading',
+        uploadId,
+        lastError: 'Network error while checking Strava upload status.',
+      },
+    };
+  }
+}
+
 export async function syncActivityToStrava(
   activity: SavedActivityRecord,
   options?: { trimPrivacyMeters?: number }
@@ -166,89 +269,32 @@ export async function syncActivityToStrava(
       };
     }
 
-    let current = uploadData.upload;
-    if (current.state === 'ready' || current.state === 'duplicate') {
+    const initial = uploadData.upload;
+    if (initial.state === 'ready' || initial.state === 'duplicate') {
       return {
         ok: true,
         meta: {
           status: 'synced',
-          uploadId: current.uploadId,
-          activityId: current.activityId,
+          uploadId: initial.uploadId,
+          activityId: initial.activityId,
           syncedAtMs: Date.now(),
           lastError: null,
         },
       };
     }
 
-    if (current.state === 'error') {
+    if (initial.state === 'error') {
       return {
         ok: false,
         meta: {
           status: 'failed',
-          uploadId: current.uploadId,
-          lastError: current.error || 'Strava could not process this activity.',
+          uploadId: initial.uploadId,
+          lastError: initial.error || 'Strava could not process this activity.',
         },
       };
     }
 
-    // Poll Strava upload status with gentle backoff
-    for (const delayMs of POLL_DELAYS_MS) {
-      await sleep(delayMs);
-      const pollRes = await fetch(`/api/strava/uploads/${current.uploadId}`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const pollData = (await pollRes.json().catch(() => ({}))) as UploadApiResponse;
-      if (!pollRes.ok || !pollData.ok || !pollData.upload) {
-        if (pollData.code === 'RATE_LIMITED' || pollRes.status === 429) {
-          return {
-            ok: false,
-            rateLimited: true,
-            meta: {
-              status: 'uploading',
-              uploadId: current.uploadId,
-              lastError: 'Uploaded to Strava; processing status delayed by rate limit.',
-            },
-          };
-        }
-        break;
-      }
-
-      current = pollData.upload;
-      if (current.state === 'ready' || current.state === 'duplicate') {
-        return {
-          ok: true,
-          meta: {
-            status: 'synced',
-            uploadId: current.uploadId,
-            activityId: current.activityId,
-            syncedAtMs: Date.now(),
-            lastError: null,
-          },
-        };
-      }
-      if (current.state === 'error') {
-        return {
-          ok: false,
-          meta: {
-            status: 'failed',
-            uploadId: current.uploadId,
-            lastError: current.error || 'Strava could not process this activity.',
-          },
-        };
-      }
-    }
-
-    // Still processing on Strava's queue — keep uploadId so it is not marked as hard failure
-    return {
-      ok: true,
-      meta: {
-        status: 'uploading',
-        uploadId: current.uploadId,
-        lastError: null,
-      },
-    };
+    return await pollStravaUploadStatus(initial.uploadId, POLL_DELAYS_MS);
   } catch {
     return {
       ok: false,

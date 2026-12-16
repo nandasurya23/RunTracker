@@ -8,6 +8,7 @@ export type TcxExportOptions = GpxExportOptions;
 interface TcxLapSpec {
   startTimeMs: number;
   endTimeMs: number;
+  endMovingMs: number;
   endDistanceMeters: number;
   durationSec: number;
   distanceMeters: number;
@@ -21,6 +22,7 @@ interface FlatTrackPoint {
   lng: number;
   altitudeMeters?: number | null;
   timestampMs: number;
+  cumulativeMovingMs: number;
   cumulativeDistanceMeters: number;
 }
 
@@ -49,12 +51,13 @@ function flattenTrackPoints(
 ): FlatTrackPoint[] {
   const flat: FlatTrackPoint[] = [];
   let cumDist = 0;
+  let cumMovingMs = 0;
   let lastTsSec: number | null = null;
 
   for (let segIdx = 0; segIdx < segments.length; segIdx += 1) {
     const seg = segments[segIdx];
     const pts = Array.isArray(seg?.points) ? seg.points : [];
-    let prevValid: { lat: number; lng: number } | null = null;
+    let prevValid: { lat: number; lng: number; tsMs: number } | null = null;
     for (const pt of pts) {
       if (
         !Number.isFinite(pt.lat) ||
@@ -66,10 +69,6 @@ function flattenTrackPoints(
       ) {
         continue;
       }
-      if (prevValid) {
-        cumDist += calculateHaversineMeters(prevValid.lat, prevValid.lng, pt.lat, pt.lng);
-      }
-      prevValid = { lat: pt.lat, lng: pt.lng };
       const rawMs =
         typeof pt.timestampMs === 'number' && Number.isFinite(pt.timestampMs)
           ? pt.timestampMs
@@ -82,6 +81,14 @@ function flattenTrackPoints(
         tsSec = lastTsSec + 1;
       }
       lastTsSec = tsSec;
+      const normalizedTsMs = tsSec * 1000;
+
+      if (prevValid) {
+        cumDist += calculateHaversineMeters(prevValid.lat, prevValid.lng, pt.lat, pt.lng);
+        // Only accumulate moving time within the same continuous segment (excludes pause/gap time)
+        cumMovingMs += Math.max(0, normalizedTsMs - prevValid.tsMs);
+      }
+      prevValid = { lat: pt.lat, lng: pt.lng, tsMs: normalizedTsMs };
 
       if (!recomputeDistanceFromZero) {
         const explicitDist =
@@ -97,7 +104,8 @@ function flattenTrackPoints(
         lat: pt.lat,
         lng: pt.lng,
         altitudeMeters: pt.altitudeMeters,
-        timestampMs: tsSec * 1000,
+        timestampMs: normalizedTsMs,
+        cumulativeMovingMs: cumMovingMs,
         cumulativeDistanceMeters: cumDist,
       });
     }
@@ -121,6 +129,7 @@ function buildLapSpecs(
   if (isStructured && rawIntervals.length > 0) {
     const specs: TcxLapSpec[] = [];
     let cursorMs = startedMs;
+    let cumMovingMs = 0;
     let cumDist = 0;
     for (const item of rawIntervals) {
       const sp = item as {
@@ -129,15 +138,18 @@ function buildLapSpecs(
         distanceMeters?: number;
       };
       const durSec = Math.max(1, (Number(sp.durationMs) || 0) / 1000);
+      const durMs = Math.round(durSec * 1000);
       const distM = Math.max(0, Number(sp.distanceMeters) || 0);
       cumDist += distM;
+      cumMovingMs += durMs;
       const phase = String(sp.phase || '').toLowerCase();
       const intensity: 'Active' | 'Resting' =
         phase === 'walk' || phase === 'recovery' || phase === 'cooldown' ? 'Resting' : 'Active';
-      const endMs = cursorMs + Math.round(durSec * 1000);
+      const endMs = cursorMs + durMs;
       specs.push({
         startTimeMs: cursorMs,
         endTimeMs: endMs,
+        endMovingMs: cumMovingMs,
         endDistanceMeters: cumDist,
         durationSec: durSec,
         distanceMeters: distM,
@@ -169,6 +181,7 @@ function buildLapSpecs(
       specs.push({
         startTimeMs: cursorMs,
         endTimeMs: endMs,
+        endMovingMs: Math.round(coveredSec * 1000),
         endDistanceMeters: coveredDist,
         durationSec: durSec,
         distanceMeters: distM,
@@ -184,6 +197,7 @@ function buildLapSpecs(
       specs.push({
         startTimeMs: cursorMs,
         endTimeMs: cursorMs + Math.round(durSec * 1000),
+        endMovingMs: Math.round((coveredSec + durSec) * 1000),
         endDistanceMeters: totalDistanceMeters,
         durationSec: durSec,
         distanceMeters: remDist,
@@ -199,6 +213,7 @@ function buildLapSpecs(
     {
       startTimeMs: startedMs,
       endTimeMs: startedMs + Math.round(safeDur * 1000),
+      endMovingMs: Math.round(safeDur * 1000),
       endDistanceMeters: Math.max(0, totalDistanceMeters),
       durationSec: safeDur,
       distanceMeters: Math.max(0, totalDistanceMeters),
@@ -283,7 +298,7 @@ export function buildTcxXml(
         if (!isLast) {
           if (useDistancePartition) {
             if (pt.cumulativeDistanceMeters > lap.endDistanceMeters) break;
-          } else if (pt.timestampMs > lap.endTimeMs) {
+          } else if (pt.cumulativeMovingMs > lap.endMovingMs) {
             break;
           }
         }

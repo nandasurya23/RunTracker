@@ -262,30 +262,39 @@ function ModeAndIntervalControlsBase({
 
         <button
           type="button"
-          className={`coach-chip${snap.runContext === 'hot' ? ' active' : ''}`}
-          aria-pressed={snap.runContext === 'hot'}
+          className={`coach-chip${snap.runContext === 'hot' || snap.runContext === 'tired' ? ' active' : ''}`}
+          aria-pressed={snap.runContext === 'hot' || snap.runContext === 'tired'}
           title={tr(
-            'Relaxes pace zone (+15s/km) & adjusts post-run feedback for heat',
-            'Melonggarkan zona pace (+15 dtk/km) & menyesuaikan catatan untuk cuaca panas'
+            'Cycle run condition (Normal → Hot → Tired) to relax pace zone (+15s/km)',
+            'Ubah kondisi lari (Normal → Panas → Lelah) untuk melonggarkan zona pace (+15 dtk/km)'
           )}
-          onClick={() => manager.setRunContext('hot')}
+          onClick={() => {
+            if (snap.runContext === 'hot') {
+              manager.setRunContext('tired');
+            } else if (snap.runContext === 'tired') {
+              manager.setRunContext('normal');
+            } else {
+              manager.setRunContext('hot');
+            }
+          }}
         >
-          <i className="ri-sun-line" aria-hidden="true" />
-          <span>{tr('Hot', 'Panas')}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`coach-chip${snap.runContext === 'tired' ? ' active' : ''}`}
-          aria-pressed={snap.runContext === 'tired'}
-          title={tr(
-            'Relaxes pace zone (+15s/km) & adjusts post-run feedback for heavy legs',
-            'Melonggarkan zona pace (+15 dtk/km) & menyesuaikan catatan saat kondisi lelah'
-          )}
-          onClick={() => manager.setRunContext('tired')}
-        >
-          <i className="ri-battery-low-line" aria-hidden="true" />
-          <span>{tr('Tired', 'Lelah')}</span>
+          <i
+            className={
+              snap.runContext === 'hot'
+                ? 'ri-sun-line'
+                : snap.runContext === 'tired'
+                  ? 'ri-battery-low-line'
+                  : 'ri-temp-hot-line'
+            }
+            aria-hidden="true"
+          />
+          <span>
+            {snap.runContext === 'hot'
+              ? tr('Hot', 'Panas')
+              : snap.runContext === 'tired'
+                ? tr('Tired', 'Lelah')
+                : tr('Condition', 'Kondisi')}
+          </span>
         </button>
 
         {!snap.hydrationAlert.enabled &&

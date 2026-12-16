@@ -71,7 +71,7 @@ interface RecordingOverlaysProps {
   historyOpen: boolean;
   onCloseDetail: () => void;
   onSelectDetailActivity: (act: SavedActivityRecord) => void;
-  onActivitySaved?: (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => void;
+  onActivitySaved?: (activity: SavedActivityRecord) => void;
   onActivityMetadataUpdated?: (activity: SavedActivityRecord) => void;
   onSetConfirmConfig: (cfg: ConfirmModalConfig | null) => void;
   onRequestDeleteHistory: (activityId: string) => void;

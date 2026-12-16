@@ -85,6 +85,7 @@ export function restoreTrackProcessorFromPoints(
       cumulativeDistanceMeters: validPt.cumulativeDistanceMeters,
       movingTimeMs: validPt.movingTimeMs ?? 0,
       segmentIndex: validPt.segmentIndex,
+      altitudeMeters: validPt.altitudeMeters ?? null,
     };
     host.lastAcceptedRawPoint = {
       lat: validPt.rawLat ?? validPt.lat,

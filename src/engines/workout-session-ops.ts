@@ -505,7 +505,15 @@ export async function runRecoverSession(
     host.routeVersion += 1;
     host.positionVersion += 1;
     host.pointSeq = h.pointSeq;
-    host.elevationTracker.restore(h.elevationGainMeters);
+    let lastRecoveredAlt: number | null = null;
+    for (let i = h.trackPoints.length - 1; i >= 0; i -= 1) {
+      const alt = h.trackPoints[i]?.altitudeMeters;
+      if (typeof alt === 'number' && Number.isFinite(alt)) {
+        lastRecoveredAlt = alt;
+        break;
+      }
+    }
+    host.elevationTracker.restore(h.elevationGainMeters, lastRecoveredAlt);
     host.trackProcessor.restoreFromPoints(h.trackPoints);
 
     if (action === 'save_last' || recovery.session.status === WORKOUT_STATES.FINISHED) {

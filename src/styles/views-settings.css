@@ -20,7 +20,7 @@
 .settings-list-group {
   display: flex;
   flex-direction: column;
-  padding: 0 14px;
+  padding: 2px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-hairline);
   background-color: var(--color-bg-surface);
@@ -149,20 +149,24 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: 40px;
+  padding: 8px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-hairline);
   background-color: var(--color-bg-elevated);
   color: var(--color-text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.setting-pill-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .setting-pill-btn[aria-pressed="true"] {

@@ -43,7 +43,7 @@ const GUIDE_SEEN_STORAGE_KEY = 'paceline_guide_seen_v1';
 const STRAVA_AUTO_SYNC_DELAY_SEC = 4;
 
 type StravaBannerState =
-  | { kind: 'notice'; text: string; activityId?: number | null }
+  | { kind: 'notice'; tone: 'success' | 'error' | 'neutral'; text: string; activityId?: number | null }
   | { kind: 'countdown'; secondsLeft: number }
   | { kind: 'uploading' };
 
@@ -214,6 +214,7 @@ export function RecordingShell() {
       };
       setStravaBanner({
         kind: 'notice',
+        tone: stravaResult === 'connected' ? 'success' : stravaResult === 'denied' ? 'neutral' : 'error',
         text: messageMap[stravaResult] || tr('Could not connect to Strava. Please try again.', 'Gagal menghubungkan Strava. Silakan coba lagi.'),
       });
       if (stravaTimerRef.current) clearTimeout(stravaTimerRef.current);
@@ -241,7 +242,7 @@ export function RecordingShell() {
   }, []);
 
   const handleActivitySaved = useCallback(
-    (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => {
+    (activity: SavedActivityRecord) => {
       if (!manager || !hasGpsRoutePoints(activity)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
@@ -263,17 +264,19 @@ export function RecordingShell() {
             stravaIntervalRef.current = null;
           }
           setStravaBanner({ kind: 'uploading' });
-          void syncActivityToStrava(activity, options).then(async (outcome) => {
+          void syncActivityToStrava(activity).then(async (outcome) => {
             await manager.updateSavedActivityMetadata(activity.id, { stravaSync: outcome.meta });
             if (outcome.ok) {
               setStravaBanner({
                 kind: 'notice',
+                tone: 'success',
                 text: tr('Synced to Strava', 'Tersinkron ke Strava'),
                 activityId: outcome.meta.activityId ?? null,
               });
             } else {
               setStravaBanner({
                 kind: 'notice',
+                tone: 'error',
                 text: outcome.reconnectRequired
                   ? tr('Strava session expired. Reconnect in Settings.', 'Sesi Strava kedaluwarsa. Hubungkan ulang di Pengaturan.')
                   : tr('Strava sync failed — retry anytime in History.', 'Gagal sync Strava — coba lagi di Riwayat.'),
@@ -505,17 +508,12 @@ export function RecordingShell() {
 
       {stravaBanner && (
         <div
-          className="warning-strip"
+          className="strava-toast"
+          data-tone={stravaBanner.kind === 'notice' ? stravaBanner.tone : 'neutral'}
           role="status"
           aria-live="polite"
-          style={{
-            margin: '0 12px 8px',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 8,
-          }}
         >
-          <span>
+          <span className="strava-toast-text">
             {stravaBanner.kind === 'countdown'
               ? tr(
                   `Auto-syncing to Strava in ${stravaBanner.secondsLeft}s...`,
@@ -525,7 +523,7 @@ export function RecordingShell() {
                 ? tr('Syncing activity to Strava...', 'Menyinkronkan aktivitas ke Strava...')
                 : stravaBanner.text}
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div className="strava-toast-actions">
             {stravaBanner.kind === 'countdown' && (
               <button
                 type="button"
