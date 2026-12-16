@@ -71,6 +71,8 @@ interface RecordingOverlaysProps {
   historyOpen: boolean;
   onCloseDetail: () => void;
   onSelectDetailActivity: (act: SavedActivityRecord) => void;
+  onActivitySaved?: (activity: SavedActivityRecord, options: { trimPrivacyMeters: number }) => void;
+  onActivityMetadataUpdated?: (activity: SavedActivityRecord) => void;
   onSetConfirmConfig: (cfg: ConfirmModalConfig | null) => void;
   onRequestDeleteHistory: (activityId: string) => void;
   onCloseSettings: () => void;
@@ -106,6 +108,8 @@ export function RecordingOverlays({
   historyOpen,
   onCloseDetail,
   onSelectDetailActivity,
+  onActivitySaved,
+  onActivityMetadataUpdated,
   onSetConfirmConfig,
   onRequestDeleteHistory,
   onCloseSettings,
@@ -129,6 +133,8 @@ export function RecordingOverlays({
           manager={manager}
           detailActivity={detailActivity}
           onCloseDetail={onCloseDetail}
+          onActivitySaved={onActivitySaved}
+          onActivityMetadataUpdated={onActivityMetadataUpdated}
           onRequestDiscard={() =>
             onSetConfirmConfig({
               title: tr('Discard Activity?', 'Buang Aktivitas?'),

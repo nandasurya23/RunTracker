@@ -47,6 +47,10 @@ const nextConfig: NextConfig = {
         headers: SECURITY_HEADERS,
       },
       {
+        source: '/api/:path*',
+        headers: [{ key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate' }],
+      },
+      {
         source: '/sw.js',
         headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }],
       },

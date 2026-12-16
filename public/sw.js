@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v12';
+const CACHE_NAME = 'paceline-v13';
 const AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
 const APP_SHELL_URLS = [
@@ -85,6 +85,11 @@ self.addEventListener('fetch', (event) => {
 
   // Only cache same-origin requests (HTML navigations + /_next/static assets + icons)
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Never intercept or cache backend API routes (OAuth, Strava sync) or short-link redirects
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/r/')) {
     return;
   }
 

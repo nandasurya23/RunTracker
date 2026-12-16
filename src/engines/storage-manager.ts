@@ -19,6 +19,7 @@ import {
   type StorageStatus,
   type StorageStatusValue,
   type StoredTrackPoint,
+  type StravaSyncMeta,
   type UserPreferencesRecord,
 } from './storage-types';
 
@@ -563,6 +564,7 @@ export class StorageManager {
       runContext?: 'normal' | 'hot' | 'tired';
       shoeId?: string | null;
       notes?: string | null;
+      stravaSync?: StravaSyncMeta | null;
     }
   ): Promise<CompletedActivity | null> {
     if (!this.available || !this.db || !activityId) return null;
@@ -582,6 +584,7 @@ export class StorageManager {
           ...(patch.notes !== undefined
             ? { notes: patch.notes ? String(patch.notes).trim().slice(0, 140) || null : null }
             : {}),
+          ...(patch.stravaSync !== undefined ? { stravaSync: patch.stravaSync } : {}),
         };
         store.put(updated);
         await promisifyTransaction(tx);

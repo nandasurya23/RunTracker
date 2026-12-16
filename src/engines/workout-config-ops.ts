@@ -24,6 +24,7 @@ import type {
   PreferencesPatch,
   RunContextTag,
   SavedActivityRecord,
+  StravaSyncMeta,
   StorageManagerLike,
   UiPreferences,
   VirtualPacerConfig,
@@ -205,6 +206,7 @@ export async function runUpdateSavedActivityMetadata(
     runContext?: RunContextTag;
     shoeId?: string | null;
     notes?: string | null;
+    stravaSync?: StravaSyncMeta | null;
   }
 ): Promise<SavedActivityRecord | null> {
   const updated = await host.storageManager.updateCompletedActivityMetadata?.(activityId, patch);

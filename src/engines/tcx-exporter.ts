@@ -16,6 +16,7 @@ interface TcxLapSpec {
 }
 
 interface FlatTrackPoint {
+  segmentIndex: number;
   lat: number;
   lng: number;
   altitudeMeters?: number | null;
@@ -43,13 +44,15 @@ function formatTcxIso(ms: number): string {
 
 function flattenTrackPoints(
   segments: ReadonlyArray<StoredRouteSegment>,
-  fallbackStartMs: number
+  fallbackStartMs: number,
+  recomputeDistanceFromZero = false
 ): FlatTrackPoint[] {
   const flat: FlatTrackPoint[] = [];
   let cumDist = 0;
   let lastTsSec: number | null = null;
 
-  for (const seg of segments) {
+  for (let segIdx = 0; segIdx < segments.length; segIdx += 1) {
+    const seg = segments[segIdx];
     const pts = Array.isArray(seg?.points) ? seg.points : [];
     let prevValid: { lat: number; lng: number } | null = null;
     for (const pt of pts) {
@@ -80,14 +83,17 @@ function flattenTrackPoints(
       }
       lastTsSec = tsSec;
 
-      const explicitDist =
-        typeof pt.cumulativeDistanceMeters === 'number' &&
-        Number.isFinite(pt.cumulativeDistanceMeters) &&
-        pt.cumulativeDistanceMeters >= cumDist
-          ? pt.cumulativeDistanceMeters
-          : cumDist;
-      cumDist = explicitDist;
+      if (!recomputeDistanceFromZero) {
+        const explicitDist =
+          typeof pt.cumulativeDistanceMeters === 'number' &&
+          Number.isFinite(pt.cumulativeDistanceMeters) &&
+          pt.cumulativeDistanceMeters >= cumDist
+            ? pt.cumulativeDistanceMeters
+            : cumDist;
+        cumDist = explicitDist;
+      }
       flat.push({
+        segmentIndex: seg.segmentIndex ?? segIdx,
         lat: pt.lat,
         lng: pt.lng,
         altitudeMeters: pt.altitudeMeters,
@@ -223,17 +229,27 @@ export function buildTcxXml(
   const sport = safeAct.activityMode === ACTIVITY_MODES.WALK ? 'Other' : 'Running';
 
   const rawSegments = Array.isArray(safeAct.segments) ? safeAct.segments : [];
-  const exportSegments =
-    options?.trimPrivacyMeters && options.trimPrivacyMeters > 0
-      ? trimSegmentsForPrivacy(rawSegments, options.trimPrivacyMeters)
-      : rawSegments;
-  const flatPts = flattenTrackPoints(exportSegments, rawStartedMs);
+  const privacyTrimApplied = Boolean(options?.trimPrivacyMeters && options.trimPrivacyMeters > 0);
+  const exportSegments = privacyTrimApplied
+    ? trimSegmentsForPrivacy(rawSegments, options!.trimPrivacyMeters!)
+    : rawSegments;
+  const flatPts = flattenTrackPoints(exportSegments, rawStartedMs, privacyTrimApplied);
 
   // Align Activity Id & first Lap StartTime with first actual trackpoint when available
-  const startedMs = flatPts.length > 0 ? Math.min(rawStartedMs, flatPts[0].timestampMs) : rawStartedMs;
+  // so Strava & Garmin always see <Id> === first <Lap StartTime>
+  const startedMs = flatPts.length > 0 ? flatPts[0].timestampMs : rawStartedMs;
   const startedIso = formatTcxIso(startedMs);
 
-  const lapSpecs = buildLapSpecs(safeAct, startedMs, totalDurationSec, totalDistanceMeters);
+  const effectiveTotalDist =
+    privacyTrimApplied && flatPts.length > 0
+      ? flatPts[flatPts.length - 1].cumulativeDistanceMeters
+      : totalDistanceMeters;
+  const effectiveTotalDurSec =
+    privacyTrimApplied && flatPts.length >= 2
+      ? Math.max(1, (flatPts[flatPts.length - 1].timestampMs - flatPts[0].timestampMs) / 1000)
+      : totalDurationSec;
+
+  const lapSpecs = buildLapSpecs(safeAct, startedMs, effectiveTotalDurSec, effectiveTotalDist);
   const useDistancePartition =
     flatPts.length > 0 &&
     lapSpecs.length > 1 &&
@@ -241,6 +257,7 @@ export function buildTcxXml(
     flatPts[flatPts.length - 1].cumulativeDistanceMeters > 0;
 
   let ptCursor = 0;
+  let lastLapStartSec: number | null = null;
   const lapsXml = lapSpecs
     .map((lap, lapIdx) => {
       const isLast = lapIdx === lapSpecs.length - 1;
@@ -258,39 +275,70 @@ export function buildTcxXml(
         ptCursor += 1;
       }
 
-      const lapStartMs = lapPts.length > 0 ? lapPts[0].timestampMs : lap.startTimeMs;
-      const trackXml =
-        lapPts.length > 0
-          ? [
-              '        <Track>',
-              ...lapPts.map((pt) => {
-                const altXml =
-                  typeof pt.altitudeMeters === 'number' && Number.isFinite(pt.altitudeMeters)
-                    ? `\n            <AltitudeMeters>${pt.altitudeMeters.toFixed(1)}</AltitudeMeters>`
-                    : '';
-                return [
-                  '          <Trackpoint>',
-                  `            <Time>${formatTcxIso(pt.timestampMs)}</Time>`,
-                  '            <Position>',
-                  `              <LatitudeDegrees>${pt.lat.toFixed(7)}</LatitudeDegrees>`,
-                  `              <LongitudeDegrees>${pt.lng.toFixed(7)}</LongitudeDegrees>`,
-                  '            </Position>' + altXml,
-                  `            <DistanceMeters>${pt.cumulativeDistanceMeters.toFixed(1)}</DistanceMeters>`,
-                  '          </Trackpoint>',
-                ].join('\n');
-              }),
-              '        </Track>',
-            ].join('\n')
-          : '';
+      // Guarantee strictly increasing Lap StartTime (required by Strava TCX parser)
+      const rawLapStartMs = lapPts.length > 0 ? lapPts[0].timestampMs : lap.startTimeMs;
+      let lapStartSec = Math.floor(rawLapStartMs / 1000);
+      if (lastLapStartSec !== null && lapStartSec <= lastLapStartSec) {
+        lapStartSec = lastLapStartSec + 1;
+      }
+      lastLapStartSec = lapStartSec;
+
+      // Group trackpoints by pause-separated segmentIndex into distinct <Track> blocks
+      const trackGroups: FlatTrackPoint[][] = [];
+      for (const pt of lapPts) {
+        const prevGroup = trackGroups[trackGroups.length - 1];
+        if (!prevGroup || prevGroup[0].segmentIndex !== pt.segmentIndex) {
+          trackGroups.push([pt]);
+        } else {
+          prevGroup.push(pt);
+        }
+      }
+
+      const tracksXml = trackGroups
+        .map((group) =>
+          [
+            '        <Track>',
+            ...group.map((pt) => {
+              const altXml =
+                typeof pt.altitudeMeters === 'number' && Number.isFinite(pt.altitudeMeters)
+                  ? `\n            <AltitudeMeters>${pt.altitudeMeters.toFixed(1)}</AltitudeMeters>`
+                  : '';
+              return [
+                '          <Trackpoint>',
+                `            <Time>${formatTcxIso(pt.timestampMs)}</Time>`,
+                '            <Position>',
+                `              <LatitudeDegrees>${pt.lat.toFixed(7)}</LatitudeDegrees>`,
+                `              <LongitudeDegrees>${pt.lng.toFixed(7)}</LongitudeDegrees>`,
+                '            </Position>' + altXml,
+                `            <DistanceMeters>${pt.cumulativeDistanceMeters.toFixed(1)}</DistanceMeters>`,
+                '          </Trackpoint>',
+              ].join('\n');
+            }),
+            '        </Track>',
+          ].join('\n')
+        )
+        .join('\n');
+
+      const lapDistMeters =
+        privacyTrimApplied && lapPts.length >= 2
+          ? Math.max(
+              0,
+              lapPts[lapPts.length - 1].cumulativeDistanceMeters - lapPts[0].cumulativeDistanceMeters
+            )
+          : lap.distanceMeters;
+      const lapDurationSec =
+        privacyTrimApplied && lapPts.length >= 2
+          ? Math.max(1, (lapPts[lapPts.length - 1].timestampMs - lapPts[0].timestampMs) / 1000)
+          : lap.durationSec;
 
       return [
-        `      <Lap StartTime="${formatTcxIso(lapStartMs)}">`,
-        `        <TotalTimeSeconds>${lap.durationSec.toFixed(1)}</TotalTimeSeconds>`,
-        `        <DistanceMeters>${lap.distanceMeters.toFixed(1)}</DistanceMeters>`,
+        `      <Lap StartTime="${formatTcxIso(lapStartSec * 1000)}">`,
+        `        <TotalTimeSeconds>${lapDurationSec.toFixed(1)}</TotalTimeSeconds>`,
+        `        <DistanceMeters>${lapDistMeters.toFixed(1)}</DistanceMeters>`,
         `        <Calories>0</Calories>`,
         `        <Intensity>${lap.intensity}</Intensity>`,
         `        <TriggerMethod>${lap.trigger}</TriggerMethod>`,
-        ...(trackXml ? [trackXml] : []),
+        ...(tracksXml ? [tracksXml] : []),
         '      </Lap>',
       ].join('\n');
     })
