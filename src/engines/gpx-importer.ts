@@ -119,33 +119,65 @@ function downsampleGeo(pts: GuideRoutePoint[], maxPoints: number): GuideRoutePoi
   return out;
 }
 
+function unescapeXmlEntities(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+function extractNameFromBlock(block: string): string | null {
+  const m = block.match(/<(?:[\w-]+:)?name\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?name>/i);
+  if (!m) return null;
+  const cleaned = unescapeXmlEntities(m[1]).trim();
+  return cleaned || null;
+}
+
 function extractPointsViaRegex(xmlText: string): {
   name: string | null;
   segments: GuideRoutePoint[][];
 } {
-  const nameMatch = xmlText.match(/<name>([\s\S]*?)<\/name>/i);
-  const name = nameMatch ? nameMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : null;
+  // Prefer <trk><name>, then <rte><name>, then <metadata><name> — skip <wpt><name> turn cues (COROS/Garmin)
+  const trkBlock = xmlText.match(/<(?:[\w-]+:)?trk\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?trk>/i);
+  const rteBlock = xmlText.match(/<(?:[\w-]+:)?rte\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?rte>/i);
+  const metaBlock = xmlText.match(/<(?:[\w-]+:)?metadata\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?metadata>/i);
+  const stripSubBlocks = (s: string) =>
+    s
+      .replace(/<(?:[\w-]+:)?(?:trkseg|rtept|author|wpt)\b[^>]*>[\s\S]*?<\/(?:[\w-]+:)?(?:trkseg|rtept|author|wpt)>/gi, '')
+      .replace(/<(?:[\w-]+:)?(?:trkseg|rtept|author|wpt)\b[^>]*\/>/gi, '');
+
+  const name =
+    (trkBlock ? extractNameFromBlock(stripSubBlocks(trkBlock[1])) : null) ??
+    (rteBlock ? extractNameFromBlock(stripSubBlocks(rteBlock[1])) : null) ??
+    (metaBlock ? extractNameFromBlock(stripSubBlocks(metaBlock[1])) : null) ??
+    extractNameFromBlock(stripSubBlocks(xmlText));
 
   const segments: GuideRoutePoint[][] = [];
   let totalPoints = 0;
 
-  const parsePointsInChunk = (chunk: string): GuideRoutePoint[] => {
+  const parsePointsInChunk = (chunk: string, includeGarminRpt = false): GuideRoutePoint[] => {
     const pts: GuideRoutePoint[] = [];
-    const tagRegex = /<(trkpt|rtept)\b([^>]*)(?:\/>|>([\s\S]*?)<\/\1>)/gi;
-    let match: RegExpExecArray | null;
-    while ((match = tagRegex.exec(chunk)) !== null) {
-      if (totalPoints >= MAX_RAW_POINTS) break;
-      const attrs = match[2];
-      const inner = match[3] || '';
+    // Support standard <trkpt>, <rtept>, namespaced <gpx:trkpt>, and Garmin <gpxx:rpt> route extensions
+    const tagPattern = includeGarminRpt
+      ? /<((?:[\w-]+:)?(?:trkpt|rtept|rpt))\b([^>]*)(?:\/>|>([\s\S]*?)<\/\1>)/gi
+      : /<((?:[\w-]+:)?(?:trkpt|rtept))\b([^>]*)(?:\/>|>([\s\S]*?)<\/\1>)/gi;
+
+    const pushAttrPoint = (attrs: string, inner: string) => {
+      if (totalPoints >= MAX_RAW_POINTS) return;
       const latMatch = attrs.match(/\blat=["']([^"']+)["']/i);
       const lonMatch = attrs.match(/\blon=["']([^"']+)["']/i);
-      if (!latMatch || !lonMatch) continue;
+      if (!latMatch || !lonMatch) return;
       const lat = Number.parseFloat(latMatch[1]);
       const lng = Number.parseFloat(lonMatch[1]);
       if (isValidLatLng(lat, lng)) {
-        const eleMatch = inner.match(/<ele>([\s\S]*?)<\/ele>/i);
+        const eleMatch = inner.match(/<(?:[\w-]+:)?ele\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?ele>/i);
         const eleNum = eleMatch ? Number.parseFloat(eleMatch[1]) : NaN;
-        const timeMatch = inner.match(/<time>([\s\S]*?)<\/time>/i);
+        const timeMatch = inner.match(/<(?:[\w-]+:)?time\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?time>/i);
         const tsNum = timeMatch ? Date.parse(timeMatch[1].trim()) : NaN;
         pts.push({
           lat,
@@ -155,11 +187,29 @@ function extractPointsViaRegex(xmlText: string): {
         });
         totalPoints += 1;
       }
+    };
+
+    let match: RegExpExecArray | null;
+    while ((match = tagPattern.exec(chunk)) !== null) {
+      if (totalPoints >= MAX_RAW_POINTS) break;
+      const tagName = match[1].toLowerCase();
+      const attrs = match[2];
+      const inner = match[3] || '';
+      pushAttrPoint(attrs, inner);
+      // If Garmin <rtept> embeds <gpxx:rpt> road-shaping points inside <extensions>, extract them in order
+      if (tagName.endsWith('rtept') && inner.includes('rpt')) {
+        const rptRegex = /<(?:[\w-]+:)?rpt\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:[\w-]+:)?rpt>)/gi;
+        let rptMatch: RegExpExecArray | null;
+        while ((rptMatch = rptRegex.exec(inner)) !== null) {
+          if (totalPoints >= MAX_RAW_POINTS) break;
+          pushAttrPoint(rptMatch[1], rptMatch[2] || '');
+        }
+      }
     }
     return pts;
   };
 
-  const trksegRegex = /<trkseg\b[^>]*>([\s\S]*?)<\/trkseg>/gi;
+  const trksegRegex = /<(?:[\w-]+:)?trkseg\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?trkseg>/gi;
   let segMatch: RegExpExecArray | null;
   while ((segMatch = trksegRegex.exec(xmlText)) !== null) {
     if (totalPoints >= MAX_RAW_POINTS) break;
@@ -168,7 +218,17 @@ function extractPointsViaRegex(xmlText: string): {
   }
 
   if (segments.length === 0) {
-    const pts = parsePointsInChunk(xmlText);
+    const rteRegex = /<(?:[\w-]+:)?rte\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?rte>/gi;
+    let rteMatch: RegExpExecArray | null;
+    while ((rteMatch = rteRegex.exec(xmlText)) !== null) {
+      if (totalPoints >= MAX_RAW_POINTS) break;
+      const pts = parsePointsInChunk(rteMatch[1], false);
+      if (pts.length > 0) segments.push(pts);
+    }
+  }
+
+  if (segments.length === 0) {
+    const pts = parsePointsInChunk(xmlText, true);
     if (pts.length > 0) segments.push(pts);
   }
 
@@ -185,22 +245,44 @@ function extractPointsViaDom(xmlText: string): {
     const doc = parser.parseFromString(xmlText, 'application/xml');
     if (doc.querySelector('parsererror')) return null;
 
-    const nameEl = doc.querySelector('trk > name, rte > name, metadata > name, name');
-    const name = nameEl?.textContent?.trim() || null;
+    const getByLocal = (parent: Document | Element, local: string): Element[] => {
+      const direct = Array.from(parent.getElementsByTagName(local));
+      if (direct.length > 0) return direct;
+      return typeof parent.getElementsByTagNameNS === 'function'
+        ? Array.from(parent.getElementsByTagNameNS('*', local))
+        : [];
+    };
+
+    const getDirectChildText = (parent: Element | undefined, local: string): string | null => {
+      if (!parent) return null;
+      for (const child of Array.from(parent.children)) {
+        if (child.localName?.toLowerCase() === local) {
+          const text = child.textContent?.trim();
+          if (text) return text;
+        }
+      }
+      return null;
+    };
+
+    const name =
+      getDirectChildText(getByLocal(doc, 'trk')[0], 'name') ??
+      getDirectChildText(getByLocal(doc, 'rte')[0], 'name') ??
+      getDirectChildText(getByLocal(doc, 'metadata')[0], 'name') ??
+      null;
 
     const segments: GuideRoutePoint[][] = [];
     let totalPoints = 0;
 
-    const extractNodes = (nodes: Element[]): GuideRoutePoint[] => {
+    const extractNodes = (nodes: Element[], includeGarminRpt = false): GuideRoutePoint[] => {
       const pts: GuideRoutePoint[] = [];
-      for (const node of nodes) {
-        if (totalPoints >= MAX_RAW_POINTS) break;
+      const pushNode = (node: Element) => {
+        if (totalPoints >= MAX_RAW_POINTS) return;
         const lat = Number.parseFloat(node.getAttribute('lat') || '');
         const lng = Number.parseFloat(node.getAttribute('lon') || '');
         if (isValidLatLng(lat, lng)) {
-          const eleEl = node.getElementsByTagName('ele')[0];
+          const eleEl = getByLocal(node, 'ele')[0];
           const eleNum = eleEl?.textContent ? Number.parseFloat(eleEl.textContent) : NaN;
-          const timeEl = node.getElementsByTagName('time')[0];
+          const timeEl = getByLocal(node, 'time')[0];
           const tsNum = timeEl?.textContent ? Date.parse(timeEl.textContent.trim()) : NaN;
           pts.push({
             lat,
@@ -210,16 +292,19 @@ function extractPointsViaDom(xmlText: string): {
           });
           totalPoints += 1;
         }
+      };
+
+      for (const node of nodes) {
+        if (totalPoints >= MAX_RAW_POINTS) break;
+        pushNode(node);
+        if (includeGarminRpt) {
+          for (const rpt of getByLocal(node, 'rpt')) {
+            if (totalPoints >= MAX_RAW_POINTS) break;
+            pushNode(rpt);
+          }
+        }
       }
       return pts;
-    };
-
-    const getByLocal = (parent: Document | Element, local: string): Element[] => {
-      const direct = Array.from(parent.getElementsByTagName(local));
-      if (direct.length > 0) return direct;
-      return typeof parent.getElementsByTagNameNS === 'function'
-        ? Array.from(parent.getElementsByTagNameNS('*', local))
-        : [];
     };
 
     const trksegs = getByLocal(doc, 'trkseg');
@@ -232,11 +317,20 @@ function extractPointsViaDom(xmlText: string): {
     }
 
     if (segments.length === 0) {
+      const rtes = getByLocal(doc, 'rte');
+      for (const rte of rtes) {
+        if (totalPoints >= MAX_RAW_POINTS) break;
+        const pts = extractNodes(getByLocal(rte, 'rtept'), true);
+        if (pts.length > 0) segments.push(pts);
+      }
+    }
+
+    if (segments.length === 0) {
       let nodes = getByLocal(doc, 'trkpt');
       if (nodes.length === 0) {
         nodes = getByLocal(doc, 'rtept');
       }
-      const pts = extractNodes(nodes);
+      const pts = extractNodes(nodes, true);
       if (pts.length > 0) segments.push(pts);
     }
 
@@ -258,17 +352,18 @@ export function parseGpxRouteXml(
   if (typeof xmlText !== 'string' || xmlText.trim().length === 0) {
     return { ok: false, error: 'GPX file is empty.' };
   }
-  if (xmlText.length > MAX_GPX_BYTES) {
+  const normalizedXml = xmlText.replace(/^\uFEFF/, '');
+  if (normalizedXml.length > MAX_GPX_BYTES) {
     return { ok: false, error: 'GPX file is too large (max 5 MB).' };
   }
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xmlText)) {
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(normalizedXml)) {
     return { ok: false, error: 'Blocked unsafe XML declarations in GPX file.' };
   }
-  if (!/<gpx\b/i.test(xmlText)) {
+  if (!/<(?:[\w-]+:)?gpx\b/i.test(normalizedXml)) {
     return { ok: false, error: 'Invalid GPX file: missing <gpx> root tag.' };
   }
 
-  const parsed = extractPointsViaDom(xmlText) ?? extractPointsViaRegex(xmlText);
+  const parsed = extractPointsViaDom(normalizedXml) ?? extractPointsViaRegex(normalizedXml);
   const cleanSegments: GuideRoutePoint[][] = [];
   const allPoints: GuideRoutePoint[] = [];
   let distanceMeters = 0;

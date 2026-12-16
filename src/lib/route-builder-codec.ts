@@ -1,11 +1,13 @@
 import { calculateHaversineMeters } from '@/engines/gps-math';
+import { buildRouteGpxXml } from '@/engines/gpx-exporter';
 import type { GuideRoutePoint, ImportedGpxRoute } from '@/engines/gpx-importer';
 import {
   extractKmMarkers,
   metersPerPixel,
   projectToWorldPx,
+  simplifyGeoPointsRDP,
   simplifyScreenPointsRDP,
-  traceSmoothPath,
+  tracePolylinePath,
 } from '@/lib/route-geometry';
 import { formatDistanceKm } from '@/lib/formatters';
 
@@ -78,6 +80,33 @@ export function toGuideRoute(name: string, points: ReadonlyArray<GuideRoutePoint
   };
 }
 
+export function downloadRouteGpxFile(
+  name: string,
+  points: ReadonlyArray<GuideRoutePoint>
+): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || points.length < 2) {
+    return false;
+  }
+  const distKm = (computeRouteDistanceMeters(points) / 1000).toFixed(1);
+  const label = name.trim() || `PACELINE Route ${distKm}K`;
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || `paceline-route-${distKm}km`;
+  const xml = buildRouteGpxXml(label, points);
+  const blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${slug}.gpx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
+}
+
 function toBase64Url(str: string): string {
   const bytes = new TextEncoder().encode(str);
   let bin = '';
@@ -100,11 +129,25 @@ export function encodeSharedRouteUrl(
   originUrl: string
 ): string | null {
   if (points.length < 2) return null;
-  const step = Math.max(1, Math.ceil(points.length / MAX_URL_POINTS));
-  const sampled: GuideRoutePoint[] = [];
-  for (let i = 0; i < points.length; i += step) sampled.push(points[i]);
-  const last = points[points.length - 1];
-  if (sampled[sampled.length - 1] !== last) sampled.push(last);
+
+  // Use geographic RDP first so road corners are preserved instead of uniform stride dropping turns
+  let sampled: GuideRoutePoint[] = [...points];
+  if (sampled.length > MAX_URL_POINTS) {
+    for (const eps of [2.5, 5, 10, 20, 40]) {
+      const candidate = simplifyGeoPointsRDP(sampled, eps);
+      sampled = candidate;
+      if (sampled.length <= MAX_URL_POINTS) break;
+    }
+    if (sampled.length > MAX_URL_POINTS) {
+      const reduced: GuideRoutePoint[] = [];
+      const stride = (sampled.length - 1) / (MAX_URL_POINTS - 1);
+      for (let i = 0; i < MAX_URL_POINTS - 1; i += 1) {
+        reduced.push(sampled[Math.round(i * stride)]);
+      }
+      reduced.push(sampled[sampled.length - 1]);
+      sampled = reduced;
+    }
+  }
 
   // Delta-encode lat/lng at 1e5 precision (~1.1m) for ultra-short URLs
   const coords: number[] = [];
@@ -263,12 +306,12 @@ export function renderRouteSharePngCanvas(
     };
 
     const scr = points.map(toPt);
-    const smoothScr = simplifyScreenPointsRDP(scr, 3.0);
+    const smoothScr = simplifyScreenPointsRDP(scr, 1.0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(0, 220, 130, 0.28)';
     ctx.lineWidth = 28;
-    traceSmoothPath(ctx, smoothScr);
+    tracePolylinePath(ctx, smoothScr);
     ctx.stroke();
 
     ctx.strokeStyle = '#00dc82';

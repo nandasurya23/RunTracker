@@ -122,3 +122,137 @@ export function traceSmoothPath(ctx: CanvasRenderingContext2D, pts: ScreenPoint[
   const last = pts[pts.length - 1];
   ctx.lineTo(last.x, last.y);
 }
+
+/**
+ * Precision polyline tracing (no Bézier corner-cutting) for road-snapped routes and GPX guides.
+ */
+export function tracePolylinePath(ctx: CanvasRenderingContext2D, pts: ScreenPoint[]): void {
+  if (!pts || pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i += 1) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+}
+
+/**
+ * Draws Strava-style directional chevrons (›) spaced evenly along a projected screen polyline.
+ */
+export function drawRouteDirectionChevrons(
+  ctx: CanvasRenderingContext2D,
+  pts: ReadonlyArray<ScreenPoint>,
+  options?: {
+    spacingPx?: number;
+    sizePx?: number;
+    strokeStyle?: string;
+    lineWidth?: number;
+  }
+): void {
+  if (!pts || pts.length < 2) return;
+  const spacing = options?.spacingPx ?? 76;
+  const size = options?.sizePx ?? 4.2;
+  const strokeStyle = options?.strokeStyle ?? '#ffffff';
+  const lineWidth = options?.lineWidth ?? 1.9;
+
+  // Start first chevron halfway through the spacing so it doesn't collide with Start badge
+  let distUntilNext = spacing * 0.6;
+  ctx.save();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 1) continue;
+
+    let walked = 0;
+    while (walked + distUntilNext <= segLen) {
+      walked += distUntilNext;
+      const t = walked / segLen;
+      const cx = a.x + dx * t;
+      const cy = a.y + dy * t;
+      const angle = Math.atan2(dy, dx);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.65, -size);
+      ctx.lineTo(size * 0.55, 0);
+      ctx.lineTo(-size * 0.65, size);
+      ctx.stroke();
+      ctx.restore();
+
+      distUntilNext = spacing;
+    }
+    distUntilNext -= segLen - walked;
+  }
+  ctx.restore();
+}
+
+/**
+ * Geographic Ramer-Douglas-Peucker simplification (meters) that preserves road corners.
+ */
+export function simplifyGeoPointsRDP<T extends { lat: number; lng: number }>(
+  pts: ReadonlyArray<T>,
+  epsilonMeters: number
+): T[] {
+  if (!Array.isArray(pts) || pts.length <= 2) return pts ? [...pts] : [];
+  const refLat = pts[0].lat;
+  const mPerDegLat = 111320;
+  const mPerDegLng = Math.max(1000, mPerDegLat * Math.cos((refLat * Math.PI) / 180));
+  const toX = (p: T) => p.lng * mPerDegLng;
+  const toY = (p: T) => p.lat * mPerDegLat;
+
+  const perpDistSq = (p: T, a: T, b: T): number => {
+    const ax = toX(a);
+    const ay = toY(a);
+    const dx = toX(b) - ax;
+    const dy = toY(b) - ay;
+    const px = toX(p);
+    const py = toY(p);
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return (px - ax) ** 2 + (py - ay) ** 2;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    const projX = ax + t * dx;
+    const projY = ay + t * dy;
+    return (px - projX) ** 2 + (py - projY) ** 2;
+  };
+
+  const epsSq = epsilonMeters * epsilonMeters;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = 1;
+  keep[pts.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, pts.length - 1]];
+
+  while (stack.length > 0) {
+    const pair = stack.pop();
+    if (!pair) break;
+    const [start, end] = pair;
+    if (end - start <= 1) continue;
+    let maxDistSq = -1;
+    let maxIdx = -1;
+    for (let i = start + 1; i < end; i += 1) {
+      const d = perpDistSq(pts[i], pts[start], pts[end]);
+      if (d > maxDistSq) {
+        maxDistSq = d;
+        maxIdx = i;
+      }
+    }
+    if (maxDistSq > epsSq && maxIdx !== -1) {
+      keep[maxIdx] = 1;
+      stack.push([start, maxIdx], [maxIdx, end]);
+    }
+  }
+
+  const out: T[] = [];
+  for (let i = 0; i < pts.length; i += 1) {
+    if (keep[i]) out.push(pts[i]);
+  }
+  return out;
+}

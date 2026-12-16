@@ -3,14 +3,17 @@ import type { GuideRoutePoint } from '@/engines/gpx-importer';
 import type { RoutePoint, RouteSegment, UserPosition } from '@/engines/workout-manager';
 import {
   TILE_SIZE,
+  drawRouteDirectionChevrons,
   extractKmMarkers,
   metersPerPixel,
   projectToWorldPx,
   simplifyScreenPointsRDP,
+  tracePolylinePath,
   traceSmoothPath,
   unprojectWorldPxToLatLng,
   type ScreenPoint,
 } from '@/lib/route-geometry';
+import { buildPointsWithCumulative } from '@/lib/route-builder-codec';
 
 const MAX_CACHED_TILES = 120;
 
@@ -108,7 +111,13 @@ export class RouteCanvasRenderer {
   fitRoute(): void {
     if (!this.lastRenderArgs) return;
     const rect = this.canvas.getBoundingClientRect();
-    const fitted = this.#computeFitBounds(this.lastRenderArgs.segments, rect.width || 360, rect.height || 480);
+    const hasRec = this.lastRenderArgs.segments.some((s) => (s.points?.length || 0) > 0);
+    const fitSegs = hasRec
+      ? this.lastRenderArgs.segments
+      : this.lastRenderArgs.guideRoute?.length
+        ? [{ segmentIndex: 0, points: this.lastRenderArgs.guideRoute as unknown as RoutePoint[] }]
+        : [];
+    const fitted = this.#computeFitBounds(fitSegs, rect.width || 360, rect.height || 480);
     if (fitted) {
       this.center = { lat: fitted.lat, lng: fitted.lng };
       this.zoom = fitted.zoom;
@@ -330,13 +339,14 @@ export class RouteCanvasRenderer {
       this.attributionEl.textContent = drewAnyTile ? '© OSM' : 'Offline Grid';
     }
 
-    // Draw imported GPX Route Guide (dashed breadcrumb line per <trkseg> underneath live GPS track)
+    // Draw imported GPX Route Guide (Strava-style high-contrast polyline + casing + directional chevrons)
     const activeGuideSegs: ReadonlyArray<ReadonlyArray<GuideRoutePoint>> =
       guideSegments && guideSegments.length > 0
         ? guideSegments
         : guideRoute && guideRoute.length >= 2
           ? [guideRoute]
           : [];
+    const hasRecordedTrack = segments.some((s) => (s.points?.length || 0) > 0);
     if (activeGuideSegs.length > 0) {
       const guideKeyRef = guideSegments && guideSegments.length > 0 ? guideSegments : guideRoute;
       let cachedGuide = this.guidePathCache;
@@ -346,7 +356,7 @@ export class RouteCanvasRenderer {
           if (gSeg.length < 2) continue;
           const simplifiedWorld = simplifyScreenPointsRDP(
             gSeg.map((pt) => projectToWorldPx(pt.lat, pt.lng, activeZoom)),
-            2.0
+            0.9
           );
           if (simplifiedWorld.length >= 2) paths.push(simplifiedWorld);
         }
@@ -357,14 +367,80 @@ export class RouteCanvasRenderer {
       ctx.translate(offsetX, offsetY);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.setLineDash([8, 7]);
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = isDaylight ? 'rgba(15, 23, 42, 0.5)' : 'rgba(248, 250, 252, 0.62)';
       for (const worldPath of cachedGuide.paths) {
-        traceSmoothPath(ctx, worldPath);
+        tracePolylinePath(ctx, worldPath);
+        ctx.strokeStyle = isDaylight ? 'rgba(15, 23, 42, 0.78)' : 'rgba(5, 10, 14, 0.86)';
+        ctx.lineWidth = hasRecordedTrack ? 7.5 : 8.5;
         ctx.stroke();
+
+        ctx.strokeStyle = isDaylight ? '#059669' : '#00dc82';
+        ctx.lineWidth = hasRecordedTrack ? 4.2 : 5;
+        ctx.stroke();
+
+        drawRouteDirectionChevrons(ctx, worldPath, {
+          spacingPx: 82,
+          sizePx: 3.6,
+          strokeStyle: 'rgba(255, 255, 255, 0.94)',
+          lineWidth: 1.7,
+        });
       }
       ctx.restore();
+
+      // Draw Start (S), Finish (F), and optional KM pins for the GPX guide route
+      const firstGuideSeg = activeGuideSegs[0];
+      const lastGuideSeg = activeGuideSegs[activeGuideSegs.length - 1];
+      const gStart = firstGuideSeg[0];
+      const gEnd = lastGuideSeg[lastGuideSeg.length - 1];
+
+      if (args.showKmMarkers && !hasRecordedTrack) {
+        const flatGuide = guideRoute && guideRoute.length >= 2 ? guideRoute : activeGuideSegs.flat();
+        const kmPins = extractKmMarkers([{ points: buildPointsWithCumulative(flatGuide) }]);
+        ctx.font = '800 10px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const pin of kmPins) {
+          const pw = projectToWorldPx(pin.lat, pin.lng, activeZoom);
+          const px = pw.x + offsetX;
+          const py = pw.y + offsetY;
+          ctx.beginPath();
+          ctx.arc(px, py, 11, 0, Math.PI * 2);
+          ctx.fillStyle = '#0b0d10';
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = '#00dc82';
+          ctx.stroke();
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(`${pin.km}K`, px, py + 0.5);
+        }
+      }
+
+      if (gStart && gEnd) {
+        const drawGuideBadge = (pt: GuideRoutePoint, label: string, bg: string, fg: string) => {
+          const wp = projectToWorldPx(pt.lat, pt.lng, activeZoom);
+          const bx = wp.x + offsetX;
+          const by = wp.y + offsetY;
+          ctx.beginPath();
+          ctx.arc(bx, by, 10.5, 0, Math.PI * 2);
+          ctx.fillStyle = bg;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#0b0d10';
+          ctx.stroke();
+          ctx.fillStyle = fg;
+          ctx.font = '900 10px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, bx, by + 0.5);
+        };
+        const sw = projectToWorldPx(gStart.lat, gStart.lng, activeZoom);
+        const ew = projectToWorldPx(gEnd.lat, gEnd.lng, activeZoom);
+        if (Math.hypot(ew.x - sw.x, ew.y - sw.y) > 14) {
+          drawGuideBadge(gStart, 'S', '#00dc82', '#05120c');
+          drawGuideBadge(gEnd, 'F', '#ef4444', '#ffffff');
+        } else {
+          drawGuideBadge(gStart, 'S/F', '#00dc82', '#05120c');
+        }
+      }
     }
 
     const getPhaseStroke = (phaseType: string | undefined): string => {
