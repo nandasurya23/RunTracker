@@ -493,19 +493,47 @@ export function renderStoryCardCanvas(
   ctx.fillText('Recorded with PACELINE • GPS Running Tracker', STORY_W / 2, STORY_H - 76);
 }
 
-export async function exportStoryCanvasBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
+export type StoryExportMimeType = 'image/png' | 'image/jpeg';
+
+export function getStoryExportFormat(theme: StoryCardTheme): {
+  mimeType: StoryExportMimeType;
+  ext: 'png' | 'jpg';
+  quality?: number;
+} {
+  if (theme === 'transparent') {
+    return { mimeType: 'image/png', ext: 'png' };
+  }
+  return { mimeType: 'image/jpeg', ext: 'jpg', quality: 0.92 };
+}
+
+export async function exportStoryCanvasBlob(
+  canvas: HTMLCanvasElement,
+  options?: { mimeType?: StoryExportMimeType; quality?: number }
+): Promise<Blob | null> {
+  const mimeType = options?.mimeType ?? 'image/png';
+  const quality = mimeType === 'image/jpeg' ? (options?.quality ?? 0.92) : undefined;
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mimeType, quality));
 }
 
 export async function shareOrDownloadStoryBlob(
-  blob: Blob,
+  blobOrFile: Blob | File,
   filename: string,
   preferNativeShare: boolean
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  if (preferNativeShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
-    const file = new File([blob], filename, { type: 'image/png' });
-    const shareData: ShareData = { title: 'My PACELINE Activity', files: [file] };
-    if (!navigator.canShare || navigator.canShare(shareData)) {
+  if (
+    preferNativeShare &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    typeof File !== 'undefined'
+  ) {
+    const file =
+      blobOrFile instanceof File
+        ? blobOrFile
+        : new File([blobOrFile], filename, { type: blobOrFile.type || 'image/png' });
+    // Send files-only payload (no title/text/url) so Android Instagram Stories & iOS Share Sheet list image targets reliably
+    const shareData: ShareData = { files: [file] };
+    if (navigator.canShare(shareData)) {
       try {
         await navigator.share(shareData);
         return 'shared';
@@ -515,7 +543,7 @@ export async function shareOrDownloadStoryBlob(
     }
   }
 
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blobOrFile);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
