@@ -230,4 +230,47 @@ describe('tcx-exporter', () => {
     expect(noAltXml).not.toContain('with barometer');
     expect(noAltXml).not.toContain('<AltitudeMeters>');
   });
+
+  it('partitions structured interval laps by moving time so pauses do not empty middle laps', () => {
+    const start = Date.UTC(2026, 0, 1, 6, 0, 0);
+    // 3 intervals of 60s each; a 5-minute pause occurs right after interval 1
+    const pauseMs = 5 * 60_000;
+    const xml = buildTcxXml({
+      id: 'interval_pause_1',
+      activityMode: 'interval',
+      startedAtMs: start,
+      movingTimeMs: 180_000,
+      distanceMeters: 600,
+      intervalSplits: [
+        { phase: 'work', durationMs: 60_000, distanceMeters: 250 },
+        { phase: 'recovery', durationMs: 60_000, distanceMeters: 100 },
+        { phase: 'work', durationMs: 60_000, distanceMeters: 250 },
+      ],
+      segments: [
+        {
+          segmentIndex: 0,
+          points: [
+            { lat: -6.2, lng: 106.8, timestampMs: start, cumulativeDistanceMeters: 0 },
+            { lat: -6.202, lng: 106.8, timestampMs: start + 50_000, cumulativeDistanceMeters: 220 },
+          ],
+        },
+        {
+          segmentIndex: 1,
+          points: [
+            // Resumed 5 minutes later; moving time continues from 50s
+            { lat: -6.202, lng: 106.8, timestampMs: start + 50_000 + pauseMs, cumulativeDistanceMeters: 220 },
+            { lat: -6.203, lng: 106.8, timestampMs: start + 90_000 + pauseMs, cumulativeDistanceMeters: 330 },
+            { lat: -6.205, lng: 106.8, timestampMs: start + 150_000 + pauseMs, cumulativeDistanceMeters: 550 },
+          ],
+        },
+      ],
+    });
+
+    const laps = xml.split('<Lap StartTime=').slice(1);
+    expect(laps.length).toBe(3);
+    // Every single lap (including middle recovery lap after the 5-min pause) must contain a <Track>
+    for (const lapBlock of laps) {
+      expect(lapBlock).toContain('<Track>');
+    }
+  });
 });

@@ -86,7 +86,7 @@ function TopStatusBarBase({
   onLockScreen,
   onOpenSettings,
 }: TopStatusBarProps) {
-  const { lang, setLang, tr } = useI18n();
+  const { tr } = useI18n();
   const hasSession =
     snap.state === WORKOUT_STATES.RECORDING || snap.state === WORKOUT_STATES.PAUSED;
   const isRecording = snap.state === WORKOUT_STATES.RECORDING;
@@ -103,26 +103,6 @@ function TopStatusBarBase({
   return (
     <header className="top-bar">
       <div className="top-bar-slot top-bar-slot-left">
-        {!hasSession && (
-          <div className="lang-switch" role="group" aria-label={tr('App language', 'Bahasa aplikasi')}>
-            <button
-              type="button"
-              className="lang-btn"
-              aria-pressed={lang === 'id'}
-              onClick={() => setLang('id')}
-            >
-              ID
-            </button>
-            <button
-              type="button"
-              className="lang-btn"
-              aria-pressed={lang === 'en'}
-              onClick={() => setLang('en')}
-            >
-              EN
-            </button>
-          </div>
-        )}
         {isRecording && (
           <span className="pill pill-recording pill-mini">● REC</span>
         )}
@@ -145,7 +125,7 @@ function TopStatusBarBase({
       </div>
 
       <div className="top-bar-brand-center">
-        <BrandLogo size={24} showWordmark />
+        <BrandLogo size={hasSession ? 20 : 24} showWordmark={!hasSession} />
       </div>
 
       <div className="top-bar-slot top-bar-slot-right">

@@ -121,6 +121,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
             desc: 'Catat rasa usaha (Talk Test) dan kondisi tubuh (Segar / Pegal / Nyeri) setelah lari untuk memantau beban mingguan, rotasi sepatu, dan rekor pribadi.',
           },
           {
+            icon: 'ri-upload-cloud-2-line',
+            title: 'Sinkronisasi Strava (Opsional)',
+            desc: 'Hubungkan Strava di Pengaturan → Perangkat. Lari GPS yang disimpan otomatis terunggah penuh ke Strava lengkap dengan split & elevasi (jeda 4 detik, bisa dibatalkan), atau sync kapan saja dari Riwayat. Mode Co-Pilot tetap lokal.',
+          },
+          {
             icon: 'ri-share-forward-line',
             title: 'Ekspor GPX & TCX (Splits + Privasi 200m), Story & Filter Riwayat',
             desc: 'Ekspor rute GPX atau file TCX lengkap dengan lap & interval splits untuk Strava/Garmin (opsi potong 200m awal/akhir), salin ringkasan 1 ketuk, filter riwayat, dan cadangkan data kapan saja.',
@@ -232,6 +237,11 @@ const COPY: Record<GuideLang, GuideCopy> = {
             icon: 'ri-heart-pulse-line',
             title: 'Talk Test, Body Feel & Recovery Cues',
             desc: 'Log post-run effort (Talk Test) and Body Feel (Fresh / Sore / Pain) to track weekly load, shoe mileage, and personal bests honestly.',
+          },
+          {
+            icon: 'ri-upload-cloud-2-line',
+            title: 'Optional Strava Auto-Sync',
+            desc: 'Connect Strava in Settings → Device. Saved GPS runs auto-upload in full to Strava with splits & elevation (4s cancelable delay), or sync anytime from History. Co-Pilot sessions stay local.',
           },
           {
             icon: 'ri-share-forward-line',

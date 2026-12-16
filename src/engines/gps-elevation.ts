@@ -23,10 +23,15 @@ export class ElevationGainTracker {
     this.lastGainAtMs = -Infinity;
   }
 
-  restore(gainMeters: number | null | undefined): void {
+  restore(gainMeters: number | null | undefined, lastAltitudeMeters?: number | null): void {
     this.reset();
     if (typeof gainMeters === 'number' && Number.isFinite(gainMeters) && gainMeters >= 0) {
       this.elevationGainMeters = gainMeters;
+      this.hasValidReading = true;
+    }
+    if (typeof lastAltitudeMeters === 'number' && Number.isFinite(lastAltitudeMeters)) {
+      this.smoothedAltitudeMeters = lastAltitudeMeters;
+      this.referenceAltitudeMeters = lastAltitudeMeters;
       this.hasValidReading = true;
     }
   }

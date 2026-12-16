@@ -25,7 +25,7 @@ interface SettingsDisplayTabProps {
 }
 
 export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
-  const { tr } = useI18n();
+  const { lang, setLang, tr } = useI18n();
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -112,6 +112,41 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
 
   return (
     <>
+      <div className="settings-group">
+        <p className="settings-group-label">{tr('Language', 'Bahasa')}</p>
+        <div className="settings-list-group">
+          <div className="setting-item-block">
+            <div className="setting-copy">
+              <div className="setting-title">{tr('App Language', 'Bahasa Aplikasi')}</div>
+              <div className="setting-desc">
+                {tr(
+                  'Switch interface labels between Bahasa Indonesia and English.',
+                  'Ubah bahasa tampilan antara Bahasa Indonesia dan Inggris.'
+                )}
+              </div>
+            </div>
+            <div className="setting-pill-row" role="group" aria-label={tr('App language', 'Bahasa aplikasi')}>
+              <button
+                type="button"
+                className="setting-pill-btn"
+                aria-pressed={lang === 'id'}
+                onClick={() => setLang('id')}
+              >
+                Indonesia
+              </button>
+              <button
+                type="button"
+                className="setting-pill-btn"
+                aria-pressed={lang === 'en'}
+                onClick={() => setLang('en')}
+              >
+                English
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="settings-group">
         <p className="settings-group-label">{tr('Runner Experience Level', 'Level Pengalaman Pelari')}</p>
         <div className="settings-list-group">
@@ -214,13 +249,18 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
         <div className="settings-list-group">
           <div className="setting-item-block">
             <div className="setting-copy">
-              <div className="setting-title">
-                {stravaStatus?.connected
-                  ? tr(
-                      `Connected${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`,
-                      `Terhubung${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`
-                    )
-                  : tr('Auto-Sync Runs to Strava', 'Auto-Sync Lari ke Strava')}
+              <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {stravaStatus?.connected && (
+                  <span className="gps-status-dot" style={{ color: 'var(--color-semantic-good)' }} aria-hidden="true" />
+                )}
+                <span>
+                  {stravaStatus?.connected
+                    ? tr(
+                        `Connected${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`,
+                        `Terhubung${stravaStatus.athleteName ? ` · ${stravaStatus.athleteName}` : ''}`
+                      )
+                    : tr('Auto-Sync Runs to Strava', 'Auto-Sync Lari ke Strava')}
+                </span>
               </div>
               <div className="setting-desc">
                 {!snap.isOnline
@@ -239,8 +279,8 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
                           'Lari GPS yang disimpan otomatis masuk Strava setelah jeda 4 detik (bisa dibatalkan). Mode Co-Pilot tetap lokal.'
                         )
                       : tr(
-                          'Optional: auto-upload your saved GPS runs (with splits & 200m privacy trim) directly to Strava.',
-                          'Opsional: unggah otomatis lari GPS tersimpan (lengkap dengan split & privasi 200m) langsung ke Strava.'
+                          'Optional: auto-upload your saved GPS runs (full route with splits & elevation) directly to Strava.',
+                          'Opsional: unggah otomatis lari GPS tersimpan (rute penuh lengkap dengan split & elevasi) langsung ke Strava.'
                         )}
               </div>
             </div>
@@ -266,7 +306,7 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
               ) : (
                 <button
                   type="button"
-                  className="btn btn-primary btn-compact"
+                  className="btn btn-strava btn-compact"
                   disabled={!snap.isOnline || (stravaStatus !== null && !stravaStatus.configured)}
                   onClick={() => {
                     window.location.assign(getStravaConnectUrl());

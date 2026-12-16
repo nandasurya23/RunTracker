@@ -9,7 +9,6 @@ import {
   projectToWorldPx,
   simplifyScreenPointsRDP,
   tracePolylinePath,
-  traceSmoothPath,
   unprojectWorldPxToLatLng,
   type ScreenPoint,
 } from '@/lib/route-geometry';
@@ -41,7 +40,12 @@ export class RouteCanvasRenderer {
   private tileCache = new Map<string, TileCacheEntry>();
   private segmentPathCache = new Map<
     number,
-    { zoom: number; pointCount: number; runs: Array<{ phase: string; worldPts: ScreenPoint[] }> }
+    {
+      pointsRef: ReadonlyArray<RoutePoint>;
+      zoom: number;
+      pointCount: number;
+      runs: Array<{ phase: string; worldPts: ScreenPoint[] }>;
+    }
   >();
   private guidePathCache: {
     ref: unknown;
@@ -472,7 +476,12 @@ export class RouteCanvasRenderer {
         const cached = this.segmentPathCache.get(seg.segmentIndex);
         let worldRuns: Array<{ phase: string; worldPts: ScreenPoint[] }>;
 
-        if (cached && cached.zoom === activeZoom && cached.pointCount === pts.length) {
+        if (
+          cached &&
+          cached.pointsRef === pts &&
+          cached.zoom === activeZoom &&
+          cached.pointCount === pts.length
+        ) {
           worldRuns = cached.runs;
         } else {
           worldRuns = [];
@@ -500,6 +509,7 @@ export class RouteCanvasRenderer {
             });
           }
           this.segmentPathCache.set(seg.segmentIndex, {
+            pointsRef: pts,
             zoom: activeZoom,
             pointCount: pts.length,
             runs: worldRuns,
@@ -517,13 +527,13 @@ export class RouteCanvasRenderer {
         ctx.strokeStyle = isDaylight ? '#ffffff' : '#07130e';
         ctx.lineWidth = 7;
         for (const run of runs) {
-          traceSmoothPath(ctx, run.simplified);
+          tracePolylinePath(ctx, run.simplified);
           ctx.stroke();
         }
 
         ctx.lineWidth = 4;
         for (const run of runs) {
-          traceSmoothPath(ctx, run.simplified);
+          tracePolylinePath(ctx, run.simplified);
           ctx.strokeStyle = getPhaseStroke(run.phase);
           ctx.stroke();
         }
