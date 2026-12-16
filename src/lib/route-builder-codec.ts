@@ -20,7 +20,7 @@ export interface SavedCustomRoute {
 }
 
 const CUSTOM_ROUTES_KEY = 'paceline_custom_routes_v1';
-const MAX_URL_POINTS = 120;
+const MAX_URL_POINTS = 600;
 const MAX_SAVED_ROUTES = 20;
 
 export function computeRouteDistanceMeters(points: ReadonlyArray<GuideRoutePoint>): number {
@@ -107,20 +107,90 @@ export function downloadRouteGpxFile(
   return true;
 }
 
-function toBase64Url(str: string): string {
-  const bytes = new TextEncoder().encode(str);
+function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function fromBase64Url(b64: string): string {
+function base64UrlToBytes(b64: string): Uint8Array {
   const norm = b64.replace(/-/g, '+').replace(/_/g, '/');
   const pad = norm.length % 4 === 0 ? '' : '='.repeat(4 - (norm.length % 4));
   const bin = atob(norm + pad);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+function fromBase64Url(b64: string): string {
+  return new TextDecoder().decode(base64UrlToBytes(b64));
+}
+
+function encodeCoordsCompact(points: ReadonlyArray<GuideRoutePoint>): string {
+  const out: number[] = [];
+  let prevLat = 0;
+  let prevLng = 0;
+  const pushSignedVarint = (val: number) => {
+    let u = ((val << 1) ^ (val >> 31)) >>> 0;
+    while (u >= 0x80) {
+      out.push((u & 0x7f) | 0x80);
+      u >>>= 7;
+    }
+    out.push(u);
+  };
+  for (const pt of points) {
+    const latI = Math.round(pt.lat * 1e5);
+    const lngI = Math.round(pt.lng * 1e5);
+    pushSignedVarint(latI - prevLat);
+    pushSignedVarint(lngI - prevLng);
+    prevLat = latI;
+    prevLng = lngI;
+  }
+  return bytesToBase64Url(new Uint8Array(out));
+}
+
+function decodeCoordsCompact(encoded: string): GuideRoutePoint[] | null {
+  const bytes = base64UrlToBytes(encoded);
+  const values: number[] = [];
+  let idx = 0;
+  while (idx < bytes.length) {
+    let shift = 0;
+    let result = 0;
+    while (idx < bytes.length) {
+      const b = bytes[idx++];
+      result |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) break;
+      shift += 7;
+      if (shift > 35) return null;
+    }
+    const signed = (result >>> 1) ^ -(result & 1);
+    values.push(signed);
+  }
+  if (values.length < 4 || values.length % 2 !== 0) return null;
+  const points: GuideRoutePoint[] = [];
+  let latI = 0;
+  let lngI = 0;
+  for (let i = 0; i < values.length; i += 2) {
+    latI += values[i];
+    lngI += values[i + 1];
+    const lat = latI / 1e5;
+    const lng = lngI / 1e5;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return null;
+    }
+    points.push({ lat, lng });
+  }
+  return points;
+}
+
+function toReadableRouteSlug(name: string, distanceMeters: number): string {
+  const cleaned = name
+    .trim()
+    .replace(/[^\p{L}\p{N}.-]+/gu, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  if (cleaned) return cleaned;
+  return `PACELINE_${(distanceMeters / 1000).toFixed(1)}K`;
 }
 
 export function encodeSharedRouteUrl(
@@ -130,10 +200,10 @@ export function encodeSharedRouteUrl(
 ): string | null {
   if (points.length < 2) return null;
 
-  // Use geographic RDP first so road corners are preserved instead of uniform stride dropping turns
+  // Preserve full start/end & exact road geometry (no 200m trim; light RDP only if > 600 points)
   let sampled: GuideRoutePoint[] = [...points];
   if (sampled.length > MAX_URL_POINTS) {
-    for (const eps of [2.5, 5, 10, 20, 40]) {
+    for (const eps of [1.0, 2.0, 4.0, 8.0, 16.0]) {
       const candidate = simplifyGeoPointsRDP(sampled, eps);
       sampled = candidate;
       if (sampled.length <= MAX_URL_POINTS) break;
@@ -149,30 +219,33 @@ export function encodeSharedRouteUrl(
     }
   }
 
-  // Delta-encode lat/lng at 1e5 precision (~1.1m) for ultra-short URLs
-  const coords: number[] = [];
-  let prevLat = 0;
-  let prevLng = 0;
-  for (const pt of sampled) {
-    const latI = Math.round(pt.lat * 1e5);
-    const lngI = Math.round(pt.lng * 1e5);
-    coords.push(latI - prevLat, lngI - prevLng);
-    prevLat = latI;
-    prevLng = lngI;
-  }
-  const cleanName = (name || 'PACELINE Route').trim().slice(0, 40);
-  const payload = JSON.stringify({ n: cleanName, c: coords });
-  const encoded = toBase64Url(payload);
+  const distMeters = computeRouteDistanceMeters(points);
+  const slug = toReadableRouteSlug(name, distMeters);
+  const encodedCoords = encodeCoordsCompact(sampled);
   const base = originUrl.split('?')[0].split('#')[0];
-  return `${base}?route=${encoded}`;
+  return `${base}?route=${encodeURIComponent(slug)}&d=${encodedCoords}`;
 }
 
 export function decodeSharedRouteFromSearch(search: string): ImportedGpxRoute | null {
   try {
     const params = new URLSearchParams(search);
-    const raw = params.get('route');
-    if (!raw || raw.length > 8000) return null;
-    const parsed = JSON.parse(fromBase64Url(raw)) as { n?: unknown; c?: unknown };
+    const rawRoute = params.get('route');
+    const compactData = params.get('d');
+
+    // New readable format: ?route=Nama_Route&d=<compact_varint_coords>
+    if (compactData) {
+      if (compactData.length > 16000) return null;
+      const points = decodeCoordsCompact(compactData);
+      if (!points) return null;
+      const displayName = rawRoute
+        ? rawRoute.replace(/_/g, ' ').trim().slice(0, 40) || 'Shared Route'
+        : 'Shared Route';
+      return toGuideRoute(displayName, points);
+    }
+
+    // Legacy Base64Url JSON format: ?route=<base64url>
+    if (!rawRoute || rawRoute.length > 8000) return null;
+    const parsed = JSON.parse(fromBase64Url(rawRoute)) as { n?: unknown; c?: unknown };
     if (!Array.isArray(parsed.c) || parsed.c.length < 4 || parsed.c.length % 2 !== 0) return null;
     const points: GuideRoutePoint[] = [];
     let latI = 0;
