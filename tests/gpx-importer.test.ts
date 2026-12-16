@@ -139,4 +139,62 @@ describe('gpx-importer', () => {
     expect(trimmedParsed.route!.rawPointCount).toBeLessThan(10);
     expect(trimmedParsed.route!.distanceMeters).toBeLessThan(fullParsed.route!.distanceMeters - 300);
   });
+
+  it('imports Strava GPX with gpxtpx TrackPointExtension and XML entities cleanly', () => {
+    const stravaGpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="StravaGPX" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <metadata><time>2026-05-01T05:30:00Z</time></metadata>
+  <trk>
+    <name>Sudirman &amp; Thamrin 10K</name>
+    <type>running</type>
+    <trkseg>
+      <trkpt lat="-6.2185000" lon="106.8025000"><ele>12.0</ele><time>2026-05-01T05:30:00Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>145</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="-6.2155000" lon="106.8025000"><ele>16.0</ele><time>2026-05-01T05:32:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+    const res = parseGpxRouteXml(stravaGpx, 'strava.gpx');
+    expect(res.ok).toBe(true);
+    expect(res.route?.name).toBe('Sudirman & Thamrin 10K');
+    expect(res.route?.points.length).toBe(2);
+    expect(res.route?.elevationGainMeters).toBe(4);
+  });
+
+  it('imports Garmin GPX <rte> with embedded <gpxx:rpt> road-shaping points and ignores <wpt> names', () => {
+    const garminGpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Garmin Connect" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+  <wpt lat="-6.2185" lon="106.8025"><name>Turn Left</name></wpt>
+  <rte>
+    <name>Garmin Senayan Loop</name>
+    <rtept lat="-6.2185" lon="106.8025">
+      <extensions><gpxx:RoutePointExtension><gpxx:rpt lat="-6.2175" lon="106.8025"/><gpxx:rpt lat="-6.2165" lon="106.8035"/></gpxx:RoutePointExtension></extensions>
+    </rtept>
+    <rtept lat="-6.2155" lon="106.8035"/>
+  </rte>
+</gpx>`;
+    const res = parseGpxRouteXml(garminGpx, 'garmin.gpx');
+    expect(res.ok).toBe(true);
+    expect(res.route?.name).toBe('Garmin Senayan Loop');
+    expect(res.route?.points.length).toBe(4);
+  });
+
+  it('imports COROS GPX with UTF-8 BOM, <wpt> turn cues before <trk>, and namespace-prefixed tags', () => {
+    const corosGpx = `\uFEFF<?xml version="1.0" encoding="UTF-8"?>
+<gpx:gpx version="1.1" creator="COROS" xmlns:gpx="http://www.topografix.com/GPX/1/1">
+  <gpx:metadata><gpx:author><gpx:name>COROS App</gpx:name></gpx:author></gpx:metadata>
+  <gpx:wpt lat="-6.2185" lon="106.8025"><gpx:name>Start Cue</gpx:name></gpx:wpt>
+  <gpx:trk>
+    <gpx:name><![CDATA[COROS Tempo 5K]]></gpx:name>
+    <gpx:trkseg>
+      <gpx:trkpt lat="-6.2185" lon="106.8025"><gpx:ele>10</gpx:ele></gpx:trkpt>
+      <gpx:trkpt lat="-6.2145" lon="106.8025"><gpx:ele>15</gpx:ele></gpx:trkpt>
+    </gpx:trkseg>
+  </gpx:trk>
+</gpx:gpx>`;
+    const res = parseGpxRouteXml(corosGpx, 'coros.gpx');
+    expect(res.ok).toBe(true);
+    expect(res.route?.name).toBe('COROS Tempo 5K');
+    expect(res.route?.points.length).toBe(2);
+    expect(res.route?.elevationGainMeters).toBe(5);
+  });
 });

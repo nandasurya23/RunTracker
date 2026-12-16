@@ -1,10 +1,11 @@
 import type { GuideRoutePoint } from '@/engines/gpx-importer';
 import {
   TILE_SIZE,
+  drawRouteDirectionChevrons,
   extractKmMarkers,
   projectToWorldPx,
   simplifyScreenPointsRDP,
-  traceSmoothPath,
+  tracePolylinePath,
   unprojectWorldPxToLatLng,
 } from '@/lib/route-geometry';
 import { buildPointsWithCumulative } from '@/lib/route-builder-codec';
@@ -16,6 +17,8 @@ interface TileEntry {
 
 export interface RouteBuilderRenderState {
   points: ReadonlyArray<GuideRoutePoint>;
+  waypoints?: ReadonlyArray<GuideRoutePoint>;
+  pendingPoint?: GuideRoutePoint | null;
   isOnline: boolean;
   isDaylight: boolean;
   showWaypoints: boolean;
@@ -50,7 +53,7 @@ export class RouteBuilderCanvas {
 
   setCenter(lat: number, lng: number, zoom?: number): void {
     this.center = { lat, lng };
-    if (typeof zoom === 'number') this.zoom = Math.max(11, Math.min(19, zoom));
+    if (typeof zoom === 'number') this.zoom = Math.max(11, Math.min(19, Math.round(zoom)));
     this.redraw();
   }
 
@@ -61,6 +64,28 @@ export class RouteBuilderCanvas {
 
   zoomOut(): void {
     this.zoom = Math.max(11, this.zoom - 1);
+    this.redraw();
+  }
+
+  zoomAtScreenPoint(deltaSteps: number, clientX: number, clientY: number): void {
+    const nextZoom = Math.max(11, Math.min(19, this.zoom + deltaSteps));
+    if (nextZoom === this.zoom) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      this.zoom = nextZoom;
+      this.redraw();
+      return;
+    }
+
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    const anchorGeo = this.screenToLatLng(clientX, clientY);
+    this.zoom = nextZoom;
+    const anchorWorld = projectToWorldPx(anchorGeo.lat, anchorGeo.lng, this.zoom);
+    const newCenterWorldX = anchorWorld.x - (localX - rect.width / 2);
+    const newCenterWorldY = anchorWorld.y - (localY - rect.height / 2);
+    this.center = unprojectWorldPxToLatLng(newCenterWorldX, newCenterWorldY, this.zoom);
     this.redraw();
   }
 
@@ -177,7 +202,7 @@ export class RouteBuilderCanvas {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Base canvas + subtle grid
+    // Base canvas
     ctx.fillStyle = state.isDaylight ? '#e8edf3' : '#0f131a';
     ctx.fillRect(0, 0, w, h);
 
@@ -207,44 +232,56 @@ export class RouteBuilderCanvas {
         }
       }
       ctx.restore();
-      // Fallback dark scrim for older iOS Safari WebKit where Canvas 2D ctx.filter is unsupported
       if (drewTile && !state.isDaylight && !supportsFilter) {
         ctx.fillStyle = 'rgba(11, 13, 16, 0.45)';
         ctx.fillRect(0, 0, w, h);
       }
     }
 
+    const toScreen = (p: GuideRoutePoint) => {
+      const wp = projectToWorldPx(p.lat, p.lng, this.zoom);
+      return { x: wp.x + offsetX, y: wp.y + offsetY };
+    };
+
     const pts = state.points;
     if (pts.length > 0) {
-      const screenPts = pts.map((p) => {
-        const wp = projectToWorldPx(p.lat, p.lng, this.zoom);
-        return { x: wp.x + offsetX, y: wp.y + offsetY };
-      });
+      const screenPts = pts.map(toScreen);
 
-      // High-contrast Smooth Route Line (RDP anti-kriting + quadratic curve smoothing)
+      // Strava-style Precision Road Polyline (2-layer casing + crisp core + directional chevrons)
       if (screenPts.length >= 2) {
-        const smoothPts = simplifyScreenPointsRDP(screenPts, 2.2);
+        const precisePts = simplifyScreenPointsRDP(screenPts, 0.85);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        traceSmoothPath(ctx, smoothPts);
-        ctx.strokeStyle = 'rgba(5, 10, 14, 0.78)';
-        ctx.lineWidth = 10;
+        tracePolylinePath(ctx, precisePts);
+        ctx.strokeStyle = state.isDaylight ? 'rgba(15, 23, 42, 0.82)' : 'rgba(5, 10, 14, 0.88)';
+        ctx.lineWidth = 9.5;
         ctx.stroke();
 
         ctx.strokeStyle = state.isDaylight ? '#059669' : '#00dc82';
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 5.5;
         ctx.stroke();
+
+        drawRouteDirectionChevrons(ctx, precisePts, {
+          spacingPx: 74,
+          sizePx: 3.8,
+          strokeStyle: '#ffffff',
+          lineWidth: 1.8,
+        });
       }
 
-      // Subtle waypoint dots in draw mode
-      if (state.showWaypoints && screenPts.length > 2) {
-        for (let i = 1; i < screenPts.length - 1; i += 1) {
+      // Strava-style user control waypoints (visible in both Road and Direct modes)
+      if (state.showWaypoints) {
+        const controlPts =
+          state.waypoints && state.waypoints.length > 0
+            ? state.waypoints.slice(1, -1).map(toScreen)
+            : screenPts.slice(1, -1);
+        for (const wp of controlPts) {
           ctx.beginPath();
-          ctx.arc(screenPts[i].x, screenPts[i].y, 3.5, 0, Math.PI * 2);
+          ctx.arc(wp.x, wp.y, 4.5, 0, Math.PI * 2);
           ctx.fillStyle = '#ffffff';
           ctx.fill();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#07130e';
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#0b0d10';
           ctx.stroke();
         }
       }
@@ -256,18 +293,16 @@ export class RouteBuilderCanvas {
       ctx.textBaseline = 'middle';
       ctx.font = '800 10px -apple-system, BlinkMacSystemFont, sans-serif';
       for (const pin of kmPins) {
-        const wp = projectToWorldPx(pin.lat, pin.lng, this.zoom);
-        const px = wp.x + offsetX;
-        const py = wp.y + offsetY;
+        const s = toScreen(pin);
         ctx.beginPath();
-        ctx.arc(px, py, 12, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
         ctx.fillStyle = '#0b0d10';
         ctx.fill();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#00dc82';
         ctx.stroke();
         ctx.fillStyle = '#f8fafc';
-        ctx.fillText(`${pin.km}K`, px, py + 0.5);
+        ctx.fillText(`${pin.km}K`, s.x, s.y + 0.5);
       }
 
       // Unmistakable START (S) & FINISH (F) badges
@@ -292,10 +327,33 @@ export class RouteBuilderCanvas {
         if (distPx > 14) {
           drawBadge(endPt.x, endPt.y, 'F', '#ef4444', '#ffffff');
         } else {
-          // Loop closed right on Start: show S/F ring
           drawBadge(endPt.x, endPt.y, 'S/F', '#00dc82', '#05120c');
         }
       }
+    }
+
+    // Pending snap indicator (dashed guide + target ring while OSRM snaps)
+    if (state.pendingPoint) {
+      const pendScr = toScreen(state.pendingPoint);
+      if (pts.length > 0) {
+        const lastScr = toScreen(pts[pts.length - 1]);
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = state.isDaylight ? 'rgba(5, 150, 105, 0.75)' : 'rgba(0, 220, 130, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(lastScr.x, lastScr.y);
+        ctx.lineTo(pendScr.x, pendScr.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(pendScr.x, pendScr.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 220, 130, 0.25)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#00dc82';
+      ctx.stroke();
     }
 
     ctx.restore();

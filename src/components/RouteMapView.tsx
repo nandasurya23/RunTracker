@@ -101,6 +101,21 @@ function RouteMapViewBase({
     guideRoute,
   ]);
 
+  // Auto-fit map onto newly imported GPX guide route when idle/ready so it is immediately visible
+  useEffect(() => {
+    if (
+      guideRoute &&
+      guideRoute.points.length >= 2 &&
+      (snap.state === WORKOUT_STATES.IDLE || snap.state === WORKOUT_STATES.READY)
+    ) {
+      const rafId = requestAnimationFrame(() => {
+        rendererRef.current?.fitRoute();
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [guideRoute, snap.state]);
+
   const showGpsOverlay =
     snap.state === WORKOUT_STATES.IDLE &&
     snap.gpsPermissionStatus !== 'acquiring' &&
@@ -231,7 +246,7 @@ function RouteMapViewBase({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".gpx,application/gpx+xml,application/xml,text/xml"
+          accept=".gpx,.xml,application/gpx+xml,application/xml,text/xml,application/octet-stream"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];

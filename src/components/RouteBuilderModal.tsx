@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calculateHaversineMeters } from '@/engines/gps-math';
-import type { GuideRoutePoint, ImportedGpxRoute } from '@/engines/gpx-importer';
+import { parseGpxRouteXml, type GuideRoutePoint, type ImportedGpxRoute } from '@/engines/gpx-importer';
 import type { UserPosition } from '@/engines/workout-manager';
 import { RouteBuilderCanvas } from '@/lib/route-builder-canvas';
 import {
   buildOutAndBackPoints,
   computeRouteDistanceMeters,
   deleteCustomRoute,
+  downloadRouteGpxFile,
   encodeSharedRouteUrl,
   loadSavedCustomRoutes,
   renderRouteSharePngCanvas,
@@ -16,7 +17,12 @@ import {
   toGuideRoute,
   type SavedCustomRoute,
 } from '@/lib/route-builder-codec';
-import { fetchSnappedRoadLeg, flattenRouteLegs } from '@/lib/route-snap';
+import {
+  fetchSnappedRoadLeg,
+  flattenRouteLegs,
+  snapPointToNearestRoad,
+  type SnapFailureReason,
+} from '@/lib/route-snap';
 import { exportStoryCanvasBlob, shareOrDownloadStoryBlob } from '@/lib/story-card';
 import { formatDistanceKm } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
@@ -44,19 +50,32 @@ export function RouteBuilderModal({
 }: RouteBuilderModalProps) {
   const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpxInputRef = useRef<HTMLInputElement | null>(null);
   const rendererRef = useRef<RouteBuilderCanvas | null>(null);
-  const pointerRef = useRef({
-    active: false,
-    pointerId: -1,
-    x: 0,
-    y: 0,
+
+  // Multi-touch & single-pointer gesture tracking (prevents pinch-zoom from placing stray points)
+  const gestureRef = useRef({
+    pointers: new Map<number, { x: number; y: number }>(),
+    primaryId: -1,
     startX: 0,
     startY: 0,
+    lastX: 0,
+    lastY: 0,
     moved: false,
+    wasPinch: false,
+    pinchBaseDist: 0,
   });
+  const lastWheelZoomMsRef = useRef(0);
+  const userInteractedMapRef = useRef(false);
+  const centeredOnGpsRef = useRef(false);
 
-  const [anchor, setAnchor] = useState<GuideRoutePoint | null>(null);
+  // Strava-style separated waypoints[] + routed legs[]
+  const [waypoints, setWaypoints] = useState<GuideRoutePoint[]>([]);
   const [legs, setLegs] = useState<GuideRoutePoint[][]>([]);
+  const [pendingPoint, setPendingPoint] = useState<GuideRoutePoint | null>(null);
+  const waypointsRef = useRef<GuideRoutePoint[]>([]);
+  const legsRef = useRef<GuideRoutePoint[][]>([]);
+
   const [routeName, setRouteName] = useState('');
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>(isSharedPreview ? 'pan' : 'draw');
   const [snapToRoad, setSnapToRoad] = useState(true);
@@ -67,62 +86,141 @@ export function RouteBuilderModal({
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const routeGenRef = useRef(0);
-  const activeSnapAbortRef = useRef<Set<AbortController>>(new Set());
 
-  const abortAllSnaps = () => {
-    for (const ctrl of activeSnapAbortRef.current) {
-      ctrl.abort();
+  // Sequential snap queue & cancellation refs
+  const routeGenRef = useRef(0);
+  const snapQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const activeSnapCtrlRef = useRef<AbortController | null>(null);
+
+  const commitRouteState = (nextWaypoints: GuideRoutePoint[], nextLegs: GuideRoutePoint[][]) => {
+    waypointsRef.current = nextWaypoints;
+    legsRef.current = nextLegs;
+    setWaypoints(nextWaypoints);
+    setLegs(nextLegs);
+  };
+
+  const abortInFlightSnap = () => {
+    routeGenRef.current += 1;
+    if (activeSnapCtrlRef.current) {
+      activeSnapCtrlRef.current.abort();
+      activeSnapCtrlRef.current = null;
     }
-    activeSnapAbortRef.current.clear();
+    setPendingPoint(null);
     setSnappingCount(0);
   };
 
+  const anchor = waypoints.length > 0 ? waypoints[0] : null;
   const points = useMemo(() => flattenRouteLegs(anchor, legs), [anchor, legs]);
   const distanceMeters = useMemo(() => computeRouteDistanceMeters(points), [points]);
 
-  const loadPointsIntoState = (pts: ReadonlyArray<GuideRoutePoint>) => {
-    routeGenRef.current += 1;
-    abortAllSnaps();
-    if (pts.length === 0) {
-      setAnchor(null);
-      setLegs([]);
-    } else if (pts.length === 1) {
-      setAnchor(pts[0]);
-      setLegs([]);
-    } else {
-      setAnchor(pts[0]);
-      setLegs([pts.map((p) => ({ lat: p.lat, lng: p.lng }))]);
+  const flashMsg = (msg: string) => {
+    setStatusMsg(msg);
+    setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 3000);
+  };
+
+  const explainSnapFailure = (reason?: SnapFailureReason) => {
+    switch (reason) {
+      case 'too_close':
+        flashMsg(tr('Tap further along the road to add a point.', 'Ketuk lebih jauh di sepanjang jalan untuk menambah titik.'));
+        break;
+      case 'detour_too_long':
+        flashMsg(tr('Road detour too long — tap an intermediate turn first.', 'Jalur jalan terlalu jauh memutar — ketuk titik di tikungan dulu.'));
+        break;
+      case 'network':
+        flashMsg(tr('Road server busy — tap again or switch to Direct mode.', 'Server peta sibuk — ketuk lagi atau ganti ke mode Lurus.'));
+        break;
+      case 'no_route':
+        flashMsg(tr('No connected road path to this point.', 'Tidak ada jalan terhubung ke titik ini.'));
+        break;
+      case 'off_road':
+      default:
+        flashMsg(tr('No road here — tap on a road or switch to Direct mode.', 'Tidak ada jalan di sini — ketuk di atas jalan atau ganti ke mode Lurus.'));
+        break;
     }
   };
 
-  const appendPoint = (pt: GuideRoutePoint) => {
-    if (!anchor) {
-      setAnchor(pt);
-      setLegs([]);
+  const loadPointsIntoState = (pts: ReadonlyArray<GuideRoutePoint>) => {
+    abortInFlightSnap();
+    if (pts.length === 0) {
+      commitRouteState([], []);
+    } else if (pts.length === 1) {
+      commitRouteState([{ lat: pts[0].lat, lng: pts[0].lng }], []);
+    } else {
+      const clean = pts.map((p) => ({ lat: p.lat, lng: p.lng }));
+      commitRouteState([clean[0], clean[clean.length - 1]], [clean]);
+    }
+  };
+
+  const appendPoint = (rawPt: GuideRoutePoint) => {
+    setConfirmClear(false);
+
+    // Manual / Direct mode or offline: commit straight segment immediately
+    if (!snapToRoad || !isOnline) {
+      const curWps = waypointsRef.current;
+      const curLegs = legsRef.current;
+      if (curWps.length === 0) {
+        commitRouteState([rawPt], []);
+        return;
+      }
+      const lastLeg = curLegs[curLegs.length - 1];
+      const from = lastLeg ? lastLeg[lastLeg.length - 1] : curWps[curWps.length - 1];
+      commitRouteState([...curWps, rawPt], [...curLegs, [from, rawPt]]);
       return;
     }
-    const lastLeg = legs[legs.length - 1];
-    const from = lastLeg ? lastLeg[lastLeg.length - 1] : anchor;
-    const legIdx = legs.length;
-    const gen = routeGenRef.current;
-    setLegs((prev) => [...prev, [from, pt]]);
 
-    if (snapToRoad && isOnline) {
-      const ctrl = new AbortController();
-      activeSnapAbortRef.current.add(ctrl);
-      setSnappingCount((c) => c + 1);
-      void fetchSnappedRoadLeg(from, pt, ctrl.signal).then((res) => {
-        activeSnapAbortRef.current.delete(ctrl);
+    // Strict Strava-style Road mode: enqueue sequential snap so rapid taps never race
+    const gen = routeGenRef.current;
+    setSnappingCount((c) => c + 1);
+    setPendingPoint(rawPt);
+
+    snapQueueRef.current = snapQueueRef.current.then(async () => {
+      if (routeGenRef.current !== gen) {
         setSnappingCount((c) => Math.max(0, c - 1));
-        if (ctrl.signal.aborted || routeGenRef.current !== gen) return;
-        if (!res.snapped) {
-          flashMsg(tr('Direct line used (no road match here)', 'Pakai garis langsung (jalan tidak terdeteksi di titik ini)'));
+        return;
+      }
+
+      const ctrl = new AbortController();
+      activeSnapCtrlRef.current = ctrl;
+      setPendingPoint(rawPt);
+
+      try {
+        const curWps = waypointsRef.current;
+        const curLegs = legsRef.current;
+
+        if (curWps.length === 0) {
+          // Snap Start (S) point onto the nearest road
+          const snappedStart = await snapPointToNearestRoad(rawPt, ctrl.signal);
+          if (ctrl.signal.aborted || routeGenRef.current !== gen) return;
+          if (!snappedStart.snapped) {
+            explainSnapFailure(snappedStart.reason);
+            return;
+          }
+          commitRouteState([snappedStart.point], []);
           return;
         }
-        setLegs((prev) => (legIdx < prev.length ? prev.map((l, i) => (i === legIdx ? res.points : l)) : prev));
-      });
-    }
+
+        // Always route from the exact snapped endpoint of the previous leg
+        const lastLeg = curLegs[curLegs.length - 1];
+        const from = lastLeg ? lastLeg[lastLeg.length - 1] : curWps[curWps.length - 1];
+        const res = await fetchSnappedRoadLeg(from, rawPt, ctrl.signal);
+        if (ctrl.signal.aborted || routeGenRef.current !== gen) return;
+
+        if (!res.snapped) {
+          // Reject off-road / failed snap instead of silently drawing a straight line
+          explainSnapFailure(res.reason);
+          return;
+        }
+
+        const snappedEnd = res.points[res.points.length - 1];
+        commitRouteState([...waypointsRef.current, snappedEnd], [...legsRef.current, res.points]);
+      } finally {
+        if (activeSnapCtrlRef.current === ctrl) {
+          activeSnapCtrlRef.current = null;
+        }
+        setPendingPoint((cur) => (cur === rawPt ? null : cur));
+        setSnappingCount((c) => Math.max(0, c - 1));
+      }
+    });
   };
 
   useEffect(() => {
@@ -130,6 +228,9 @@ export function RouteBuilderModal({
     setSavedRoutes(loadSavedCustomRoutes());
     setStatusMsg(null);
     setSavedListOpen(false);
+    setConfirmClear(false);
+    userInteractedMapRef.current = false;
+    centeredOnGpsRef.current = Boolean(userPosition);
     if (initialRoute && initialRoute.points.length >= 2) {
       loadPointsIntoState(initialRoute.points);
       setRouteName(initialRoute.name || '');
@@ -137,7 +238,24 @@ export function RouteBuilderModal({
     } else {
       setToolMode('draw');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialRoute, isSharedPreview]);
+
+  // If GPS locks shortly after opening the modal (before user pans/draws), center onto user
+  useEffect(() => {
+    if (
+      !open ||
+      !userPosition ||
+      centeredOnGpsRef.current ||
+      userInteractedMapRef.current ||
+      waypointsRef.current.length > 0 ||
+      initialRoute
+    ) {
+      return;
+    }
+    centeredOnGpsRef.current = true;
+    rendererRef.current?.setCenter(userPosition.lat, userPosition.lng, 16);
+  }, [open, userPosition, initialRoute]);
 
   useEffect(() => {
     if (!open || !canvasRef.current) return;
@@ -151,9 +269,11 @@ export function RouteBuilderModal({
       }
       renderer.render({
         points,
+        waypoints,
+        pendingPoint,
         isOnline,
         isDaylight,
-        showWaypoints: toolMode === 'draw' && !snapToRoad,
+        showWaypoints: toolMode === 'draw',
       });
     });
 
@@ -162,7 +282,7 @@ export function RouteBuilderModal({
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
-      abortAllSnaps();
+      abortInFlightSnap();
       renderer.destroy();
       rendererRef.current = null;
     };
@@ -173,18 +293,15 @@ export function RouteBuilderModal({
     if (!open || !rendererRef.current) return;
     rendererRef.current.render({
       points,
+      waypoints,
+      pendingPoint,
       isOnline,
       isDaylight,
-      showWaypoints: toolMode === 'draw' && !snapToRoad,
+      showWaypoints: toolMode === 'draw',
     });
-  }, [open, points, isOnline, isDaylight, toolMode, snapToRoad]);
+  }, [open, points, waypoints, pendingPoint, isOnline, isDaylight, toolMode]);
 
   if (!open) return null;
-
-  const flashMsg = (msg: string) => {
-    setStatusMsg(msg);
-    setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 2800);
-  };
 
   const handleShareLink = async () => {
     const url = encodeSharedRouteUrl(routeName, points, window.location.href);
@@ -222,6 +339,43 @@ export function RouteBuilderModal({
     else if (outcome === 'downloaded') flashMsg(tr('Route image saved!', 'Gambar rute tersimpan!'));
   };
 
+  const handleExportGpx = () => {
+    if (points.length < 2) return;
+    if (downloadRouteGpxFile(routeName, points)) {
+      flashMsg(tr('GPX exported! Ready for Strava, Garmin, or COROS.', 'File GPX diunduh! Siap diimpor ke Strava, Garmin, atau COROS.'));
+    }
+  };
+
+  const handleImportGpxFile = (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      flashMsg(tr('GPX file is too large (max 5 MB).', 'File GPX terlalu besar (maks 5 MB).'));
+      return;
+    }
+    file
+      .text()
+      .then((xml) => {
+        const res = parseGpxRouteXml(xml, file.name);
+        if (res.ok && res.route && res.route.points.length >= 2) {
+          loadPointsIntoState(res.route.points);
+          setRouteName(res.route.name.slice(0, 40));
+          setSavedListOpen(false);
+          userInteractedMapRef.current = true;
+          rendererRef.current?.fitPoints(res.route.points);
+          flashMsg(
+            tr(
+              `Imported "${res.route.name}" (${formatDistanceKm(res.route.distanceMeters)} km)`,
+              `Berhasil impor "${res.route.name}" (${formatDistanceKm(res.route.distanceMeters)} km)`
+            )
+          );
+        } else {
+          flashMsg(res.error || tr('Could not read GPX file.', 'File GPX tidak dapat dibaca.'));
+        }
+      })
+      .catch(() => {
+        flashMsg(tr('Failed to read selected GPX file.', 'Gagal membaca file GPX yang dipilih.'));
+      });
+  };
+
   const handleSaveLocal = () => {
     if (points.length < 2) return;
     const updated = saveCustomRoute(routeName, points);
@@ -229,18 +383,43 @@ export function RouteBuilderModal({
     flashMsg(tr('Route saved to this phone.', 'Rute tersimpan di HP ini.'));
   };
 
+  const handleUndo = () => {
+    setConfirmClear(false);
+    // If a snap is currently in flight, cancel just the pending tap first
+    if (activeSnapCtrlRef.current || snappingCount > 0) {
+      abortInFlightSnap();
+      return;
+    }
+    const curWps = waypointsRef.current;
+    const curLegs = legsRef.current;
+    if (curLegs.length > 0) {
+      commitRouteState(curWps.slice(0, -1), curLegs.slice(0, -1));
+    } else if (curWps.length > 0) {
+      commitRouteState([], []);
+    }
+  };
+
   const handleLoopAction = () => {
-    if (!anchor || points.length < 2) return;
+    if (points.length < 2) return;
+    const startPt = points[0];
     const lastPt = points[points.length - 1];
-    if (calculateHaversineMeters(anchor.lat, anchor.lng, lastPt.lat, lastPt.lng) >= 15) {
-      appendPoint({ lat: anchor.lat, lng: anchor.lng });
-      flashMsg(tr('Loop closed back to Start!', 'Loop ditutup kembali ke titik Start!'));
+    if (calculateHaversineMeters(startPt.lat, startPt.lng, lastPt.lat, lastPt.lng) >= 15) {
+      appendPoint({ lat: startPt.lat, lng: startPt.lng });
+      flashMsg(tr('Closing loop back to Start…', 'Menutup loop kembali ke titik Start…'));
     } else {
-      setLegs((prev) => [...prev, points.map((p) => ({ lat: p.lat, lng: p.lng }))]);
+      abortInFlightSnap();
+      const extraLap = points.map((p) => ({ lat: p.lat, lng: p.lng }));
+      commitRouteState(
+        [...waypointsRef.current, extraLap[extraLap.length - 1]],
+        [...legsRef.current, extraLap]
+      );
       flashMsg(tr('Added +1 extra loop lap!', 'Ditambah +1 putaran loop!'));
     }
   };
-  const handleUseNow = () => { if (points.length >= 2) onUseRouteForWorkout(toGuideRoute(routeName, points)); };
+
+  const handleUseNow = () => {
+    if (points.length >= 2) onUseRouteForWorkout(toGuideRoute(routeName, points));
+  };
 
   const hasValidRoute = points.length >= 2;
 
@@ -257,6 +436,27 @@ export function RouteBuilderModal({
           maxLength={40}
           placeholder={tr('Route name (optional)', 'Nama rute (opsional)')}
           onChange={(e) => setRouteName(e.target.value)}
+        />
+        <button
+          type="button"
+          className="chip-btn"
+          aria-label={tr('Import GPX route', 'Impor rute GPX')}
+          title={tr('Import GPX (Paceline, Strava, Garmin, COROS)', 'Impor GPX (Paceline, Strava, Garmin, COROS)')}
+          onClick={() => gpxInputRef.current?.click()}
+        >
+          <i className="ri-upload-2-line" aria-hidden="true" />
+          <span>GPX</span>
+        </button>
+        <input
+          ref={gpxInputRef}
+          type="file"
+          accept=".gpx,.xml,application/gpx+xml,application/xml,text/xml,application/octet-stream"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleImportGpxFile(file);
+            e.target.value = '';
+          }}
         />
         <button
           type="button"
@@ -285,36 +485,72 @@ export function RouteBuilderModal({
           className={`route-canvas route-fs-canvas ${toolMode === 'draw' ? 'rb-canvas-draw' : 'rb-canvas-pan'}`}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
-            if (pointerRef.current.active) return;
             try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            pointerRef.current = {
-              active: true,
-              pointerId: e.pointerId,
-              x: e.clientX,
-              y: e.clientY,
-              startX: e.clientX,
-              startY: e.clientY,
-              moved: false,
-            };
+            const g = gestureRef.current;
+            g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (g.pointers.size === 1) {
+              g.primaryId = e.pointerId;
+              g.startX = e.clientX;
+              g.startY = e.clientY;
+              g.lastX = e.clientX;
+              g.lastY = e.clientY;
+              g.moved = false;
+              g.wasPinch = false;
+              g.pinchBaseDist = 0;
+            } else if (g.pointers.size >= 2) {
+              // Entering multi-touch pinch-to-zoom: never treat release as a tap
+              g.wasPinch = true;
+              g.moved = true;
+              const pts = Array.from(g.pointers.values());
+              g.pinchBaseDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            }
           }}
           onPointerMove={(e) => {
-            const p = pointerRef.current;
-            if (!p.active || e.pointerId !== p.pointerId) return;
-            const dx = e.clientX - p.x;
-            const dy = e.clientY - p.y;
-            const threshold = toolMode === 'draw' ? 14 : 4;
-            if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > threshold) {
-              p.moved = true;
+            const g = gestureRef.current;
+            if (!g.pointers.has(e.pointerId)) return;
+            g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (g.pointers.size >= 2) {
+              g.wasPinch = true;
+              g.moved = true;
+              const pts = Array.from(g.pointers.values());
+              const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+              if (g.pinchBaseDist > 12) {
+                const ratio = dist / g.pinchBaseDist;
+                const midX = (pts[0].x + pts[1].x) / 2;
+                const midY = (pts[0].y + pts[1].y) / 2;
+                if (ratio >= 1.32) {
+                  userInteractedMapRef.current = true;
+                  rendererRef.current?.zoomAtScreenPoint(1, midX, midY);
+                  g.pinchBaseDist = dist;
+                } else if (ratio <= 0.76) {
+                  userInteractedMapRef.current = true;
+                  rendererRef.current?.zoomAtScreenPoint(-1, midX, midY);
+                  g.pinchBaseDist = dist;
+                }
+              } else {
+                g.pinchBaseDist = dist;
+              }
+              return;
             }
-            p.x = e.clientX;
-            p.y = e.clientY;
-            if (p.moved) rendererRef.current?.panByPixels(dx, dy);
+
+            if (e.pointerId !== g.primaryId || g.wasPinch) return;
+            const dx = e.clientX - g.lastX;
+            const dy = e.clientY - g.lastY;
+            const threshold = toolMode === 'draw' ? 10 : 4;
+            if (!g.moved && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) > threshold) {
+              g.moved = true;
+              userInteractedMapRef.current = true;
+            }
+            g.lastX = e.clientX;
+            g.lastY = e.clientY;
+            if (g.moved) rendererRef.current?.panByPixels(dx, dy);
           }}
           onPointerUp={(e) => {
-            const p = pointerRef.current;
-            if (!p.active || e.pointerId !== p.pointerId) return;
-            p.active = false;
-            p.pointerId = -1;
+            const g = gestureRef.current;
+            if (!g.pointers.has(e.pointerId)) return;
+            g.pointers.delete(e.pointerId);
             try {
               if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                 e.currentTarget.releasePointerCapture(e.pointerId);
@@ -322,16 +558,40 @@ export function RouteBuilderModal({
             } catch {
               // ignore
             }
-            if (!p.moved && toolMode === 'draw' && rendererRef.current) {
+
+            const wasPrimaryTap =
+              e.pointerId === g.primaryId &&
+              !g.moved &&
+              !g.wasPinch &&
+              g.pointers.size === 0;
+
+            if (g.pointers.size === 0) {
+              g.primaryId = -1;
+              g.pinchBaseDist = 0;
+            }
+
+            if (wasPrimaryTap && toolMode === 'draw' && rendererRef.current) {
+              userInteractedMapRef.current = true;
               const pt = rendererRef.current.screenToLatLng(e.clientX, e.clientY);
               appendPoint(pt);
             }
           }}
           onPointerCancel={(e) => {
-            if (e.pointerId === pointerRef.current.pointerId) {
-              pointerRef.current.active = false;
-              pointerRef.current.pointerId = -1;
+            const g = gestureRef.current;
+            g.pointers.delete(e.pointerId);
+            if (g.pointers.size === 0) {
+              g.primaryId = -1;
+              g.wasPinch = false;
+              g.pinchBaseDist = 0;
             }
+          }}
+          onWheel={(e) => {
+            if (!rendererRef.current) return;
+            const now = Date.now();
+            if (now - lastWheelZoomMsRef.current < 110) return;
+            lastWheelZoomMsRef.current = now;
+            userInteractedMapRef.current = true;
+            rendererRef.current.zoomAtScreenPoint(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY);
           }}
           onContextMenu={(e) => e.preventDefault()}
         />
@@ -370,14 +630,19 @@ export function RouteBuilderModal({
         </div>
 
         {/* Floating Hint when empty */}
-        {points.length === 0 && (
+        {points.length === 0 && !pendingPoint && (
           <div className="rb-empty-hint">
             <i className="ri-hand-coin-line" aria-hidden="true" />
             <span>
-              {tr(
-                'Tap on the map to draw your route · Drag to move map',
-                'Ketuk peta untuk menggambar rute · Geser untuk pindah area'
-              )}
+              {snapToRoad && isOnline
+                ? tr(
+                    'Tap along roads to build a route · Pinch or drag to navigate',
+                    'Ketuk di atas jalan untuk buat rute · Cubit atau geser untuk navigasi'
+                  )
+                : tr(
+                    'Manual mode: tap anywhere to draw direct lines · Drag to move map',
+                    'Mode manual: ketuk di mana saja untuk garis lurus · Geser untuk pindah area'
+                  )}
             </span>
           </div>
         )}
@@ -388,7 +653,10 @@ export function RouteBuilderModal({
             type="button"
             className="icon-btn icon-btn-sm"
             aria-label={tr('Zoom in', 'Perbesar peta')}
-            onClick={() => rendererRef.current?.zoomIn()}
+            onClick={() => {
+              userInteractedMapRef.current = true;
+              rendererRef.current?.zoomIn();
+            }}
           >
             <i className="ri-add-line" aria-hidden="true" />
           </button>
@@ -396,7 +664,10 @@ export function RouteBuilderModal({
             type="button"
             className="icon-btn icon-btn-sm"
             aria-label={tr('Zoom out', 'Perkecil peta')}
-            onClick={() => rendererRef.current?.zoomOut()}
+            onClick={() => {
+              userInteractedMapRef.current = true;
+              rendererRef.current?.zoomOut();
+            }}
           >
             <i className="ri-subtract-line" aria-hidden="true" />
           </button>
@@ -501,13 +772,8 @@ export function RouteBuilderModal({
           <button
             type="button"
             className="rb-tool-chip"
-            disabled={!anchor}
-            onClick={() => {
-              routeGenRef.current += 1;
-              abortAllSnaps();
-              if (legs.length > 0) setLegs((prev) => prev.slice(0, -1));
-              else setAnchor(null);
-            }}
+            disabled={!anchor && !snapping}
+            onClick={handleUndo}
           >
             <i className="ri-arrow-go-back-line" aria-hidden="true" />
             <span>{tr('Undo', 'Urung')}</span>
@@ -549,9 +815,11 @@ export function RouteBuilderModal({
             onClick={() => {
               const returnLeg = buildOutAndBackPoints(points).slice(points.length - 1);
               if (returnLeg.length >= 2) {
-                routeGenRef.current += 1;
-                abortAllSnaps();
-                setLegs((prev) => [...prev, returnLeg]);
+                abortInFlightSnap();
+                commitRouteState(
+                  [...waypointsRef.current, returnLeg[returnLeg.length - 1]],
+                  [...legsRef.current, returnLeg]
+                );
                 flashMsg(tr('Added return leg (2× Out & Back)!', 'Ditambah rute balik (PP 2×)!'));
               }
             }}
@@ -562,7 +830,7 @@ export function RouteBuilderModal({
           <button
             type="button"
             className="rb-tool-chip"
-            disabled={!anchor}
+            disabled={!anchor && !snapping}
             onClick={() => {
               if (points.length >= 2 && !confirmClear) {
                 setConfirmClear(true);
@@ -582,6 +850,16 @@ export function RouteBuilderModal({
           <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute} onClick={() => void handleShareLink()}>
             <i className="ri-share-line" aria-hidden="true" />
             <span>Link</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            disabled={!hasValidRoute}
+            title={tr('Export GPX for Strava, Garmin, or COROS', 'Ekspor GPX untuk Strava, Garmin, atau COROS')}
+            onClick={handleExportGpx}
+          >
+            <i className="ri-download-2-line" aria-hidden="true" />
+            <span>GPX</span>
           </button>
           <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute} onClick={() => void handleSharePng()}>
             <i className="ri-image-line" aria-hidden="true" />

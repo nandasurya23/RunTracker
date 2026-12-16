@@ -154,3 +154,51 @@ ${segmentsXml}
 </gpx>
 `;
 }
+
+/**
+ * Generates standard GPX 1.1 Route/Track XML from planned route points,
+ * compatible with Strava Routes, Garmin Connect Courses, and COROS.
+ */
+export function buildRouteGpxXml(
+  name: string,
+  points: ReadonlyArray<{ lat: number; lng: number; elevationMeters?: number | null }>
+): string {
+  const createdIso = new Date().toISOString();
+  const validPts = (Array.isArray(points) ? points : []).filter(
+    (pt) =>
+      Number.isFinite(pt.lat) &&
+      Number.isFinite(pt.lng) &&
+      pt.lat >= -90 &&
+      pt.lat <= 90 &&
+      pt.lng >= -180 &&
+      pt.lng <= 180
+  );
+  const safeName = escapeXml((name || 'PACELINE Route').trim().slice(0, 60) || 'PACELINE Route');
+  const ptsXml = validPts
+    .map((pt) => {
+      const eleTag =
+        typeof pt.elevationMeters === 'number' && Number.isFinite(pt.elevationMeters)
+          ? `<ele>${pt.elevationMeters.toFixed(1)}</ele>`
+          : '';
+      return eleTag
+        ? `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}">${eleTag}</trkpt>`
+        : `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}" />`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="PACELINE Route Builder" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>${safeName}</name>
+    <time>${createdIso}</time>
+  </metadata>
+  <trk>
+    <name>${safeName}</name>
+    <type>running</type>
+    <trkseg>
+${ptsXml}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+}
