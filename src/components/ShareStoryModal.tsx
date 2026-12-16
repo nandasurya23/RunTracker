@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   analyzePhotoTone,
   exportStoryCanvasBlob,
+  getStoryExportFormat,
   renderStoryCardCanvas,
   shareOrDownloadStoryBlob,
   type PhotoToneMode,
@@ -42,6 +43,8 @@ export function ShareStoryModal({
   const { lang, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cachedExportRef = useRef<{ blob: Blob; file: File | null; filename: string } | null>(null);
+  const exportGenRef = useRef(0);
   const [theme, setTheme] = useState<StoryCardTheme>(
     defaultTheme === 'light' ? 'polaroid' : defaultTheme
   );
@@ -51,13 +54,45 @@ export function ShareStoryModal({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const buildFilename = (ext: 'png' | 'jpg') => {
+    const stamp = new Date(data.startedAtMs || Date.now())
+      .toISOString()
+      .replace(/[:.]/g, '-')
+      .slice(0, 19);
+    return `paceline-${theme === 'transparent' ? 'sticker' : theme}-${stamp}.${ext}`;
+  };
+
   useEffect(() => {
     if (!open || !canvasRef.current) return;
-    renderStoryCardCanvas(canvasRef.current, { ...data, lang }, theme, bgImg, toneMode, photoSample);
+    const canvas = canvasRef.current;
+    renderStoryCardCanvas(canvas, { ...data, lang }, theme, bgImg, toneMode, photoSample);
+
+    // Pre-generate Blob/File after render so tapping Share invokes navigator.share() synchronously
+    // within the active iOS Safari user gesture without awaiting canvas.toBlob().
+    cachedExportRef.current = null;
+    const gen = ++exportGenRef.current;
+    const { mimeType, ext, quality } = getStoryExportFormat(theme);
+    const filename = buildFilename(ext);
+    const timer = window.setTimeout(() => {
+      void exportStoryCanvasBlob(canvas, { mimeType, quality }).then((blob) => {
+        if (!blob || gen !== exportGenRef.current) return;
+        const file =
+          typeof File !== 'undefined'
+            ? new File([blob], filename, { type: blob.type || mimeType })
+            : null;
+        cachedExportRef.current = { blob, file, filename };
+      });
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [open, data, lang, theme, bgImg, toneMode, photoSample]);
 
   useEffect(() => {
     if (!open) {
+      exportGenRef.current += 1;
+      cachedExportRef.current = null;
       setBgImg(null);
       setPhotoSample(null);
       setToneMode('auto');
@@ -89,27 +124,47 @@ export function ShareStoryModal({
     img.src = url;
   };
 
-  const buildFilename = () => {
-    const stamp = new Date(data.startedAtMs || Date.now())
-      .toISOString()
-      .replace(/[:.]/g, '-')
-      .slice(0, 19);
-    return `paceline-${theme === 'transparent' ? 'sticker' : theme}-${stamp}.png`;
-  };
-
   const handleExport = async (preferNativeShare: boolean) => {
     if (busy || !canvasRef.current) return;
     setBusy(true);
     setStatusMsg(null);
     try {
-      const blob = await exportStoryCanvasBlob(canvasRef.current);
-      if (!blob) {
-        setStatusMsg(tr('Could not create image on this browser.', 'Gagal membuat gambar di browser ini.'));
-        return;
+      const cached = cachedExportRef.current;
+      let outcome: 'shared' | 'downloaded' | 'cancelled';
+      if (cached) {
+        outcome = await shareOrDownloadStoryBlob(
+          cached.file ?? cached.blob,
+          cached.filename,
+          preferNativeShare
+        );
+      } else {
+        const { mimeType, ext, quality } = getStoryExportFormat(theme);
+        const filename = buildFilename(ext);
+        const blob = await exportStoryCanvasBlob(canvasRef.current, { mimeType, quality });
+        if (!blob) {
+          setStatusMsg(tr('Could not create image on this browser.', 'Gagal membuat gambar di browser ini.'));
+          return;
+        }
+        const file =
+          typeof File !== 'undefined'
+            ? new File([blob], filename, { type: blob.type || mimeType })
+            : null;
+        cachedExportRef.current = { blob, file, filename };
+        outcome = await shareOrDownloadStoryBlob(file ?? blob, filename, preferNativeShare);
       }
-      const outcome = await shareOrDownloadStoryBlob(blob, buildFilename(), preferNativeShare);
-      if (outcome === 'shared') setStatusMsg(tr('Shared successfully.', 'Berhasil dibagikan.'));
-      else if (outcome === 'downloaded') setStatusMsg(tr('Image saved to your phone.', 'Gambar tersimpan di HP kamu.'));
+
+      if (outcome === 'shared') {
+        setStatusMsg(tr('Shared successfully.', 'Berhasil dibagikan.'));
+      } else if (outcome === 'downloaded') {
+        setStatusMsg(
+          preferNativeShare
+            ? tr(
+                'Direct share is unavailable here — image saved to your phone.',
+                'Berbagi langsung tidak didukung di sini — gambar otomatis tersimpan di HP kamu.'
+              )
+            : tr('Image saved to your phone.', 'Gambar tersimpan di HP kamu.')
+        );
+      }
     } finally {
       setBusy(false);
     }

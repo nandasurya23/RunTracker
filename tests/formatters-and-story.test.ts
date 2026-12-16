@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildRunWalkSummaryText,
   buildStravaCaption,
@@ -9,7 +9,11 @@ import {
 } from '@/lib/formatters';
 import { computeShoeMileage, createShoeRecord } from '@/lib/shoe-tracker';
 import { buildThirdMetric } from '@/lib/story-templates';
-import type { StoryCardData } from '@/lib/story-card';
+import {
+  getStoryExportFormat,
+  shareOrDownloadStoryBlob,
+  type StoryCardData,
+} from '@/lib/story-card';
 
 function baseStoryData(overrides: Partial<StoryCardData> = {}): StoryCardData {
   return {
@@ -103,5 +107,109 @@ describe('story-templates buildThirdMetric', () => {
     expect(caption).toContain('Negative Split');
     expect(caption).toContain('Effort: Easy (Talk Test)');
     expect(caption).toContain('Shoe: Pegasus 41');
+  });
+});
+
+describe('story-card export & Web Share API behavior', () => {
+  const originalNavigator = globalThis.navigator;
+  const originalDocument = globalThis.document;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(globalThis, 'navigator', {
+      value: originalNavigator,
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: originalDocument,
+      configurable: true,
+    });
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  });
+
+  it('uses PNG only for transparent sticker theme and JPEG 0.92 for opaque themes', () => {
+    expect(getStoryExportFormat('transparent')).toEqual({
+      mimeType: 'image/png',
+      ext: 'png',
+    });
+    expect(getStoryExportFormat('poster')).toEqual({
+      mimeType: 'image/jpeg',
+      ext: 'jpg',
+      quality: 0.92,
+    });
+    expect(getStoryExportFormat('glass')).toEqual({
+      mimeType: 'image/jpeg',
+      ext: 'jpg',
+      quality: 0.92,
+    });
+  });
+
+  it('shares files-only payload (no title/text/url) when navigator.canShare supports files', async () => {
+    const shareMock = vi.fn().mockResolvedValue(undefined);
+    const canShareMock = vi.fn().mockReturnValue(true);
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { share: shareMock, canShare: canShareMock },
+      configurable: true,
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'paceline-poster.jpg', {
+      type: 'image/jpeg',
+    });
+    const outcome = await shareOrDownloadStoryBlob(file, 'paceline-poster.jpg', true);
+
+    expect(outcome).toBe('shared');
+    expect(canShareMock).toHaveBeenCalledWith({ files: [file] });
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    const sentPayload = shareMock.mock.calls[0][0] as ShareData;
+    expect(Object.keys(sentPayload)).toEqual(['files']);
+    expect(sentPayload.files).toEqual([file]);
+  });
+
+  it('returns cancelled on AbortError without triggering download fallback', async () => {
+    const abortErr = Object.assign(new Error('Share aborted'), { name: 'AbortError' });
+    const shareMock = vi.fn().mockRejectedValue(abortErr);
+    const canShareMock = vi.fn().mockReturnValue(true);
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { share: shareMock, canShare: canShareMock },
+      configurable: true,
+    });
+    const createUrlMock = vi.fn();
+    URL.createObjectURL = createUrlMock;
+
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+    const outcome = await shareOrDownloadStoryBlob(blob, 'paceline-sticker.png', true);
+
+    expect(outcome).toBe('cancelled');
+    expect(createUrlMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to download when navigator.canShare is unavailable or returns false', async () => {
+    const shareMock = vi.fn();
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { share: shareMock }, // no canShare
+      configurable: true,
+    });
+
+    const anchor = { href: '', download: '', click: vi.fn() };
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        createElement: vi.fn().mockReturnValue(anchor),
+        body: { appendChild: vi.fn(), removeChild: vi.fn() },
+      },
+      configurable: true,
+    });
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-story');
+    URL.revokeObjectURL = vi.fn();
+
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
+    const outcome = await shareOrDownloadStoryBlob(blob, 'paceline-poster.jpg', true);
+
+    expect(outcome).toBe('downloaded');
+    expect(shareMock).not.toHaveBeenCalled();
+    expect(anchor.download).toBe('paceline-poster.jpg');
+    expect(anchor.click).toHaveBeenCalledTimes(1);
   });
 });
