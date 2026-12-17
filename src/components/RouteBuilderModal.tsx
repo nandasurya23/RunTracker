@@ -24,7 +24,12 @@ import {
   type SnapFailureReason,
 } from '@/lib/route-snap';
 import { exportStoryCanvasBlob, shareOrDownloadStoryBlob } from '@/lib/story-card';
-import { createShortRouteLink } from '@/lib/route-shortlink-client';
+import {
+  createShortRouteLink,
+  fetchNearbyPublicRoutes,
+  fetchShortRoute,
+  type NearbyRouteSummary,
+} from '@/lib/route-shortlink-client';
 import { formatDistanceKm } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
 
@@ -77,15 +82,22 @@ export function RouteBuilderModal({
   const waypointsRef = useRef<GuideRoutePoint[]>([]);
   const legsRef = useRef<GuideRoutePoint[][]>([]);
 
-  const isReadOnly = Boolean(isSharedPreview);
+  const [viewingNearbyCode, setViewingNearbyCode] = useState<string | null>(null);
+  const isReadOnly = Boolean(isSharedPreview || viewingNearbyCode);
   const [routeName, setRouteName] = useState('');
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>(isReadOnly ? 'pan' : 'draw');
   const [sharingLink, setSharingLink] = useState(false);
+  const [shareAsPublic, setShareAsPublic] = useState(false);
   const [snapToRoad, setSnapToRoad] = useState(true);
   const [snappingCount, setSnappingCount] = useState(0);
   const snapping = snappingCount > 0;
   const [savedListOpen, setSavedListOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'saved' | 'nearby'>('saved');
   const [savedRoutes, setSavedRoutes] = useState<SavedCustomRoute[]>([]);
+  const [nearbyRoutes, setNearbyRoutes] = useState<NearbyRouteSummary[]>([]);
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [nearbyLoadedOnce, setNearbyLoadedOnce] = useState(false);
+  const [loadingNearbyCode, setLoadingNearbyCode] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -248,6 +260,9 @@ export function RouteBuilderModal({
     setSavedRoutes(loadSavedCustomRoutes());
     setStatusMsg(null);
     setSavedListOpen(false);
+    setDrawerTab('saved');
+    setViewingNearbyCode(null);
+    setNearbyLoadedOnce(false);
     setConfirmClear(false);
     userInteractedMapRef.current = false;
     centeredOnGpsRef.current = Boolean(userPosition);
@@ -328,13 +343,59 @@ export function RouteBuilderModal({
     });
   }, [open, points, waypoints, pendingPoint, isOnline, isDaylight, toolMode, isReadOnly]);
 
+  // Lazy-load nearby public routes ONLY when user opens the Nearby tab AND has active GPS
+  useEffect(() => {
+    if (!open || !savedListOpen || drawerTab !== 'nearby' || !userPosition || !isOnline || nearbyLoadedOnce) {
+      return;
+    }
+    let cancelled = false;
+    setNearbyLoading(true);
+    void fetchNearbyPublicRoutes(userPosition.lat, userPosition.lng, 10).then((list) => {
+      if (cancelled) return;
+      setNearbyLoading(false);
+      setNearbyLoadedOnce(true);
+      if (list) setNearbyRoutes(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, savedListOpen, drawerTab, userPosition, isOnline, nearbyLoadedOnce]);
+
   if (!open) return null;
+
+  const handleOpenNearbyRoute = async (item: NearbyRouteSummary) => {
+    if (loadingNearbyCode) return;
+    setLoadingNearbyCode(item.code);
+    try {
+      const route = await fetchShortRoute(item.code);
+      if (!route) {
+        flashMsg(tr('Could not load this nearby route.', 'Gagal memuat rute sekitar ini.'));
+        return;
+      }
+      loadPointsIntoState(route.points);
+      setRouteName(route.name);
+      setViewingNearbyCode(item.code);
+      setToolMode('pan');
+      setSavedListOpen(false);
+      requestAnimationFrame(() => {
+        rendererRef.current?.render(latestRenderStateRef.current);
+        rendererRef.current?.fitPoints(route.points);
+      });
+    } finally {
+      setLoadingNearbyCode(null);
+    }
+  };
 
   const handleShareLink = async () => {
     if (sharingLink || points.length < 2) return;
     setSharingLink(true);
     try {
-      const shortRes = await createShortRouteLink(routeName, points, window.location.href);
+      const origin = new URL(window.location.href).origin;
+      const shortRes = viewingNearbyCode
+        ? { code: viewingNearbyCode, shortUrl: `${origin}/r/${viewingNearbyCode}`, deduplicated: true }
+        : await createShortRouteLink(routeName, points, window.location.href, {
+            isPublic: shareAsPublic,
+          });
       const url = shortRes?.shortUrl ?? encodeSharedRouteUrl(routeName, points, window.location.href);
       if (!url) return;
       const title = routeName.trim() || `${formatDistanceKm(distanceMeters)} KM PACELINE Route`;
@@ -518,15 +579,15 @@ export function RouteBuilderModal({
         >
           <i className="ri-save-3-line" aria-hidden="true" />
         </button>
-        {!isReadOnly && (
+        {!isSharedPreview && (
           <button
             type="button"
             className="chip-btn"
             aria-pressed={savedListOpen}
             onClick={() => setSavedListOpen((v) => !v)}
           >
-            <i className="ri-bookmark-line" aria-hidden="true" />
-            <span>{savedRoutes.length}</span>
+            <i className="ri-compass-3-line" aria-hidden="true" />
+            <span>{tr('Routes', 'Rute')}</span>
           </button>
         )}
       </div>
@@ -660,6 +721,21 @@ export function RouteBuilderModal({
                 <i className="ri-lock-line" aria-hidden="true" />
                 <span>{tr('Locked', 'Terkunci')}</span>
               </span>
+              {viewingNearbyCode && (
+                <button
+                  type="button"
+                  className="rb-mode-btn"
+                  onClick={() => {
+                    setViewingNearbyCode(null);
+                    loadPointsIntoState([]);
+                    setRouteName('');
+                    setToolMode('draw');
+                  }}
+                >
+                  <i className="ri-pencil-line" aria-hidden="true" />
+                  <span>{tr('New', 'Buat')}</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="rb-mode-toggle" role="group" aria-label={tr('Map tool', 'Alat peta')}>
@@ -754,69 +830,128 @@ export function RouteBuilderModal({
           )}
         </div>
 
-        {/* Saved Routes Drawer Overlay */}
+        {/* Saved & Nearby Routes Drawer Overlay */}
         {savedListOpen && (
           <div className="rb-saved-drawer">
             <div className="rb-saved-header">
-              <strong>{tr('Saved Routes', 'Rute Tersimpan')}</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="chip-btn chip-btn-xs"
+                  aria-pressed={drawerTab === 'saved'}
+                  onClick={() => setDrawerTab('saved')}
+                >
+                  {tr(`Saved (${savedRoutes.length})`, `Tersimpan (${savedRoutes.length})`)}
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn chip-btn-xs"
+                  aria-pressed={drawerTab === 'nearby'}
+                  onClick={() => setDrawerTab('nearby')}
+                >
+                  <i className="ri-map-pin-range-line" aria-hidden="true" />{' '}
+                  {tr('Nearby (10km)', 'Sekitar (10km)')}
+                </button>
+              </div>
               <button
                 type="button"
                 className="icon-btn icon-btn-sm"
-                aria-label={tr('Close saved routes', 'Tutup daftar rute tersimpan')}
+                aria-label={tr('Close routes drawer', 'Tutup daftar rute')}
                 onClick={() => setSavedListOpen(false)}
               >
                 <i className="ri-close-line" aria-hidden="true" />
               </button>
             </div>
-            {savedRoutes.length === 0 ? (
-              <p className="setting-desc">{tr('No saved routes yet. Draw a route and tap Save.', 'Belum ada rute tersimpan. Gambar rute lalu ketuk Simpan.')}</p>
+            {drawerTab === 'saved' ? (
+              savedRoutes.length === 0 ? (
+                <p className="setting-desc">{tr('No saved routes yet. Draw a route and tap Save.', 'Belum ada rute tersimpan. Gambar rute lalu ketuk Simpan.')}</p>
+              ) : (
+                <div className="rb-saved-list">
+                  {savedRoutes.map((rt) => (
+                    <div key={rt.id} className="rb-saved-item">
+                      <button
+                        type="button"
+                        className="rb-saved-select"
+                        onClick={() => {
+                          setViewingNearbyCode(null);
+                          loadPointsIntoState(rt.points);
+                          setRouteName(rt.name);
+                          setSavedListOpen(false);
+                          rendererRef.current?.fitPoints(rt.points);
+                        }}
+                      >
+                        <strong>{rt.name}</strong>
+                        <span className="tabular-nums">{formatDistanceKm(rt.distanceMeters)} km</span>
+                      </button>
+                      {confirmDeleteId === rt.id ? (
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="chip-btn chip-btn-xs"
+                            onClick={() => {
+                              setSavedRoutes(deleteCustomRoute(rt.id));
+                              setConfirmDeleteId(null);
+                            }}
+                          >
+                            {tr('Delete', 'Hapus')}
+                          </button>
+                          <button
+                            type="button"
+                            className="chip-btn chip-btn-xs"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {tr('Cancel', 'Batal')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-sm"
+                          aria-label={tr('Delete route', 'Hapus rute')}
+                          onClick={() => setConfirmDeleteId(rt.id)}
+                        >
+                          <i className="ri-delete-bin-line" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : !userPosition ? (
+              <p className="setting-desc">
+                {tr(
+                  'Enable GPS location to discover public running routes within 10 km of you.',
+                  'Aktifkan izin lokasi GPS untuk melihat rute lari publik dalam radius 10 km darimu.'
+                )}
+              </p>
+            ) : !isOnline ? (
+              <p className="setting-desc">
+                {tr('Connect to the internet to load nearby routes.', 'Hubungkan internet untuk memuat rute di sekitarmu.')}
+              </p>
+            ) : nearbyLoading ? (
+              <p className="setting-desc">{tr('Finding routes within 10 km…', 'Mencari rute dalam radius 10 km…')}</p>
+            ) : nearbyRoutes.length === 0 ? (
+              <p className="setting-desc">
+                {tr(
+                  'No public routes within 10 km yet. Enable "Public" before tapping Link to share a community route.',
+                  'Belum ada rute publik dalam radius 10 km. Aktifkan "Publik" sebelum ketuk Link untuk berbagi rute komunitas.'
+                )}
+              </p>
             ) : (
               <div className="rb-saved-list">
-                {savedRoutes.map((rt) => (
-                  <div key={rt.id} className="rb-saved-item">
+                {nearbyRoutes.map((rt) => (
+                  <div key={rt.code} className="rb-saved-item">
                     <button
                       type="button"
                       className="rb-saved-select"
-                      onClick={() => {
-                        loadPointsIntoState(rt.points);
-                        setRouteName(rt.name);
-                        setSavedListOpen(false);
-                        rendererRef.current?.fitPoints(rt.points);
-                      }}
+                      disabled={loadingNearbyCode !== null}
+                      onClick={() => void handleOpenNearbyRoute(rt)}
                     >
                       <strong>{rt.name}</strong>
-                      <span className="tabular-nums">{formatDistanceKm(rt.distanceMeters)} km</span>
+                      <span className="tabular-nums">
+                        {formatDistanceKm(rt.distanceMeters)} km · {(rt.distanceFromUserMeters / 1000).toFixed(1)} km {tr('away', 'darimu')}
+                      </span>
                     </button>
-                    {confirmDeleteId === rt.id ? (
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className="chip-btn chip-btn-xs"
-                          onClick={() => {
-                            setSavedRoutes(deleteCustomRoute(rt.id));
-                            setConfirmDeleteId(null);
-                          }}
-                        >
-                          {tr('Delete', 'Hapus')}
-                        </button>
-                        <button
-                          type="button"
-                          className="chip-btn chip-btn-xs"
-                          onClick={() => setConfirmDeleteId(null)}
-                        >
-                          {tr('Cancel', 'Batal')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn-sm"
-                        aria-label={tr('Delete route', 'Hapus rute')}
-                        onClick={() => setConfirmDeleteId(rt.id)}
-                      >
-                        <i className="ri-delete-bin-line" aria-hidden="true" />
-                      </button>
-                    )}
                   </div>
                 ))}
               </div>
@@ -906,6 +1041,24 @@ export function RouteBuilderModal({
             <span>{confirmClear ? tr('Confirm?', 'Yakin?') : tr('Clear', 'Hapus')}</span>
           </button>
         </div>}
+
+        {!isReadOnly && hasValidRoute && (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="chip-btn chip-btn-xs"
+              aria-pressed={shareAsPublic}
+              onClick={() => setShareAsPublic((v) => !v)}
+            >
+              <i className={shareAsPublic ? 'ri-earth-fill' : 'ri-lock-2-line'} aria-hidden="true" />
+              <span>
+                {shareAsPublic
+                  ? tr('Public in Nearby (10km)', 'Publik di Sekitar (10km)')
+                  : tr('Unlisted Link (Private)', 'Link Privat (Tidak Publik)')}
+              </span>
+            </button>
+          </div>
+        )}
 
         <div className="rb-cta-row">
           <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute || sharingLink} onClick={() => void handleShareLink()}>
