@@ -19,16 +19,33 @@ function shouldUseSsl(connectionString: string): boolean {
   return !lower.includes('@localhost') && !lower.includes('@127.0.0.1');
 }
 
-export function getDbPool(): Pool | null {
-  const connectionString = process.env.DATABASE_URL?.trim();
-  if (!connectionString) return null;
+function normalizeConnectionString(connectionString: string, strictSsl: boolean): string {
+  if (strictSsl) return connectionString;
+  try {
+    const parsed = new URL(connectionString);
+    // pg-connection-string treats ?sslmode=require as verify-full and overrides Pool's ssl.rejectUnauthorized=false,
+    // which breaks Supabase Pooler TLS handshakes with SELF_SIGNED_CERT_IN_CHAIN.
+    parsed.searchParams.delete('sslmode');
+    return parsed.toString();
+  } catch {
+    return connectionString;
+  }
+}
 
-  if (globalForDb.__pacelinePgPool && globalForDb.__pacelinePgUrl === connectionString) {
+export function getDbPool(): Pool | null {
+  const rawConnectionString = process.env.DATABASE_URL?.trim();
+  if (!rawConnectionString) return null;
+
+  if (globalForDb.__pacelinePgPool && globalForDb.__pacelinePgUrl === rawConnectionString) {
     return globalForDb.__pacelinePgPool;
   }
 
-  const useSsl = shouldUseSsl(connectionString);
+  const useSsl = shouldUseSsl(rawConnectionString);
   const strictSsl = process.env.DATABASE_SSL_STRICT === 'true';
+  const connectionString = useSsl
+    ? normalizeConnectionString(rawConnectionString, strictSsl)
+    : rawConnectionString;
+
   const pool = new Pool({
     connectionString,
     max: 5,
@@ -43,6 +60,6 @@ export function getDbPool(): Pool | null {
   });
 
   globalForDb.__pacelinePgPool = pool;
-  globalForDb.__pacelinePgUrl = connectionString;
+  globalForDb.__pacelinePgUrl = rawConnectionString;
   return pool;
 }
