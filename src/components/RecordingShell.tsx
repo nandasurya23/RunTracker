@@ -23,6 +23,10 @@ import {
 import { useI18n } from '@/lib/i18n';
 import { decodeSharedRouteFromSearch } from '@/lib/route-builder-codec';
 import {
+  extractShortRouteCodeFromSearch,
+  fetchShortRoute,
+} from '@/lib/route-shortlink-client';
+import {
   fetchStravaStatus,
   getStravaActivityUrl,
   hasGpsRoutePoints,
@@ -150,7 +154,22 @@ export function RecordingShell() {
       setSharedRouteInitial(shared);
       setRouteBuilderOpen(true);
       setGuideOpen(false);
+      return;
     }
+
+    const shortCode = extractShortRouteCodeFromSearch(window.location.search);
+    if (!shortCode) return;
+
+    let cancelled = false;
+    setGuideOpen(false);
+    void fetchShortRoute(shortCode).then((route) => {
+      if (cancelled || !route) return;
+      setSharedRouteInitial(route);
+      setRouteBuilderOpen(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -182,6 +201,7 @@ export function RecordingShell() {
     if (typeof window === 'undefined') return;
     const hasSharedParam = Boolean(
       decodeSharedRouteFromSearch(window.location.search) ||
+        extractShortRouteCodeFromSearch(window.location.search) ||
         decodeCustomWorkoutFromSearch(window.location.search)
     );
     try {

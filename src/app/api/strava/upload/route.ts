@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp, stravaUploadRateLimiter } from '@/lib/server/rate-limit';
+import { assertSameOrigin, readBoundedJsonBody } from '@/lib/server/request-security';
 import {
+  MAX_UPLOAD_PAYLOAD_BYTES,
   ensureFreshStravaSession,
   getStravaServerConfig,
   uploadActivityToStrava,
@@ -17,6 +20,18 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  const originCheck = assertSameOrigin(request, { requireJsonContentType: true });
+  if (!originCheck.ok) return originCheck.response;
+
+  const clientIp = extractClientIp(request.headers);
+  const limit = stravaUploadRateLimiter.check(clientIp);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { ok: false, code: 'RATE_LIMITED', message: 'Too many upload requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   const configRes = getStravaServerConfig();
   if (!configRes.ok) {
     return NextResponse.json(
@@ -34,17 +49,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { ok: false, code: 'INVALID_PAYLOAD', message: 'Malformed JSON body.' },
-      { status: 400 }
-    );
-  }
+  const parsedBody = await readBoundedJsonBody(request, MAX_UPLOAD_PAYLOAD_BYTES + 64 * 1024);
+  if (!parsedBody.ok) return parsedBody.response;
 
-  const validated = validateStravaUploadInput(body);
+  const validated = validateStravaUploadInput(parsedBody.data);
   if (!validated.ok) {
     return NextResponse.json(
       { ok: false, code: 'INVALID_PAYLOAD', message: validated.message },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp, stravaStatusRateLimiter } from '@/lib/server/rate-limit';
 import {
   ensureFreshStravaSession,
   fetchStravaUploadStatus,
@@ -19,6 +20,15 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const clientIp = extractClientIp(request.headers);
+  const limit = stravaStatusRateLimiter.check(clientIp);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { ok: false, code: 'RATE_LIMITED', message: 'Too many status requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   const configRes = getStravaServerConfig();
   if (!configRes.ok) {
     return NextResponse.json(
