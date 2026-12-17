@@ -128,4 +128,29 @@ describe('training-plan', () => {
     expect(rec.badgeEn).toContain('Deload');
     expect(rec.applyAction?.activityMode).toBe('run');
   });
+
+  it('supports Half Marathon 21K 12-week plan with Taper Week 11 and Race Week 12', () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const planTaper: UserTrainingPlanConfig = {
+      planId: 'build_21k',
+      daysPerWeek: 3,
+      startedAtMs: now - 72 * dayMs, // Week 11 (Taper)
+    };
+    const twoEasyRuns = [
+      makeAct({ id: 'hm1', startedAtMs: now - 24 * 60 * 60 * 1000, effortRating: 'easy' }),
+      makeAct({ id: 'hm2', startedAtMs: now - 2 * 60 * 60 * 1000, effortRating: 'easy' }),
+    ];
+    const taperLong = computeNextRunRecommendation(twoEasyRuns, planTaper, 'pro', now);
+    expect(taperLong.badgeEn).toContain('Taper');
+    expect(taperLong.applyAction?.goalConfig?.targetDistanceMeters).toBe(12_000);
+
+    const planRace: UserTrainingPlanConfig = {
+      planId: 'build_21k',
+      daysPerWeek: 3,
+      startedAtMs: now - 79 * dayMs, // Week 12 (Race Week)
+    };
+    const raceDay = computeNextRunRecommendation(twoEasyRuns, planRace, 'pro', now);
+    expect(raceDay.badgeEn).toContain('Race Day');
+    expect(raceDay.applyAction?.goalConfig?.targetDistanceMeters).toBe(21_100);
+  });
 });

@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
+import { computeLiveRaceDelta } from '@/engines/sportwatch-coach';
 import { useSmoothNumber } from '@/hooks/useSmoothNumber';
 import {
   WORKOUT_STATES,
@@ -60,6 +61,25 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
   const isPaused = snap.state === WORKOUT_STATES.PAUSED;
   const isFocusMetrics = Boolean(snap.uiPreferences?.focusMetricsMode);
   const isWalkMode = snap.activityMode === ACTIVITY_MODES.WALK;
+  const raceGoal = snap.workoutGoal;
+  const isRacePacingActive =
+    !isWalkMode &&
+    !snap.isTimerOnly &&
+    raceGoal?.type === 'distance' &&
+    (raceGoal.pacingStrategy ?? 'none') !== 'none' &&
+    typeof raceGoal.targetFinishMin === 'number' &&
+    raceGoal.targetFinishMin > 0;
+  const liveRace = isRacePacingActive
+    ? computeLiveRaceDelta(
+        snap.movingDistanceMeters,
+        snap.movingTimeMs,
+        raceGoal.targetDistanceKm,
+        raceGoal.targetFinishMin!,
+        raceGoal.pacingStrategy ?? 'even',
+        snap.currentPaceSecPerKm,
+        snap.averagePaceSecPerKm
+      )
+    : null;
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -290,6 +310,55 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
           </div>
         </div>
       </div>
+
+      {liveRace && (
+        <div className="race-hud-strip tabular-nums" aria-label="Race Day Pacing">
+          <div className="race-hud-cell">
+            <span className="race-hud-label">
+              {hasSession
+                ? `KM ${liveRace.currentKm}/${liveRace.totalKms}`
+                : `RACE ${raceGoal.targetDistanceKm}K`}
+            </span>
+            <strong className="race-hud-val">
+              {formatPaceShort(liveRace.kmTargetPaceSecPerKm)}/km
+            </strong>
+          </div>
+          <div className="race-hud-cell">
+            <span className="race-hud-label">
+              {hasSession ? tr('VS TARGET', 'VS TARGET') : tr('GOAL TIME', 'TARGET')}
+            </span>
+            {hasSession && snap.movingDistanceMeters >= 100 ? (
+              <strong
+                className={`race-hud-val ${
+                  liveRace.deltaSec <= -3
+                    ? 'race-delta-ahead'
+                    : liveRace.deltaSec >= 4
+                      ? 'race-delta-behind'
+                      : 'race-delta-even'
+                }`}
+              >
+                {liveRace.deltaSec <= -3
+                  ? `${liveRace.deltaSec}s ${tr('ahead', 'depan')}`
+                  : liveRace.deltaSec >= 4
+                    ? `+${liveRace.deltaSec}s ${tr('behind', 'belakang')}`
+                    : tr('On target', 'Pas target')}
+              </strong>
+            ) : (
+              <strong className="race-hud-val">
+                {formatDuration((raceGoal.targetFinishMin ?? 30) * 60_000)}
+              </strong>
+            )}
+          </div>
+          <div className="race-hud-cell">
+            <span className="race-hud-label">ETA</span>
+            <strong className="race-hud-val">
+              {liveRace.projectedFinishSec
+                ? formatDuration(liveRace.projectedFinishSec * 1000)
+                : formatDuration((raceGoal.targetFinishMin ?? 30) * 60_000)}
+            </strong>
+          </div>
+        </div>
+      )}
 
       <div className="walk-steps-row" hidden={!isWalkMode}>
         <div className="walk-steps-left">

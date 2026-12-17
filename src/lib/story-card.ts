@@ -54,6 +54,7 @@ export interface StoryCardData {
   effortRating?: EffortRating;
   elevationGainMeters?: number | null;
   bestLapPaceSecPerKm?: number | null;
+  achievementBadge?: string | null;
   laps?: ReadonlyArray<{
     lapNumber?: number;
     lapIndex?: number;
@@ -326,6 +327,29 @@ function drawCoverImage(
   ctx.fillRect(dx, dy + dh - 820, dw, 820);
 }
 
+function drawStoryAchievementBadge(ctx: CanvasRenderingContext2D, badgeLabel: string): void {
+  const clean = badgeLabel.trim().toUpperCase().slice(0, 24);
+  if (!clean) return;
+  ctx.save();
+  ctx.font = '900 28px -apple-system, BlinkMacSystemFont, sans-serif';
+  const textW = ctx.measureText(clean).width;
+  const pillW = textW + 52;
+  const pillH = 56;
+  const x = STORY_W - 84 - pillW;
+  const y = 104;
+
+  const isPr = clean.includes('PR');
+  ctx.fillStyle = isPr ? '#fbbf24' : '#00dc82';
+  traceRoundedRect(ctx, x, y, pillW, pillH, 28);
+  ctx.fill();
+
+  ctx.fillStyle = '#090d12';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(clean, x + pillW / 2, y + pillH / 2 + 1);
+  ctx.restore();
+}
+
 export function renderStoryCardCanvas(
   canvas: HTMLCanvasElement,
   data: StoryCardData,
@@ -349,11 +373,36 @@ export function renderStoryCardCanvas(
   const palette = resolveStoryPalette(sample, toneMode, theme === 'light');
 
   const helpers = { traceRoundedRect, drawBrandLogoCanvas, drawRouteInBox, drawCoverImage };
-  if (theme === 'poster') return renderPosterTemplate(ctx, data, backgroundImage, palette, helpers);
-  if (theme === 'glass') return renderGlassTemplate(ctx, data, backgroundImage, palette, helpers);
-  if (theme === 'polaroid') return renderPolaroidTemplate(ctx, data, backgroundImage, palette, helpers);
-  if (theme === 'splits') return renderSplitsTemplate(ctx, data, backgroundImage, palette, helpers);
-  if (theme === 'kinetic') return renderKineticTypeTemplate(ctx, data, backgroundImage, palette, helpers);
+  const finishWithBadge = () => {
+    if (data.achievementBadge) {
+      drawStoryAchievementBadge(ctx, data.achievementBadge);
+    }
+  };
+  if (theme === 'poster') {
+    renderPosterTemplate(ctx, data, backgroundImage, palette, helpers);
+    finishWithBadge();
+    return;
+  }
+  if (theme === 'glass') {
+    renderGlassTemplate(ctx, data, backgroundImage, palette, helpers);
+    finishWithBadge();
+    return;
+  }
+  if (theme === 'polaroid') {
+    renderPolaroidTemplate(ctx, data, backgroundImage, palette, helpers);
+    finishWithBadge();
+    return;
+  }
+  if (theme === 'splits') {
+    renderSplitsTemplate(ctx, data, backgroundImage, palette, helpers);
+    finishWithBadge();
+    return;
+  }
+  if (theme === 'kinetic') {
+    renderKineticTypeTemplate(ctx, data, backgroundImage, palette, helpers);
+    finishWithBadge();
+    return;
+  }
 
   const isMinimal = theme === 'minimal';
   const isLight = palette.isLight;
@@ -491,6 +540,7 @@ export function renderStoryCardCanvas(
   ctx.fillStyle = isTransparent ? 'rgba(248, 250, 252, 0.65)' : secondaryText;
   ctx.font = '600 26px -apple-system, BlinkMacSystemFont, sans-serif';
   ctx.fillText('Recorded with PACELINE • GPS Running Tracker', STORY_W / 2, STORY_H - 76);
+  finishWithBadge();
 }
 
 export type StoryExportMimeType = 'image/png' | 'image/jpeg';

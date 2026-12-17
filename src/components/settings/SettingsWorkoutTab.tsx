@@ -1,13 +1,18 @@
 'use client';
 
+import { useState } from 'react';
+import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import {
   PACE_GUARDRAIL_PRESETS,
+  RACE_DISTANCE_PRESETS,
+  buildRacePaceBand,
   calibratePaceZonesFrom5k,
   computeStrategyTargetPaceForKm,
+  estimateRaceFinishMinFrom5k,
 } from '@/engines/sportwatch-coach';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 import { NumericStepperInput } from '@/components/NumericStepperInput';
-import { formatPaceShort } from '@/lib/formatters';
+import { formatDuration, formatPaceShort } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
 
 interface SettingsWorkoutTabProps {
@@ -17,6 +22,8 @@ interface SettingsWorkoutTabProps {
 
 export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
   const { tr } = useI18n();
+  const [showSplitBand, setShowSplitBand] = useState(false);
+  const [raceActivatedHint, setRaceActivatedHint] = useState(false);
   const uiPrefs = snap.uiPreferences;
   const calib5kMin =
     typeof uiPrefs?.reference5kSec === 'number' && uiPrefs.reference5kSec >= 900
@@ -70,6 +77,32 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
               </div>
               {goal.type === 'distance' && (
                 <>
+                  <div className="setting-pill-row" role="group" aria-label="Race distance presets">
+                    <span className="setting-inline-label">{tr('Race', 'Lomba')}</span>
+                    {RACE_DISTANCE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className="setting-pill-btn tabular-nums"
+                        aria-pressed={Math.abs(goal.targetDistanceKm - preset.km) < 0.05}
+                        onClick={() => {
+                          const suggestedMin = estimateRaceFinishMinFrom5k(
+                            calib5kMin * 60,
+                            preset.km
+                          );
+                          void manager.updateWorkoutGoal({
+                            targetDistanceKm: preset.km,
+                            targetFinishMin: suggestedMin,
+                            ...(goal.pacingStrategy === 'none'
+                              ? { pacingStrategy: 'negative_split' }
+                              : {}),
+                          });
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="rw-input-pair setting-inline-controls">
                     <span>{tr('Target (KM)', 'Target (KM)')}</span>
                     <NumericStepperInput
@@ -129,6 +162,84 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
                             : `${tr('Steady target', 'Target rata')}: ${formatPaceShort(km1)}/km`;
                         })()}
                       </div>
+                      <div className="setting-pill-row">
+                        <button
+                          type="button"
+                          className="setting-pill-btn"
+                          aria-expanded={showSplitBand}
+                          onClick={() => setShowSplitBand((v) => !v)}
+                        >
+                          <i className={showSplitBand ? 'ri-arrow-up-s-line' : 'ri-list-ordered'} aria-hidden="true" />{' '}
+                          {showSplitBand
+                            ? tr('Hide Split Table', 'Tutup Tabel Split')
+                            : tr('View KM Split Table', 'Lihat Tabel Split KM')}
+                        </button>
+                        <button
+                          type="button"
+                          className="setting-pill-btn setting-pill-btn-accent"
+                          onClick={() => {
+                            const finMin = goal.targetFinishMin ?? 30;
+                            const avgPace = Math.round((finMin * 60) / Math.max(1, goal.targetDistanceKm));
+                            void manager.setActivityMode(ACTIVITY_MODES.RUN);
+                            void manager.updatePreferences({ coachStyle: 'race' });
+                            void manager.updatePaceGuardrail({ enabled: false });
+                            void manager.updateVirtualPacer({
+                              enabled: true,
+                              targetPaceSecPerKm: Math.max(180, Math.min(720, avgPace)),
+                            });
+                            void manager.updateWorkoutGoal({ halfwayAlert: true });
+                            setRaceActivatedHint(true);
+                            window.setTimeout(() => setRaceActivatedHint(false), 2600);
+                          }}
+                        >
+                          <i className="ri-flag-2-fill" aria-hidden="true" />{' '}
+                          {raceActivatedHint
+                            ? tr('Race Day Active ✓', 'Mode Race Day Aktif ✓')
+                            : tr('Apply Race Day Mode', 'Aktifkan Race Day')}
+                        </button>
+                      </div>
+                      {showSplitBand && (() => {
+                        const rows = buildRacePaceBand(
+                          goal.targetDistanceKm,
+                          goal.targetFinishMin ?? 30,
+                          goal.pacingStrategy ?? 'even'
+                        );
+                        if (rows.length === 0) return null;
+                        return (
+                          <div className="race-band-table-wrap">
+                            <table className="race-band-table tabular-nums">
+                              <thead>
+                                <tr>
+                                  <th>KM</th>
+                                  <th>{tr('Target Pace', 'Target Pace')}</th>
+                                  <th>{tr('Clock', 'Waktu')}</th>
+                                  <th>{tr('Phase', 'Fase')}</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {rows.map((r) => (
+                                  <tr key={r.kmIndex}>
+                                    <td>{r.kmLabel}</td>
+                                    <td>{formatPaceShort(r.targetPaceSecPerKm)}/km</td>
+                                    <td>{formatDuration(r.cumulativeSec * 1000)}</td>
+                                    <td>
+                                      <span className={`race-phase-tag phase-${r.phase}`}>
+                                        {r.phase === 'start'
+                                          ? tr('Easy', 'Santai')
+                                          : r.phase === 'push'
+                                            ? tr('Push', 'Dorong')
+                                            : r.phase === 'final'
+                                              ? tr('Finish', 'Finis')
+                                              : tr('Steady', 'Stabil')}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })()}
                       {guardrail.enabled && (
                         <div className="setting-pill-row">
                           <span className="setting-desc">

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeActivityCoachingTakeaway,
+  computeActivityComparison30d,
   computePersonalMilestones,
   computeProgressRecap,
   computeRecoveryInsight,
   computeTrainingStats,
+  detectActivityAchievementBadge,
 } from '@/lib/activity-analytics';
 import type { SavedActivityRecord } from '@/engines/workout-manager';
 
@@ -343,5 +345,54 @@ describe('computeTrainingStats (Weekly Dashboard & Auto PRs)', () => {
     expect(ms.badges.map((b) => b.id)).toContain('runs_5');
     expect(ms.badges.map((b) => b.id)).toContain('cont_30');
     expect(ms.badges.map((b) => b.id)).toContain('dist_5k');
+  });
+
+  it('computes 30-day run comparison and detects NEW PR / RACE FINISHER badges', () => {
+    const now = Date.UTC(2026, 11, 17, 12, 0, 0);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const history = [
+      makeActivity({ id: 'h1', startedAtMs: now - 10 * dayMs, distanceMeters: 5000, averagePaceSecPerKm: 360 }),
+      makeActivity({ id: 'h2', startedAtMs: now - 5 * dayMs, distanceMeters: 5200, averagePaceSecPerKm: 350 }),
+    ];
+
+    const cmp = computeActivityComparison30d(
+      {
+        id: 'today',
+        activityMode: 'run',
+        distanceMeters: 6000,
+        averagePaceSecPerKm: 335,
+        startedAtMs: now,
+      },
+      history,
+      now
+    );
+    expect(cmp).not.toBeNull();
+    expect(cmp!.avg30dPaceSecPerKm).toBe(355);
+    expect(cmp!.paceDeltaSec).toBe(-20);
+    expect(cmp!.isLongestIn30d).toBe(true);
+
+    const pr5k = detectActivityAchievementBadge(
+      {
+        id: 'today',
+        activityMode: 'run',
+        distanceMeters: 5100,
+        averagePaceSecPerKm: 330,
+      },
+      history,
+      false
+    );
+    expect(pr5k).toBe('NEW PR · 5K');
+
+    const raceBadge = detectActivityAchievementBadge(
+      {
+        id: 'today2',
+        activityMode: 'run',
+        distanceMeters: 5000,
+        averagePaceSecPerKm: 380,
+      },
+      history,
+      true
+    );
+    expect(raceBadge).toBe('RACE FINISHER');
   });
 });

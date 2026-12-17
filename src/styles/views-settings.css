@@ -456,3 +456,67 @@
   color: var(--color-text-secondary);
 }
 
+
+/* === Race Day Pace Band Table === */
+.setting-pill-btn-accent {
+  border-color: rgba(0, 220, 130, 0.45);
+  background: rgba(0, 220, 130, 0.14);
+  color: var(--color-accent-primary);
+}
+
+.race-band-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-canvas);
+}
+
+.race-band-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.race-band-table th,
+.race-band-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.race-band-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-bg-surface);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.race-band-table tr:last-child td {
+  border-bottom: none;
+}
+
+.race-phase-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.15);
+  color: var(--color-text-secondary);
+}
+
+.race-phase-tag.phase-start {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.race-phase-tag.phase-push,
+.race-phase-tag.phase-final {
+  background: rgba(0, 220, 130, 0.16);
+  color: var(--color-accent-primary);
+}
