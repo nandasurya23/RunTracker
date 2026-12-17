@@ -7,12 +7,26 @@ import {
 import type { ExperienceLevel, SavedActivityRecord } from '@/engines/workout-types';
 import { computeRecoveryInsight } from './activity-analytics';
 
-export type TrainingPlanId = 'none' | 'beginner_5k' | 'build_5k' | 'build_10k' | 'build_21k';
+export type TrainingPlanId =
+  | 'none'
+  | 'beginner_5k'
+  | 'build_5k'
+  | 'build_10k'
+  | 'build_21k'
+  | 'build_42k'
+  | 'custom';
+
+export type PlanQualityMode = 'tempo' | 'interval' | 'easy';
 
 export interface UserTrainingPlanConfig {
   planId: TrainingPlanId;
-  daysPerWeek: 3 | 4;
+  daysPerWeek: 3 | 4 | 5;
   startedAtMs: number;
+  /** Optional customization (used by Marathon 42K and Custom Plan) */
+  customTargetKm?: number;
+  customTotalWeeks?: number;
+  customPeakLongKm?: number;
+  customQualityMode?: PlanQualityMode;
 }
 
 export interface TrainingPlanTemplate {
@@ -23,7 +37,7 @@ export interface TrainingPlanTemplate {
   descId: string;
   levelHintEn: string;
   levelHintId: string;
-  defaultDays: 3 | 4;
+  defaultDays: 3 | 4 | 5;
 }
 
 export interface NextRunApplyAction {
@@ -97,7 +111,69 @@ export const TRAINING_PLAN_TEMPLATES: ReadonlyArray<TrainingPlanTemplate> = [
     levelHintId: 'Mahir · Persiapan Lomba',
     defaultDays: 4,
   },
+  {
+    id: 'build_42k',
+    nameEn: 'Full Marathon 42K (16-Week)',
+    nameId: 'Full Marathon 42K (16 Minggu)',
+    descEn: '3–5 runs/week with progressive Long Runs (14→32 km), Deload weeks, 3-week Taper, & customizable peak.',
+    descId: '3–5 sesi/minggu dengan Long Run bertahap (14→32 km), Deload, Taper 3 minggu, & bisa di-custom.',
+    levelHintEn: 'Marathon · Customizable',
+    levelHintId: 'Maraton · Bisa Custom',
+    defaultDays: 4,
+  },
+  {
+    id: 'custom',
+    nameEn: 'Custom Training Plan',
+    nameId: 'Program Latihan Kustom',
+    descEn: 'Set your own target distance (1–50 km), weeks (4–20), runs/week (3–5), peak Long Run, and workout style.',
+    descId: 'Atur sendiri target jarak (1–50 km), durasi minggu (4–20), sesi/minggu (3–5), Long Run puncak, & gaya sesi.',
+    levelHintEn: 'Custom',
+    levelHintId: 'Kustom Sendiri',
+    defaultDays: 4,
+  },
 ];
+
+export function normalizeTrainingPlanConfig(
+  raw: Partial<UserTrainingPlanConfig> | null | undefined
+): UserTrainingPlanConfig {
+  if (!raw || typeof raw !== 'object') {
+    return { planId: 'none', daysPerWeek: 3, startedAtMs: Date.now() };
+  }
+  const planId: TrainingPlanId =
+    raw.planId === 'beginner_5k' ||
+    raw.planId === 'build_5k' ||
+    raw.planId === 'build_10k' ||
+    raw.planId === 'build_21k' ||
+    raw.planId === 'build_42k' ||
+    raw.planId === 'custom'
+      ? raw.planId
+      : 'none';
+  const daysPerWeek: 3 | 4 | 5 =
+    raw.daysPerWeek === 5 ? 5 : raw.daysPerWeek === 4 ? 4 : 3;
+  const startedAtMs =
+    typeof raw.startedAtMs === 'number' && Number.isFinite(raw.startedAtMs)
+      ? raw.startedAtMs
+      : Date.now();
+
+  const out: UserTrainingPlanConfig = { planId, daysPerWeek, startedAtMs };
+  if (typeof raw.customTargetKm === 'number' && Number.isFinite(raw.customTargetKm)) {
+    out.customTargetKm = Math.max(1, Math.min(50, Math.round(raw.customTargetKm * 10) / 10));
+  }
+  if (typeof raw.customTotalWeeks === 'number' && Number.isFinite(raw.customTotalWeeks)) {
+    out.customTotalWeeks = Math.max(4, Math.min(20, Math.round(raw.customTotalWeeks)));
+  }
+  if (typeof raw.customPeakLongKm === 'number' && Number.isFinite(raw.customPeakLongKm)) {
+    out.customPeakLongKm = Math.max(4, Math.min(36, Math.round(raw.customPeakLongKm)));
+  }
+  if (
+    raw.customQualityMode === 'tempo' ||
+    raw.customQualityMode === 'interval' ||
+    raw.customQualityMode === 'easy'
+  ) {
+    out.customQualityMode = raw.customQualityMode;
+  }
+  return out;
+}
 
 export function loadTrainingPlan(): UserTrainingPlanConfig {
   if (typeof window === 'undefined') {
@@ -107,19 +183,7 @@ export function loadTrainingPlan(): UserTrainingPlanConfig {
     const raw = window.localStorage.getItem(PLAN_STORAGE_KEY);
     if (!raw) return { planId: 'none', daysPerWeek: 3, startedAtMs: Date.now() };
     const parsed = JSON.parse(raw) as Partial<UserTrainingPlanConfig>;
-    const planId: TrainingPlanId =
-      parsed.planId === 'beginner_5k' ||
-      parsed.planId === 'build_5k' ||
-      parsed.planId === 'build_10k' ||
-      parsed.planId === 'build_21k'
-        ? parsed.planId
-        : 'none';
-    const daysPerWeek: 3 | 4 = parsed.daysPerWeek === 4 ? 4 : 3;
-    const startedAtMs =
-      typeof parsed.startedAtMs === 'number' && Number.isFinite(parsed.startedAtMs)
-        ? parsed.startedAtMs
-        : Date.now();
-    return { planId, daysPerWeek, startedAtMs };
+    return normalizeTrainingPlanConfig(parsed);
   } catch {
     return { planId: 'none', daysPerWeek: 3, startedAtMs: Date.now() };
   }
@@ -648,6 +712,240 @@ export function computeNextRunRecommendation(
           : 'Latih strategi minum tiap 15–20 menit dan jaga kilometer awal tetap santai.',
       weekProgressEn: hmWeekEn,
       weekProgressId: hmWeekId,
+      applyAction: {
+        activityMode: ACTIVITY_MODES.RUN,
+        goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },
+      },
+      applyLabelEn: `Apply ${longKm}K Long`,
+      applyLabelId: `Terapkan Long ${longKm}K`,
+    };
+  }
+
+  // 4d. Full Marathon 42K (16-Week, customizable) & Custom Training Plan (3–5 runs/week)
+  if (plan.planId === 'build_42k' || plan.planId === 'custom') {
+    const isMarathon = plan.planId === 'build_42k';
+    const targetKm = isMarathon
+      ? (plan.customTargetKm ?? 42.2)
+      : (plan.customTargetKm ?? 10);
+    const totalWeeks = Math.max(
+      4,
+      Math.min(20, plan.customTotalWeeks ?? (isMarathon ? 16 : 8))
+    );
+    const peakLongKm = Math.max(
+      4,
+      Math.min(
+        36,
+        plan.customPeakLongKm ?? (isMarathon ? 32 : Math.max(6, Math.round(targetKm * 0.85)))
+      )
+    );
+    const qualityMode: PlanQualityMode = plan.customQualityMode ?? 'tempo';
+    const clampedWeek = Math.min(totalWeeks, Math.max(1, weekNum));
+    const taperStartWeek = totalWeeks >= 12 ? totalWeeks - 2 : totalWeeks - 1;
+    const isTaperWeek = clampedWeek >= taperStartWeek && clampedWeek < totalWeeks;
+    const isRaceWeek = weekNum >= totalWeeks;
+    const slot = thisWeekCount;
+
+    const labelPrefix = isMarathon ? '42K' : `${targetKm}K`;
+    const planWeekEn = isRaceWeek
+      ? `Week ${clampedWeek}/${totalWeeks} (Race Week) · ${thisWeekCount}/${plan.daysPerWeek} runs`
+      : isTaperWeek
+        ? `Week ${clampedWeek}/${totalWeeks} (Taper) · ${thisWeekCount}/${plan.daysPerWeek} runs`
+        : `Week ${clampedWeek}/${totalWeeks} · ${thisWeekCount}/${plan.daysPerWeek} runs`;
+    const planWeekId = isRaceWeek
+      ? `Minggu ${clampedWeek}/${totalWeeks} (Minggu Lomba) · ${thisWeekCount}/${plan.daysPerWeek} sesi`
+      : isTaperWeek
+        ? `Minggu ${clampedWeek}/${totalWeeks} (Taper) · ${thisWeekCount}/${plan.daysPerWeek} sesi`
+        : `Minggu ${clampedWeek}/${totalWeeks} · ${thisWeekCount}/${plan.daysPerWeek} sesi`;
+
+    if (slot === 0) {
+      const easyMin = isRaceWeek ? 25 : isTaperWeek || isDeloadWeek ? 35 : isMarathon ? 50 : 35;
+      return {
+        tone: 'ready',
+        badgeEn: isTaperWeek ? 'Taper · Easy' : isDeloadWeek ? 'Deload · Easy' : `Session 1 · ${labelPrefix} Base`,
+        badgeId: isTaperWeek ? 'Taper · Santai' : isDeloadWeek ? 'Pemulihan · Santai' : `Sesi 1 · Base ${labelPrefix}`,
+        titleEn: `Aerobic Easy Run (${easyMin} min)`,
+        titleId: `Easy Run Aerobik (${easyMin} menit)`,
+        detailEn: isTaperWeek
+          ? 'Keep legs springy and fresh during taper — trust the work you have already done.'
+          : 'Relaxed conversational pace to build durable endurance for your target distance.',
+        detailId: isTaperWeek
+          ? 'Jaga kaki tetap ringan dan segar selama taper — percayai latihan yang sudah kamu bangun.'
+          : 'Lari dengan napas santai (Talk Test) untuk membangun fondasi daya tahan menuju target jarakmu.',
+        weekProgressEn: planWeekEn,
+        weekProgressId: planWeekId,
+        applyAction: {
+          activityMode: ACTIVITY_MODES.RUN,
+          goalConfig: { type: 'time', targetDurationSec: easyMin * 60 },
+        },
+        applyLabelEn: `Apply Easy ${easyMin}m`,
+        applyLabelId: `Terapkan Easy ${easyMin}m`,
+      };
+    }
+
+    if (slot === 1) {
+      if (isDeloadWeek || isTaperWeek || isRaceWeek || qualityMode === 'easy') {
+        const min = isRaceWeek ? 20 : isTaperWeek ? 30 : 40;
+        return {
+          tone: 'ready',
+          badgeEn: isRaceWeek ? 'Race Week · Shakeout' : isTaperWeek ? 'Taper · Easy' : 'Session 2 · Easy',
+          badgeId: isRaceWeek ? 'Minggu Lomba · Shakeout' : isTaperWeek ? 'Taper · Santai' : 'Sesi 2 · Santai',
+          titleEn: isRaceWeek ? 'Pre-Race Shakeout (20 min)' : `Steady Easy Run (${min} min)`,
+          titleId: isRaceWeek ? 'Shakeout Pra-Lomba (20 mnt)' : `Easy Run Stabil (${min} mnt)`,
+          detailEn: 'Keep effort smooth and controlled without accumulating fatigue.',
+          detailId: 'Jaga usaha tetap halus dan terkontrol tanpa menambah kelelahan otot.',
+          weekProgressEn: planWeekEn,
+          weekProgressId: planWeekId,
+          applyAction: {
+            activityMode: ACTIVITY_MODES.RUN,
+            goalConfig: { type: 'time', targetDurationSec: min * 60 },
+          },
+          applyLabelEn: `Apply ${min}m Easy`,
+          applyLabelId: `Terapkan Easy ${min}m`,
+        };
+      }
+      if (qualityMode === 'interval') {
+        return {
+          tone: 'ready',
+          badgeEn: `Session 2 · ${labelPrefix} Intervals`,
+          badgeId: `Sesi 2 · Interval ${labelPrefix}`,
+          titleEn: 'Structured Speed Intervals (4×1K)',
+          titleId: 'Interval Kecepatan Terstruktur (4×1K)',
+          detailEn: 'Controlled fast repeats with full recovery jogs to sharpen running economy.',
+          detailId: 'Repetisi cepat terkontrol dengan jeda pemulihan penuh untuk meningkatkan efisiensi lari.',
+          weekProgressEn: planWeekEn,
+          weekProgressId: planWeekId,
+          applyAction: {
+            activityMode: ACTIVITY_MODES.INTERVAL,
+            intervalPresetId: 'dist_1000',
+            goalConfig: { type: 'none' },
+          },
+          applyLabelEn: 'Apply 4×1K',
+          applyLabelId: 'Terapkan 4×1K',
+        };
+      }
+      return {
+        tone: 'ready',
+        badgeEn: `Session 2 · ${labelPrefix} Tempo`,
+        badgeId: `Sesi 2 · Tempo ${labelPrefix}`,
+        titleEn: isMarathon ? 'Marathon-Effort Tempo Run' : 'Sustained Tempo Session',
+        titleId: isMarathon ? 'Tempo Usaha Maraton' : 'Sesi Tempo Stabil',
+        detailEn: 'Lock into a steady, sustainable race-rhythm pace without sprinting early.',
+        detailId: 'Kunci ritme pace lomba yang stabil dan berkelanjutan tanpa ngebut di awal.',
+        weekProgressEn: planWeekEn,
+        weekProgressId: planWeekId,
+        applyAction: {
+          activityMode: ACTIVITY_MODES.TEMPO,
+          goalConfig: { type: 'none' },
+        },
+        applyLabelEn: 'Apply Tempo',
+        applyLabelId: 'Terapkan Tempo',
+      };
+    }
+
+    if (plan.daysPerWeek >= 4 && slot === 2) {
+      const midMin = isRaceWeek ? 20 : isTaperWeek || isDeloadWeek ? 35 : isMarathon ? 50 : 35;
+      return {
+        tone: 'ready',
+        badgeEn: 'Session 3 · Mid-Week Easy',
+        badgeId: 'Sesi 3 · Easy Tengah Minggu',
+        titleEn: `Mid-Week Aerobic Run (${midMin} min)`,
+        titleId: `Easy Run Tengah Minggu (${midMin} mnt)`,
+        detailEn: 'Steady aerobic volume to build fatigue resistance before the weekend Long Run.',
+        detailId: 'Volume aerobik santai untuk membangun ketahanan kaki sebelum Long Run akhir pekan.',
+        weekProgressEn: planWeekEn,
+        weekProgressId: planWeekId,
+        applyAction: {
+          activityMode: ACTIVITY_MODES.RUN,
+          goalConfig: { type: 'time', targetDurationSec: midMin * 60 },
+        },
+        applyLabelEn: `Apply ${midMin}m Easy`,
+        applyLabelId: `Terapkan Easy ${midMin}m`,
+      };
+    }
+
+    if (plan.daysPerWeek === 5 && slot === 3) {
+      const recMin = isRaceWeek || isTaperWeek ? 20 : 30;
+      return {
+        tone: 'ready',
+        badgeEn: 'Session 4 · Recovery Shakeout',
+        badgeId: 'Sesi 4 · Pemulihan Ringan',
+        titleEn: `Easy Recovery Run (${recMin} min)`,
+        titleId: `Lari Pemulihan Santai (${recMin} mnt)`,
+        detailEn: 'Very easy effort to flush legs and prep cleanly for your Long Run.',
+        detailId: 'Sangat santai untuk melemaskan otot sebelum sesi Long Run.',
+        weekProgressEn: planWeekEn,
+        weekProgressId: planWeekId,
+        applyAction: {
+          activityMode: ACTIVITY_MODES.RUN,
+          goalConfig: { type: 'time', targetDurationSec: recMin * 60 },
+        },
+        applyLabelEn: `Apply ${recMin}m Recovery`,
+        applyLabelId: `Terapkan Easy ${recMin}m`,
+      };
+    }
+
+    // Final weekly slot: Progressive Long Run -> Taper -> Race Day
+    if (isRaceWeek) {
+      const targetMeters = Math.round(targetKm * 1000);
+      return {
+        tone: 'ready',
+        badgeEn: `Race Day · ${labelPrefix}`,
+        badgeId: `Hari Lomba · ${labelPrefix}`,
+        titleEn: isMarathon
+          ? `Full Marathon Race Day (${targetKm} km)`
+          : `Target Race Day (${targetKm} km)`,
+        titleId: isMarathon
+          ? `Hari Lomba Full Marathon (${targetKm} km)`
+          : `Hari Lomba Target (${targetKm} km)`,
+        detailEn: 'Start conservatively, fuel & hydrate early, and use Race Day Pacing Mode for live split targets.',
+        detailId: 'Mulai sabar di awal, minum & nutrisi sejak dini, dan gunakan Mode Race Day untuk panduan split live.',
+        weekProgressEn: planWeekEn,
+        weekProgressId: planWeekId,
+        applyAction: {
+          activityMode: ACTIVITY_MODES.RUN,
+          goalConfig: { type: 'distance', targetDistanceMeters: targetMeters },
+        },
+        applyLabelEn: `Apply ${labelPrefix} Race`,
+        applyLabelId: `Terapkan Lomba ${labelPrefix}`,
+      };
+    }
+
+    const startLongKm = Math.max(4, Math.round(peakLongKm * 0.45));
+    const buildWeeks = Math.max(1, taperStartWeek - 1);
+    const buildProgress = Math.min(1, Math.max(0, (clampedWeek - 1) / Math.max(1, buildWeeks - 1)));
+    const rawLongKm = Math.round(startLongKm + (peakLongKm - startLongKm) * buildProgress);
+    const longKm = isTaperWeek
+      ? Math.max(6, Math.round(peakLongKm * (clampedWeek === totalWeeks - 1 ? 0.5 : 0.68)))
+      : isDeloadWeek
+        ? Math.max(6, Math.round(rawLongKm * 0.75))
+        : rawLongKm;
+
+    return {
+      tone: 'ready',
+      badgeEn: isTaperWeek
+        ? `Taper · ${labelPrefix} Long`
+        : isDeloadWeek
+          ? 'Deload · Long Run'
+          : `${labelPrefix} Long Run`,
+      badgeId: isTaperWeek
+        ? `Taper · Long ${labelPrefix}`
+        : isDeloadWeek
+          ? 'Pemulihan · Long Run'
+          : `Long Run ${labelPrefix}`,
+      titleEn: `Progressive Long Run (${longKm} km)`,
+      titleId: `Long Run Bertahap (${longKm} km)`,
+      detailEn: isTaperWeek
+        ? 'Shortened taper long run to arrive fresh and strong on Race Day.'
+        : isDeloadWeek
+          ? 'Cutback long run (~25% shorter) to absorb mileage and prevent injury.'
+          : 'Stay easy, practice hydration/fueling every 15–20 min, and finish feeling controlled.',
+      detailId: isTaperWeek
+        ? 'Long run taper lebih singkat agar tiba di garis start dalam kondisi segar dan kuat.'
+        : isDeloadWeek
+          ? 'Long run pemulihan (~25% lebih pendek) untuk menyerap beban latihan dan cegah cedera.'
+          : 'Jaga tetap santai, latih minum/nutrisi tiap 15–20 menit, dan finis tetap terkendali.',
+      weekProgressEn: planWeekEn,
+      weekProgressId: planWeekId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
         goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },

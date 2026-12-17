@@ -1,14 +1,14 @@
 # UI/UX Design Specification
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.2)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.1 (Synced with Production Codebase — Daylight Mode, OLED Touch Lock, 5 Modes + Co-Pilot, Interactive Pace Curve, Micro-Glossary, Story Studio) |
+| **Versi Dokumen** | 4.2 (Synced with Production Codebase — Unified Logo Splash, Race Day HUD, Safari Safe-Area Route Builder, Nearby 10K, Story PR Badges, Local Remixicon) |
 | **Acuan Utama** | [docs/PRD.md](./PRD.md) & [docs/ARCHITECTURE.md](./ARCHITECTURE.md) |
 | **Status** | Active Production Reference |
-| **Tanggal** | 15 Desember 2026 |
+| **Tanggal** | 18 Desember 2026 |
 | **Prioritas Perangkat** | 1. iPhone (Safari / PWA) · 2. Android (Chrome / PWA) · 3. Tablet · 4. Desktop |
-| **Fokus Fase** | Sistem Desain Visual, Ergonomi Satu Tangan, Adaptasi Level Pelari & Spesifikasi Interaksi |
+| **Fokus Fase** | Sistem Desain Visual, Ergonomi Satu Tangan, Adaptasi Level Pelari, Race Day Pacing UI & Spesifikasi Interaksi |
 
 ---
 
@@ -19,8 +19,10 @@ Sistem antarmuka dibangun untuk satu skenario kritis: **pelari melihat dan mengo
 1. **Glanceability at Speed (Terbaca dalam Sekilas)**
    - Saat berlari, pengguna hanya punya waktu < 1 detik untuk melirik layar.
    - Angka **Distance (KM)** menjadi jangkar visual paling dominan; *pace* dan *duration* menjadi informasi sekunder yang tersusun dalam grid simetris; seluruh metrik angka wajib memakai `tabular-nums` agar lebar karakter tidak bergeser tiap detik.
-2. **Recording-First Zero-Friction Flow (Fokus Layar Lari + Navigasi Bawah Ringkas)**
-   - Seluruh siklus lari aktif (`RECORDING` → `PAUSED` → `FINISHED`) terkunci fokus pada layar `RecordingShell` agar bebas distraksi. Saat pra-lari (`IDLE` / `READY`), `BottomNavBar` menyediakan akses 1-ketuk ke panel pendukung (*Record*, *History & Dashboard*, *Route Builder*, *Settings*, dan *Panduan*). Panel pendukung hadir sebagai *sheet/modal* ringan yang dapat ditutup seketika.
+2. **Recording-First Zero-Friction Flow (Unified Splash + Fokus Layar Lari + Navigasi Bawah Ringkas)**
+   - Saat pertama membuka aplikasi maupun saat membuka link rute (`/r/[code]` → `/?r=[code]`), **Unified Logo Splash Screen** (`AppSplashScreen.tsx`) tampil penuh layar dengan animasi loading halus sehingga layar utama tidak pernah berkedip sebelum rute terbuka.
+   - Seluruh siklus lari aktif (`RECORDING` → `PAUSED` → `FINISHED`) terkunci fokus pada layar `RecordingShell` agar bebas distraksi (dilengkapi **Live Race Day HUD Strip** saat strategi lomba aktif). Saat pra-lari (`IDLE` / `READY`), `BottomNavBar` menyediakan akses 1-ketuk ke panel pendukung (*Record*, *History & Dashboard*, *Route Builder*, *Settings*, dan *Panduan*).
+   - Pada **Route Builder**, rute yang dibuka dari link `/r/[code]` atau tab **Sekitar (10 km)** otomatis berada dalam mode **Terkunci (*read-only*)** (alat gambar disembunyikan), memakai tinggi dinamis `100dvh` + padding `safe-area-inset-bottom`, dan tombol **Pakai Latihan** tampil *full-width* pada layar `<= 480px` agar tidak pernah tertutupi toolbar Safari iOS.
 3. **One-Handed Ergonomics, Clarity & Accidental-Touch Safety**
    - Kontrol utama (*Start*, *Pause*, *Resume*, *Hold End* / *Tahan Selesai*) selalu berada di zona ibu jari bawah (*bottom thumb zone*). Aksi destruktif/pengakhiran sesi (*Hold End*, *Buang*, *Ganti Program Latihan*, *Clear/Hapus Rute*, *Restore Backup*) dilindungi mekanisme tahan (*Hold-to-Finish*) atau konfirmasi dua langkah agar tidak terpicu karena layar basah keringat atau salah sentuh.
    - Satuan waktu (`min`/`mnt`) dan jarak (`m`) dipisahkan secara tegas tanpa kolisi, chip suara menggunakan ikon bicara (`ri-chat-voice-line`) dan label jelas (`Chime`/`Bunyi` vs `Voice`/`Suara`), serta istilah teknis dilengkapi **Contextual Micro-Glossary (`?`)** 1-ketuk yang ramah layar sentuh (otomatis tersembunyi di level `Pro`).

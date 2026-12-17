@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SavedActivityRecord } from '@/engines/workout-types';
 import {
   computeNextRunRecommendation,
+  normalizeTrainingPlanConfig,
   type UserTrainingPlanConfig,
 } from '@/lib/training-plan';
 
@@ -152,5 +153,98 @@ describe('training-plan', () => {
     const raceDay = computeNextRunRecommendation(twoEasyRuns, planRace, 'pro', now);
     expect(raceDay.badgeEn).toContain('Race Day');
     expect(raceDay.applyAction?.goalConfig?.targetDistanceMeters).toBe(21_100);
+  });
+
+  it('supports Full Marathon 42K (16-week) with 5x/week recovery slot, Taper, Race Day, and custom peak long run', () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    // Week 6, 5 runs/week, slot 3 (4th run of week) -> Recovery Shakeout
+    const planW6: UserTrainingPlanConfig = {
+      planId: 'build_42k',
+      daysPerWeek: 5,
+      startedAtMs: now - 37 * dayMs, // Week 6
+      customPeakLongKm: 34,
+      customQualityMode: 'tempo',
+    };
+    const threeEasyRuns = [
+      makeAct({ id: 'm1', startedAtMs: now - 48 * 60 * 60 * 1000, effortRating: 'easy' }),
+      makeAct({ id: 'm2', startedAtMs: now - 24 * 60 * 60 * 1000, effortRating: 'easy' }),
+      makeAct({ id: 'm3', startedAtMs: now - 2 * 60 * 60 * 1000, effortRating: 'easy' }),
+    ];
+    const recSlot3 = computeNextRunRecommendation(threeEasyRuns, planW6, 'pro', now);
+    expect(recSlot3.badgeEn).toContain('Recovery');
+    expect(recSlot3.applyAction?.activityMode).toBe('run');
+
+    // Taper Week 15 (totalWeeks 16, taperStartWeek 14) -> Long Run shortened (~50% of 34 = 17K)
+    const fourEasyRuns = [
+      ...threeEasyRuns,
+      makeAct({ id: 'm4', startedAtMs: now - 60 * 60 * 1000, effortRating: 'easy' }),
+    ];
+    const planTaper: UserTrainingPlanConfig = {
+      ...planW6,
+      startedAtMs: now - 100 * dayMs, // Week 15
+    };
+    const taperLong = computeNextRunRecommendation(fourEasyRuns, planTaper, 'pro', now);
+    expect(taperLong.badgeEn).toContain('Taper');
+    expect(taperLong.applyAction?.goalConfig?.targetDistanceMeters).toBe(17_000);
+
+    // Race Week 16 -> 42.2 km (42,200 m)
+    const planRace: UserTrainingPlanConfig = {
+      ...planW6,
+      startedAtMs: now - 107 * dayMs, // Week 16
+    };
+    const raceDay = computeNextRunRecommendation(fourEasyRuns, planRace, 'pro', now);
+    expect(raceDay.badgeEn).toContain('Race Day');
+    expect(raceDay.applyAction?.goalConfig?.targetDistanceMeters).toBe(42_200);
+  });
+
+  it('supports Custom Training Plan with custom distance, weeks, peak long run, and interval quality mode', () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const customPlan: UserTrainingPlanConfig = {
+      planId: 'custom',
+      daysPerWeek: 3,
+      startedAtMs: now - 9 * dayMs, // Week 2 of 6
+      customTargetKm: 15,
+      customTotalWeeks: 6,
+      customPeakLongKm: 14,
+      customQualityMode: 'interval',
+    };
+    const oneEasyRun = [
+      makeAct({ id: 'c1', startedAtMs: now - 24 * 60 * 60 * 1000, effortRating: 'easy' }),
+    ];
+    const slot1 = computeNextRunRecommendation(oneEasyRun, customPlan, 'standard', now);
+    expect(slot1.applyAction?.activityMode).toBe('interval');
+    expect(slot1.applyAction?.intervalPresetId).toBe('dist_1000');
+
+    // Race Week 6 -> 15,000 m
+    const twoEasyRuns = [
+      ...oneEasyRun,
+      makeAct({ id: 'c2', startedAtMs: now - 2 * 60 * 60 * 1000, effortRating: 'easy' }),
+    ];
+    const customRace = computeNextRunRecommendation(
+      twoEasyRuns,
+      { ...customPlan, startedAtMs: now - 37 * dayMs },
+      'standard',
+      now
+    );
+    expect(customRace.badgeEn).toContain('Race Day');
+    expect(customRace.applyAction?.goalConfig?.targetDistanceMeters).toBe(15_000);
+  });
+
+  it('normalizes and clamps training plan configs safely', () => {
+    const normalized = normalizeTrainingPlanConfig({
+      planId: 'build_42k',
+      daysPerWeek: 5,
+      startedAtMs: now,
+      customTargetKm: 999,
+      customTotalWeeks: 99,
+      customPeakLongKm: 99,
+      customQualityMode: 'interval',
+    });
+    expect(normalized.planId).toBe('build_42k');
+    expect(normalized.daysPerWeek).toBe(5);
+    expect(normalized.customTargetKm).toBe(50);
+    expect(normalized.customTotalWeeks).toBe(20);
+    expect(normalized.customPeakLongKm).toBe(36);
+    expect(normalized.customQualityMode).toBe('interval');
   });
 });
