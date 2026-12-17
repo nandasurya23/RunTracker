@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseGpxRouteXml, type ImportedGpxRoute } from '@/engines/gpx-importer';
 import { WORKOUT_STATES, type SavedActivityRecord } from '@/engines/workout-manager';
 import { useWorkout } from '@/hooks/useWorkout';
@@ -38,8 +38,9 @@ import { ModeAndIntervalControls } from '@/components/ModeAndIntervalControls';
 import { RouteMapView } from '@/components/RouteMapView';
 import { MetricsGrid } from '@/components/MetricsGrid';
 import { ActionControls } from '@/components/ActionControls';
-import { RecordingAlerts, RecordingSkeleton } from '@/components/RecordingAlerts';
+import { RecordingAlerts } from '@/components/RecordingAlerts';
 import { RecordingOverlays } from '@/components/RecordingOverlays';
+import { AppSplashScreen } from '@/components/AppSplashScreen';
 import type { ConfirmModalConfig } from '@/components/DialogsAndOverlays';
 
 const MAX_GPX_FILE_BYTES = 5 * 1024 * 1024;
@@ -70,6 +71,26 @@ export function RecordingShell() {
   const [guideIsFirstRun, setGuideIsFirstRun] = useState(false);
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
   const [sharedRouteInitial, setSharedRouteInitial] = useState<ImportedGpxRoute | null>(null);
+  const [loadingSharedRoute, setLoadingSharedRoute] = useState(false);
+  const [bootSplashVisible, setBootSplashVisible] = useState(true);
+  const sharedRouteHandledRef = useRef(false);
+
+  // Brief initial logo splash on app launch (replaces skeleton flash)
+  useEffect(() => {
+    const tid = window.setTimeout(() => setBootSplashVisible(false), 450);
+    return () => window.clearTimeout(tid);
+  }, []);
+
+  // Set loading state synchronously before first paint when arriving via /r/[code] -> /?r=[code]
+  // so the Paceline recording UI never flashes and SSR hydration stays 100% clean.
+  useLayoutEffect(() => {
+    if (
+      extractShortRouteCodeFromSearch(window.location.search) ||
+      decodeSharedRouteFromSearch(window.location.search)
+    ) {
+      setLoadingSharedRoute(true);
+    }
+  }, []);
   const [guideRoute, setGuideRoute] = useState<ImportedGpxRoute | null>(null);
   const [gpxError, setGpxError] = useState<string | null>(null);
   const [recoveryNoticeDismissed, setRecoveryNoticeDismissed] = useState(false);
@@ -148,23 +169,31 @@ export function RecordingShell() {
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || sharedRouteHandledRef.current) return;
     const shared = decodeSharedRouteFromSearch(window.location.search);
     if (shared) {
+      sharedRouteHandledRef.current = true;
       setSharedRouteInitial(shared);
       setRouteBuilderOpen(true);
       setGuideOpen(false);
+      setLoadingSharedRoute(false);
       return;
     }
 
     const shortCode = extractShortRouteCodeFromSearch(window.location.search);
-    if (!shortCode) return;
+    if (!shortCode) {
+      setLoadingSharedRoute(false);
+      return;
+    }
 
     let cancelled = false;
+    setLoadingSharedRoute(true);
     setGuideOpen(false);
     void fetchShortRoute(shortCode).then((route) => {
       if (cancelled) return;
+      sharedRouteHandledRef.current = true;
       if (!route) {
+        setLoadingSharedRoute(false);
         setGpxError(
           tr(
             'Could not open shared route link (not found or offline).',
@@ -175,6 +204,7 @@ export function RecordingShell() {
       }
       setSharedRouteInitial(route);
       setRouteBuilderOpen(true);
+      setLoadingSharedRoute(false);
     });
     return () => {
       cancelled = true;
@@ -484,8 +514,16 @@ export function RecordingShell() {
     onLock: lockScreen,
   });
 
-  if (!snap || !manager) {
-    return <RecordingSkeleton />;
+  if (loadingSharedRoute || bootSplashVisible || !snap || !manager) {
+    return (
+      <AppSplashScreen
+        label={
+          loadingSharedRoute
+            ? tr('Loading route…', 'Memuat rute…')
+            : tr('Loading PACELINE…', 'Memuat PACELINE…')
+        }
+      />
+    );
   }
 
   const detailActivity: SavedActivityRecord | null = detailActivityId
