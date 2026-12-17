@@ -1,4 +1,5 @@
 import type { StravaSessionPayload } from './strava-crypto';
+import { stripControlChars } from './request-security';
 
 export const STRAVA_OAUTH_AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const STRAVA_OAUTH_TOKEN_URL = 'https://www.strava.com/oauth/token';
@@ -8,6 +9,15 @@ export const STRAVA_UPLOADS_URL = 'https://www.strava.com/api/v3/uploads';
 export const STRAVA_REQUIRED_SCOPE = 'activity:write';
 export const STRAVA_REFRESH_BUFFER_SEC = 300; // Refresh 5 minutes before expiry
 export const MAX_UPLOAD_PAYLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const STRAVA_FETCH_TIMEOUT_MS = 12_000;
+const STRAVA_UPLOAD_TIMEOUT_MS = 25_000;
+
+function makeTimeoutSignal(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
 
 export type StravaErrorCode =
   | 'NOT_CONFIGURED'
@@ -105,6 +115,7 @@ export async function exchangeStravaAuthCode(
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
     });
 
     if (res.status === 429) {
@@ -167,6 +178,7 @@ export async function ensureFreshStravaSession(
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
     });
 
     if (res.status === 429) {
@@ -252,12 +264,12 @@ export function validateStravaUploadInput(
     return { ok: false, message: 'Payload is not a valid GPX document.' };
   }
 
-  const name =
-    typeof input.name === 'string' && input.name.trim()
-      ? input.name.trim().slice(0, 100)
-      : 'PACELINE Run';
+  const cleanName = typeof input.name === 'string' ? stripControlChars(input.name) : '';
+  const name = cleanName ? cleanName.slice(0, 100) : 'PACELINE Run';
   const description =
-    typeof input.description === 'string' ? input.description.trim().slice(0, 1000) : '';
+    typeof input.description === 'string'
+      ? input.description.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim().slice(0, 1000)
+      : '';
   const activityType = input.activityType === 'walk' ? 'walk' : 'run';
 
   return {
@@ -365,6 +377,7 @@ export async function uploadActivityToStrava(
       },
       body: form,
       cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_UPLOAD_TIMEOUT_MS),
     });
 
     if (res.status === 401) {
@@ -441,6 +454,7 @@ export async function fetchStravaUploadStatus(
         Authorization: `Bearer ${accessToken}`,
       },
       cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
     });
 
     if (res.status === 401) {
@@ -491,6 +505,7 @@ export async function deauthorizeStravaToken(
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
     });
   } catch {
     // Best-effort only; local cookie is always cleared regardless of network status

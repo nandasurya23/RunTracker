@@ -24,6 +24,7 @@ import {
   type SnapFailureReason,
 } from '@/lib/route-snap';
 import { exportStoryCanvasBlob, shareOrDownloadStoryBlob } from '@/lib/story-card';
+import { createShortRouteLink } from '@/lib/route-shortlink-client';
 import { formatDistanceKm } from '@/lib/formatters';
 import { useI18n } from '@/lib/i18n';
 
@@ -76,8 +77,10 @@ export function RouteBuilderModal({
   const waypointsRef = useRef<GuideRoutePoint[]>([]);
   const legsRef = useRef<GuideRoutePoint[][]>([]);
 
+  const isReadOnly = Boolean(isSharedPreview);
   const [routeName, setRouteName] = useState('');
-  const [toolMode, setToolMode] = useState<'draw' | 'pan'>(isSharedPreview ? 'pan' : 'draw');
+  const [toolMode, setToolMode] = useState<'draw' | 'pan'>(isReadOnly ? 'pan' : 'draw');
+  const [sharingLink, setSharingLink] = useState(false);
   const [snapToRoad, setSnapToRoad] = useState(true);
   const [snappingCount, setSnappingCount] = useState(0);
   const snapping = snappingCount > 0;
@@ -152,6 +155,7 @@ export function RouteBuilderModal({
   };
 
   const appendPoint = (rawPt: GuideRoutePoint) => {
+    if (isReadOnly) return;
     setConfirmClear(false);
 
     // Manual / Direct mode or offline: commit straight segment immediately
@@ -234,12 +238,12 @@ export function RouteBuilderModal({
     if (initialRoute && initialRoute.points.length >= 2) {
       loadPointsIntoState(initialRoute.points);
       setRouteName(initialRoute.name || '');
-      setToolMode(isSharedPreview ? 'pan' : 'draw');
+      setToolMode(isReadOnly ? 'pan' : 'draw');
     } else {
-      setToolMode('draw');
+      setToolMode(isReadOnly ? 'pan' : 'draw');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialRoute, isSharedPreview]);
+  }, [open, initialRoute, isReadOnly]);
 
   // If GPS locks shortly after opening the modal (before user pans/draws), center onto user
   useEffect(() => {
@@ -273,7 +277,7 @@ export function RouteBuilderModal({
         pendingPoint,
         isOnline,
         isDaylight,
-        showWaypoints: toolMode === 'draw',
+        showWaypoints: !isReadOnly && toolMode === 'draw',
       });
     });
 
@@ -297,34 +301,49 @@ export function RouteBuilderModal({
       pendingPoint,
       isOnline,
       isDaylight,
-      showWaypoints: toolMode === 'draw',
+      showWaypoints: !isReadOnly && toolMode === 'draw',
     });
-  }, [open, points, waypoints, pendingPoint, isOnline, isDaylight, toolMode]);
+  }, [open, points, waypoints, pendingPoint, isOnline, isDaylight, toolMode, isReadOnly]);
 
   if (!open) return null;
 
   const handleShareLink = async () => {
-    const url = encodeSharedRouteUrl(routeName, points, window.location.href);
-    if (!url) return;
-    const title = routeName.trim() || `${formatDistanceKm(distanceMeters)} KM PACELINE Route`;
-    const text = tr(
-      `Run this ${formatDistanceKm(distanceMeters)} km route on PACELINE:`,
-      `Yuk coba rute lari ${formatDistanceKm(distanceMeters)} km ini di PACELINE:`
-    );
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text, url });
-        flashMsg(tr('Route link shared!', 'Link rute berhasil dibagikan!'));
-        return;
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-      }
-    }
+    if (sharingLink || points.length < 2) return;
+    setSharingLink(true);
     try {
-      await navigator.clipboard.writeText(url);
-      flashMsg(tr('Route link copied! Paste to Threads / WA.', 'Link rute disalin! Tempel ke Threads / WA.'));
-    } catch {
-      flashMsg(tr('Could not copy link on this browser.', 'Gagal menyalin link di browser ini.'));
+      const shortRes = await createShortRouteLink(routeName, points, window.location.href);
+      const url = shortRes?.shortUrl ?? encodeSharedRouteUrl(routeName, points, window.location.href);
+      if (!url) return;
+      const title = routeName.trim() || `${formatDistanceKm(distanceMeters)} KM PACELINE Route`;
+      const text = tr(
+        `Run this ${formatDistanceKm(distanceMeters)} km route on PACELINE:`,
+        `Yuk coba rute lari ${formatDistanceKm(distanceMeters)} km ini di PACELINE:`
+      );
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title, text, url });
+          flashMsg(
+            shortRes
+              ? tr('Short route link shared!', 'Shortlink rute berhasil dibagikan!')
+              : tr('Route link shared!', 'Link rute berhasil dibagikan!')
+          );
+          return;
+        } catch (err) {
+          if ((err as { name?: string })?.name === 'AbortError') return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        flashMsg(
+          shortRes
+            ? tr('Short route link copied! Paste to Threads / WA.', 'Shortlink rute disalin! Tempel ke Threads / WA.')
+            : tr('Route link copied! Paste to Threads / WA.', 'Link rute disalin! Tempel ke Threads / WA.')
+        );
+      } catch {
+        flashMsg(tr('Could not copy link on this browser.', 'Gagal menyalin link di browser ini.'));
+      }
+    } finally {
+      setSharingLink(false);
     }
   };
 
@@ -434,30 +453,38 @@ export function RouteBuilderModal({
           className="route-name-input"
           value={routeName}
           maxLength={40}
+          readOnly={isReadOnly}
+          aria-readonly={isReadOnly}
           placeholder={tr('Route name (optional)', 'Nama rute (opsional)')}
-          onChange={(e) => setRouteName(e.target.value)}
-        />
-        <button
-          type="button"
-          className="chip-btn"
-          aria-label={tr('Import GPX route', 'Impor rute GPX')}
-          title={tr('Import GPX (Paceline, Strava, Garmin, COROS)', 'Impor GPX (Paceline, Strava, Garmin, COROS)')}
-          onClick={() => gpxInputRef.current?.click()}
-        >
-          <i className="ri-upload-2-line" aria-hidden="true" />
-          <span>GPX</span>
-        </button>
-        <input
-          ref={gpxInputRef}
-          type="file"
-          accept=".gpx,.xml,application/gpx+xml,application/xml,text/xml,application/octet-stream"
-          hidden
           onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) handleImportGpxFile(file);
-            e.target.value = '';
+            if (!isReadOnly) setRouteName(e.target.value);
           }}
         />
+        {!isReadOnly && (
+          <>
+            <button
+              type="button"
+              className="chip-btn"
+              aria-label={tr('Import GPX route', 'Impor rute GPX')}
+              title={tr('Import GPX (Paceline, Strava, Garmin, COROS)', 'Impor GPX (Paceline, Strava, Garmin, COROS)')}
+              onClick={() => gpxInputRef.current?.click()}
+            >
+              <i className="ri-upload-2-line" aria-hidden="true" />
+              <span>GPX</span>
+            </button>
+            <input
+              ref={gpxInputRef}
+              type="file"
+              accept=".gpx,.xml,application/gpx+xml,application/xml,text/xml,application/octet-stream"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleImportGpxFile(file);
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
         <button
           type="button"
           className="icon-btn icon-btn-sm"
@@ -468,21 +495,23 @@ export function RouteBuilderModal({
         >
           <i className="ri-save-3-line" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="chip-btn"
-          aria-pressed={savedListOpen}
-          onClick={() => setSavedListOpen((v) => !v)}
-        >
-          <i className="ri-bookmark-line" aria-hidden="true" />
-          <span>{savedRoutes.length}</span>
-        </button>
+        {!isReadOnly && (
+          <button
+            type="button"
+            className="chip-btn"
+            aria-pressed={savedListOpen}
+            onClick={() => setSavedListOpen((v) => !v)}
+          >
+            <i className="ri-bookmark-line" aria-hidden="true" />
+            <span>{savedRoutes.length}</span>
+          </button>
+        )}
       </div>
 
       <div className="route-fs-canvas-wrap">
         <canvas
           ref={canvasRef}
-          className={`route-canvas route-fs-canvas ${toolMode === 'draw' ? 'rb-canvas-draw' : 'rb-canvas-pan'}`}
+          className={`route-canvas route-fs-canvas ${!isReadOnly && toolMode === 'draw' ? 'rb-canvas-draw' : 'rb-canvas-pan'}`}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -570,7 +599,7 @@ export function RouteBuilderModal({
               g.pinchBaseDist = 0;
             }
 
-            if (wasPrimaryTap && toolMode === 'draw' && rendererRef.current) {
+            if (wasPrimaryTap && !isReadOnly && toolMode === 'draw' && rendererRef.current) {
               userInteractedMapRef.current = true;
               const pt = rendererRef.current.screenToLatLng(e.clientX, e.clientY);
               appendPoint(pt);
@@ -602,26 +631,35 @@ export function RouteBuilderModal({
             <strong>{formatDistanceKm(distanceMeters)}</strong>
             <span>KM{snapping ? ' · …' : ''}</span>
           </div>
-          <div className="rb-mode-toggle" role="group" aria-label={tr('Map tool', 'Alat peta')}>
-            <button
-              type="button"
-              className="rb-mode-btn"
-              aria-pressed={toolMode === 'draw'}
-              onClick={() => setToolMode('draw')}
-            >
-              <i className="ri-pencil-line" aria-hidden="true" />
-              <span>{tr('Draw', 'Gambar')}</span>
-            </button>
-            <button
-              type="button"
-              className="rb-mode-btn"
-              aria-pressed={toolMode === 'pan'}
-              onClick={() => setToolMode('pan')}
-            >
-              <i className="ri-drag-move-2-line" aria-hidden="true" />
-              <span>{tr('Pan', 'Geser')}</span>
-            </button>
-          </div>
+          {isReadOnly ? (
+            <div className="rb-mode-toggle" role="status" aria-label={tr('Shared route locked', 'Rute dibagikan terkunci')}>
+              <span className="rb-mode-btn" aria-pressed="true">
+                <i className="ri-lock-line" aria-hidden="true" />
+                <span>{tr('Locked', 'Terkunci')}</span>
+              </span>
+            </div>
+          ) : (
+            <div className="rb-mode-toggle" role="group" aria-label={tr('Map tool', 'Alat peta')}>
+              <button
+                type="button"
+                className="rb-mode-btn"
+                aria-pressed={toolMode === 'draw'}
+                onClick={() => setToolMode('draw')}
+              >
+                <i className="ri-pencil-line" aria-hidden="true" />
+                <span>{tr('Draw', 'Gambar')}</span>
+              </button>
+              <button
+                type="button"
+                className="rb-mode-btn"
+                aria-pressed={toolMode === 'pan'}
+                onClick={() => setToolMode('pan')}
+              >
+                <i className="ri-drag-move-2-line" aria-hidden="true" />
+                <span>{tr('Pan', 'Geser')}</span>
+              </button>
+            </div>
+          )}
           <div className="rb-legend-pill">
             <span><b className="rb-dot-start">S</b> {tr('Start', 'Mulai')}</span>
             <span><b className="rb-dot-finish">F</b> {tr('Finish', 'Akhir')}</span>
@@ -768,7 +806,7 @@ export function RouteBuilderModal({
       <div className="rb-bottom-dock">
         {statusMsg && <p className="rb-status-msg">{statusMsg}</p>}
 
-        <div className="rb-tools-row">
+        {!isReadOnly && <div className="rb-tools-row">
           <button
             type="button"
             className="rb-tool-chip"
@@ -844,12 +882,12 @@ export function RouteBuilderModal({
             <i className="ri-delete-bin-6-line" aria-hidden="true" />
             <span>{confirmClear ? tr('Confirm?', 'Yakin?') : tr('Clear', 'Hapus')}</span>
           </button>
-        </div>
+        </div>}
 
         <div className="rb-cta-row">
-          <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute} onClick={() => void handleShareLink()}>
+          <button type="button" className="btn btn-secondary btn-compact" disabled={!hasValidRoute || sharingLink} onClick={() => void handleShareLink()}>
             <i className="ri-share-line" aria-hidden="true" />
-            <span>Link</span>
+            <span>{sharingLink ? '…' : 'Link'}</span>
           </button>
           <button
             type="button"

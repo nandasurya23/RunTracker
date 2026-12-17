@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp, stravaDisconnectRateLimiter } from '@/lib/server/rate-limit';
+import { assertSameOrigin } from '@/lib/server/request-security';
 import { deauthorizeStravaToken, getStravaServerConfig } from '@/lib/server/strava-client';
 import {
   STRAVA_SESSION_COOKIE,
@@ -11,6 +13,18 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  const originCheck = assertSameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
+  const clientIp = extractClientIp(request.headers);
+  const limit = stravaDisconnectRateLimiter.check(clientIp);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { ok: false, code: 'RATE_LIMITED', message: 'Too many requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   const configRes = getStravaServerConfig();
   if (configRes.ok) {
     const rawCookie = request.cookies.get(STRAVA_SESSION_COOKIE)?.value;
