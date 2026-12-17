@@ -49,10 +49,9 @@ export async function generateMetadata({ params }: ShortRoutePageProps): Promise
       title,
       description,
       type: 'website',
-      images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'PACELINE' }],
     },
     twitter: {
-      card: 'summary',
+      card: 'summary_large_image',
       title,
       description,
     },
