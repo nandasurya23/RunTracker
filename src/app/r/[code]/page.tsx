@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getDbPool } from '@/lib/server/db';
 import { getSharedRouteMetaByCode, SHORT_CODE_REGEX } from '@/lib/server/route-shortlink';
+import { AppSplashScreen } from '@/components/AppSplashScreen';
 import { ShortRouteRedirect } from './ShortRouteRedirect';
 
 export const runtime = 'nodejs';
@@ -105,42 +106,10 @@ export default async function ShortRoutePage({ params }: ShortRoutePageProps) {
 
   // Opsi A: Serve rich OpenGraph metadata to crawlers, then immediately open the route in PACELINE
   return (
-    <main
-      style={{
-        minHeight: '100dvh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 24,
-        background: '#0a0b0d',
-        color: '#f8fafc',
-        textAlign: 'center',
-      }}
-    >
+    <main>
       <meta httpEquiv="refresh" content={`0;url=${targetHref}`} />
       <ShortRouteRedirect targetHref={targetHref} />
-      <div style={{ maxWidth: 360 }}>
-        <p style={{ color: '#00dc82', fontSize: 12, fontWeight: 800, letterSpacing: '0.08em' }}>
-          PACELINE ROUTE · {formatKm(meta.distanceMeters)} KM
-        </p>
-        <h1 style={{ fontSize: 22, fontWeight: 800, margin: '8px 0 12px' }}>{meta.name}</h1>
-        <p style={{ color: '#94a3b8', fontSize: 14, marginBottom: 20 }}>
-          Opening route in PACELINE…
-        </p>
-        <a
-          href={targetHref}
-          style={{
-            display: 'inline-block',
-            padding: '12px 20px',
-            borderRadius: 12,
-            background: '#00dc82',
-            color: '#05120c',
-            fontWeight: 700,
-            textDecoration: 'none',
-          }}
-        >
-          Open Route Now
-        </a>
-      </div>
+      <AppSplashScreen label={`Loading ${meta.name}`} />
     </main>
   );
 }
