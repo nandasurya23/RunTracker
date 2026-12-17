@@ -86,9 +86,9 @@ const COPY: Record<GuideLang, GuideCopy> = {
             desc: 'Pilih "Bareng Musik" agar suara coach jalan mulus di atas Spotify (aktifkan Volume Lantang bila perlu), atau "Kontrol TWS" untuk jeda/lanjut, cek status (Next), & lap manual (Prev) langsung dari earbuds saat lari tanpa musik.',
           },
           {
-            icon: 'ri-shield-check-line',
-            title: 'Zona Pace 5K & Strategi Pacing',
-            desc: 'Hitung perkiraan zona Santai, Stabil, dan Tempo dari waktu 5K-mu, pilih pacing merata atau Negative Split, serta pengingat setengah jalan, 200 m terakhir, dan perkiraan waktu finis.',
+            icon: 'ri-flag-2-line',
+            title: 'Zona Pace 5K & Mode Race Day (5K / 10K / 21.1K / 42.2K)',
+            desc: 'Hitung zona Santai, Stabil, dan Tempo dari waktu 5K-mu, pilih preset lomba + Tabel Split KM (Even atau Negative Split), aktifkan Race Day dalam 1 ketuk, dan pantau selisih detik & ETA langsung di layar utama.',
           },
           {
             icon: 'ri-pulse-line',
@@ -102,8 +102,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-timer-2-line',
-            title: 'Saran Lari Berikutnya & Program Mingguan (0→5K / 5K / 10K)',
-            desc: 'Kartu saran latihan adaptif di layar utama (1 ketuk langsung terapkan), pilihan program mingguan lokal 3–4x/minggu, serta rem pengaman otomatis bila menandai nyeri atau lelah.',
+            title: 'Saran Lari Berikutnya & Program Mingguan (0→5K s/d 42K & Kustom)',
+            desc: 'Kartu saran latihan adaptif di layar utama (1 ketuk langsung terapkan), pilihan program mingguan lokal 3–5x/minggu hingga Full Marathon 42K (16 minggu) & Program Kustom (atur target km, minggu, puncak long run, & sesi kualitas) lengkap dengan Deload & Taper.',
           },
           {
             icon: 'ri-flashlight-line',
@@ -117,8 +117,13 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-heart-pulse-line',
-            title: 'Cek Napas, Kondisi Tubuh & Saran Pemulihan',
-            desc: 'Catat rasa usaha (Talk Test) dan kondisi tubuh (Segar / Pegal / Nyeri) setelah lari untuk memantau beban mingguan, rotasi sepatu, dan rekor pribadi.',
+            title: 'Cek Napas, Perbandingan 30 Hari & Saran Pemulihan',
+            desc: 'Catat rasa usaha (Talk Test) dan kondisi tubuh (Segar / Pegal / Nyeri) setelah lari untuk memantau perbandingan vs rata-rata 30 hari, beban mingguan, rotasi sepatu, dan rekor pribadi.',
+          },
+          {
+            icon: 'ri-map-pin-range-line',
+            title: 'Route Builder, Shortlink & Rute Sekitar (10 km)',
+            desc: 'Gambar rute atau impor GPX, bagikan lewat shortlink pendek (Privat secara default, atau aktifkan Publik agar muncul di tab Sekitar radius 10 km). Rute yang dibuka dari link otomatis terkunci agar tidak berubah.',
           },
           {
             icon: 'ri-upload-cloud-2-line',
@@ -127,8 +132,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
           },
           {
             icon: 'ri-share-forward-line',
-            title: 'Ekspor GPX & TCX (Splits + Privasi 200m), Story & Filter Riwayat',
-            desc: 'Ekspor rute GPX atau file TCX lengkap dengan lap & interval splits untuk Strava/Garmin (opsi potong 200m awal/akhir), salin ringkasan 1 ketuk, filter riwayat, dan cadangkan data kapan saja.',
+            title: 'Ekspor GPX & TCX, Story Badge PR & Cadangan Data',
+            desc: 'Ekspor GPX/TCX lengkap dengan split (opsi potong privasi 200m), bagikan kartu Story dengan badge otomatis NEW PR / RACE FINISHER, salin ringkasan 1 ketuk, dan cadangkan data JSON kapan saja.',
           },
         ],
       },
@@ -204,9 +209,9 @@ const COPY: Record<GuideLang, GuideCopy> = {
             desc: 'Use "With Music" so cues play cleanly over Spotify (with optional Boosted volume), or "Earbuds Control" for hands-free Pause/Resume, Live Status (Next), and Manual Lap (Prev) when running without music.',
           },
           {
-            icon: 'ri-shield-check-line',
-            title: '5K Pace Zones & Pacing Strategy',
-            desc: 'Estimate Easy, Steady, and Tempo zones from your 5K time, run Even or Negative Split pacing, plus Halfway, Final 200m, and finish ETA cues.',
+            icon: 'ri-flag-2-line',
+            title: '5K Pace Zones & Race Day Mode (5K / 10K / 21.1K / 42.2K)',
+            desc: 'Estimate Easy, Steady, and Tempo zones from your 5K time, pick race presets + per-KM Split Table (Even or Negative Split), apply Race Day in 1 tap, and track live ahead/behind seconds & finish ETA on screen.',
           },
           {
             icon: 'ri-pulse-line',
@@ -220,8 +225,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-timer-2-line',
-            title: 'Smart Next Run & Weekly Plans (0→5K / 5K / 10K)',
-            desc: 'Adaptive next-run suggestion on the home screen (1-tap apply), optional local 3–4x/week plans, and automatic recovery holds if you flag discomfort.',
+            title: 'Smart Next Run & Weekly Plans (0→5K to 42K & Custom)',
+            desc: 'Adaptive next-run suggestion on the home screen (1-tap apply), local 3–5x/week plans up to Full Marathon 42K (16 weeks) & Custom Plan (configure target km, duration, peak long run, and quality day) with Deload & Taper.',
           },
           {
             icon: 'ri-flashlight-line',
@@ -235,8 +240,13 @@ const COPY: Record<GuideLang, GuideCopy> = {
         items: [
           {
             icon: 'ri-heart-pulse-line',
-            title: 'Talk Test, Body Feel & Recovery Cues',
-            desc: 'Log post-run effort (Talk Test) and Body Feel (Fresh / Sore / Pain) to track weekly load, shoe mileage, and personal bests honestly.',
+            title: 'Talk Test, 30-Day Comparison & Recovery Cues',
+            desc: 'Log post-run effort (Talk Test) and Body Feel (Fresh / Sore / Pain) to view your 30-day average comparison, weekly load, shoe mileage, and personal bests honestly.',
+          },
+          {
+            icon: 'ri-map-pin-range-line',
+            title: 'Route Builder, Shortlinks & Nearby Routes (10 km)',
+            desc: 'Draw routes or import GPX and share via compact shortlinks (Private by default, or toggle Public to appear in Nearby within 10 km). Shared routes open locked read-only so geometry stays intact.',
           },
           {
             icon: 'ri-upload-cloud-2-line',
@@ -245,8 +255,8 @@ const COPY: Record<GuideLang, GuideCopy> = {
           },
           {
             icon: 'ri-share-forward-line',
-            title: 'GPX & TCX Export (Splits + 200m Privacy), Story & Filters',
-            desc: 'Export GPX routes or TCX files with full lap & interval splits for Strava/Garmin (optional 200m privacy trim), 1-tap summary copy, history filters, and JSON backups.',
+            title: 'GPX & TCX Export, Story PR Badges & JSON Backup',
+            desc: 'Export GPX/TCX with full splits (optional 200m privacy trim), share Story cards with automatic NEW PR / RACE FINISHER badges, 1-tap summary copy, and JSON backups anytime.',
           },
         ],
       },

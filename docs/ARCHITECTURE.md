@@ -1,14 +1,14 @@
 # Technical Architecture Document
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.2)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.1 (GPS Engine 3.0 + Audio Coach V4 + Runner Evolution V4.1) |
+| **Versi Dokumen** | 4.2 (GPS Engine 3.0 + Audio Coach V4 + Race Day Pacing + 21K Plan + Compact Route Shortlink & Nearby 10K Backend) |
 | **Sumber Kebenaran Utama** | [docs/PRD.md](./PRD.md) |
 | **Status** | Production Implementation Reference (Synced with Codebase) |
-| **Tanggal** | 15 Desember 2026 |
+| **Tanggal** | 18 Desember 2026 |
 | **Platform Target** | Mobile Web Browser & Installable PWA (Android Chrome & iOS Safari) |
-| **Fokus Fase** | GPS Engine 3.0, Audio Coach V4 (Offline Neural ID/EN), Mode Co-Pilot (Manual Treadmill), My Workouts, Aerobic Efficiency & Complete JSON Backup |
+| **Fokus Fase** | GPS Engine 3.0, Audio Coach V4, Race Day Pacing, 21K Plan, Online Route Shortlinks (`/r/[code]` + Postgres/Supabase `BYTEA`), Optional Strava Sync, & Zero-CDN Offline |
 
 ---
 
@@ -19,7 +19,10 @@
 Berdasarkan [docs/PRD.md](./PRD.md), arsitektur sistem dirancang dengan prinsip utama berikut:
 
 1. **Headless Core Engines Terpisah dari React UI**: Seluruh logika bisnis (*GPS filtering*, kalkulasi jarak/pace/lap, state machine sesi lari, manajemen audio/voice pack/metronom/haptik, persistensi IndexedDB, dan rendering peta Canvas 2D) berada di modul TypeScript murni yang independen dari siklus *render* React.
-2. **Offline-First & Zero Backend Dependency**: Tidak ada ketergantungan pada server backend, autentikasi, atau API eksternal untuk merekam, menghitung, maupun menyimpan aktivitas. Ketergantungan jaringan hanya bersifat opsional untuk pemuatan *raster/vector map tiles* OpenStreetMap.
+2. **Offline-First Core & Minimal Optional Backend**: Seluruh perekaman, kalkulasi metrik, coaching audio, dan penyimpanan riwayat aktivitas berjalan 100% lokal di IndexedDB tanpa akun maupun server. Layer server Next.js Node.js (`src/app/api/*`, `src/lib/server/*`) bersifat **opsional murni** untuk dua kapabilitas online:
+   - **Route Shortlinks & Nearby Public Routes** (`POST /api/routes`, `GET /api/routes/[code]`, `GET /api/routes/nearby`, `/r/[code]` + `/r/[code]/opengraph-image`): PostgreSQL/Supabase (`public.shared_routes`) dengan penyimpanan koordinat biner `points_bin BYTEA` (~1,0–1,8 KB/rute via delta+zigzag varint), deduplikasi geometri murni (`content_hash` SHA-256), partial spatial index `(start_lat, start_lng) WHERE is_public = TRUE`, dan RLS aktif.
+   - **Optional Strava OAuth & TCX Upload** (`src/app/api/strava/*`): Cookie `HttpOnly` terenkripsi AES-256-GCM (`strava-crypto.ts`), timeout outbound `AbortSignal.timeout`, dan validasi payload ketat.
+   - Seluruh endpoint backend dilindungi `request-security.ts` (CSRF/Same-Origin guard, bounded JSON body parser, trusted proxy IP extraction) dan `rate-limit.ts` (sliding-window per IP + cooldown `view_count` 5 menit).
 3. **Minimal Dependency Budget**: Memakai API standar browser (*Geolocation*, *IndexedDB*, *Web Audio*, *SpeechSynthesis*, *Vibration*, *Screen Wake Lock*) dengan *wrapper* TypeScript tipis tanpa menambahkan pustaka berat (tanpa Redux/Zustand, tanpa Dexie/ORM, tanpa Turf.js, tanpa Axios).
 4. **Foreground-Active Priority & Crash Resilience**: Fokus pada keandalan perekaman selama halaman aktif di layar, disertai *Screen Wake Lock* (bila didukung) dan penyimpanan *append-only* berkala ke IndexedDB untuk pemulihan setelah *refresh* atau gangguan yang dapat dipulihkan.
 5. **Single-Screen Mobile-First Performance**: UI berpusat pada satu layar utama dengan pembaruan *timer* berbasis selisih *timestamp* sistem dan pembaruan peta secara imperatif (*zero React re-render* untuk *track polyline*).

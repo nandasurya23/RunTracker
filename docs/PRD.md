@@ -1,13 +1,13 @@
 # Product Requirements Document (PRD)
-## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.1)
+## PACELINE — Phone-Only Running Audio Coach & Pacing Companion (V4.2)
 
 | Atribut | Detail |
 | :--- | :--- |
-| **Versi Dokumen** | 4.1 (Synced with Production Codebase — GPS Engine 3.0 + Audio Coach V4 + Runner Evolution V4.1) |
+| **Versi Dokumen** | 4.2 (Synced with Production Codebase — GPS Engine 3.0 + Audio Coach V4 + Race Day Pacing + 21K Plan + Route Shortlink & Nearby 10K) |
 | **Status** | Active Production Reference |
-| **Tanggal Pembaruan** | 15 Desember 2026 |
+| **Tanggal Pembaruan** | 18 Desember 2026 |
 | **Platform Target** | Mobile Web Browser & Installable PWA (iOS Safari & Android Chrome) |
-| **Arsitektur Teknis** | Next.js 16 App Router + React 19 + TypeScript Strict + IndexedDB + Web Audio + Canvas 2D |
+| **Arsitektur Teknis** | Next.js 16 App Router + React 19 + TypeScript Strict + IndexedDB + Web Audio + Canvas 2D + Optional Postgres/Supabase (Route Shortlinks) |
 | **Prinsip Inti** | *Coach-First, Data Honesty, Offline-First, Zero-Account Privacy, Anti-Bloat* |
 
 ---
@@ -76,9 +76,9 @@ PACELINE menyesuaikan kompleksitas UI secara otomatis melalui **Experience Level
 
 ---
 
-## 4. Verified Feature Scope (Synced with Codebase V4.1)
+## 4. Verified Feature Scope (Synced with Codebase V4.2)
 
-Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase saat ini (23 test suites, 135 unit & calibration tests lulus):
+Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase saat ini (25 test suites, 185 unit & regression tests lulus):
 
 ### 4.1 GPS Engine 3.0 & Tracking Reliability
 - **Pipeline Sinyal & Filtering** (`src/engines/gps-engine.ts`, `gps-kalman.ts`, `gps-math.ts`, `gps-state.ts`):
@@ -95,7 +95,7 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
 - **Mode Co-Pilot (Indoor / Tanpa GPS)**: Memungkinkan sesi timer, audio coach, interval, dan metronom berjalan tanpa menunggu/memakai GPS (ideal untuk treadmill atau dipakai paralel dengan Strava/jam tangan). Ringkasan menyediakan **input jarak manual opsional (`Manual / Treadmill`)** yang masuk ke volume mingguan & rotasi sepatu namun **dikecualikan secara jujur dari Auto PR GPS**; kartu Story otomatis menonjolkan **Moving Time** tanpa kotak peta kosong.
 
 ### 4.2 5 Mode Aktivitas Terstruktur
-1. **Run**: Lari bebas dengan **Pace Guardrail** (termasuk `Relaxed 7:00–8:30`, Easy, Steady, Fast, atau kalibrasi 5K), **Workout Goal** (jarak/waktu + pengingat setengah jalan, 200 m terakhir, & estimasi waktu finis/ETA), **Virtual Pacer**, dan **Interactive Pace Curve** (ketuk titik KM + garis target pace).
+1. **Run & Race Day Pacing Mode (5K / 10K / 21.1K / 42.2K)**: Lari bebas dengan **Pace Guardrail** (termasuk `Relaxed 7:00–8:30`, Easy, Steady, Fast, atau kalibrasi 5K), **Race Day Pacing Planner** (preset 1-ketuk 5K/10K/21.1K/42.2K, estimator waktu finis Riegel, tabel split per-KM *Even / Negative Split*, tombol 1-ketuk *Aktifkan Race Day*, dan **Live Race HUD Strip** `KM`, `VS Target` detik depan/belakang, `ETA`), **Workout Goal** (jarak/waktu + halfway + final 200 m), **Virtual Pacer**, dan **Interactive Pace Curve**.
 2. **Walk**: Ambang GPS khusus jalan kaki + penghitung **Steps** nyata dari akselerometer (`DeviceMotionEvent`, `dt`-adaptif 60Hz). Menampilkan `--` secara jujur jika izin ditolak atau sensor tidak ada. Sesi `Walk` dipisahkan dari total lari, volume lari mingguan, Auto PR lari, dan slot jadwal lari mingguan.
 3. **Run-Walk + Cool Down** (`interval-guide.ts`, `interval-presets.ts`):
    - **8 Tahap Pemula 0 → 5K** (`1min/1min ×10` hingga `15min/1min ×2` dan tahap kelulusan **`25min Continuous`**), diawali jalan pemanasan (`startWith: 'walk'`), dengan rekomendasi otomatis naik tahap setelah 3 sesi nyaman (jendela 70 hari / 10 minggu) dan rem pengaman bila jeda >14 hari atau ada catatan nyeri.
@@ -118,22 +118,25 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
 ### 4.4 Coaching Intelligence, Analitik & Riwayat Lokal
 - **Pre-Run Context Tag** (`Normal` / `Panas` / `Lelah`): Menyesuaikan kelonggaran batas pace dan pesan evaluasi pasca-lari.
 - **Persistent 5K Fitness Profile & Strategi Pacing** (`sportwatch-coach.ts`, `SettingsWorkoutTab.tsx`): Menyimpan referensi waktu 5K (`reference5kSec`) secara permanen di IndexedDB, menghitung estimasi zona Santai, Stabil, dan Tempo (otomatis menyinkronkan target Tempo), plus target per KM untuk strategi **Even** atau **Negative Split** (ambang selaras `<= -4 dtk/km`).
-- **Post-Run Reflection, Interactive Pace Curve & Honest Coach Verdict** (`ActivitySummaryModal.tsx`, `PaceCurveChart.tsx`, `activity-analytics.ts`):
-  - Pencatatan **Effort Rating** (`Easy` / `Moderate` / `Hard`) dan **Body Feel** (`Segar` / `Pegal` / `Nyeri`) dengan **Contextual Micro-Glossary (`?`)** 1-ketuk untuk istilah teknis (otomatis tersembunyi di level `Pro`).
+- **Post-Run Reflection, 30-Day Comparison, PR/Race Badges & Honest Coach Verdict** (`ActivitySummaryModal.tsx`, `PaceCurveChart.tsx`, `activity-analytics.ts`):
+  - Pencatatan **Effort Rating** (`Easy` / `Moderate` / `Hard`) dan **Body Feel** (`Segar` / `Pegal` / `Nyeri`) dengan **Contextual Micro-Glossary (`?`)** 1-ketuk (otomatis tersembunyi di level `Pro`).
+  - **Perbandingan Singkat vs Rata-Rata 30 Hari** (*pace delta* & jarak terjauh 30 hari) serta deteksi otomatis badge **`NEW PR`** (`1K` / `5K` / `10K` / `LONGEST`) dan **`RACE FINISHER`**.
   - Evaluasi jujur berbasis data aktual (konsistensi split, kesesuaian intensitas, saran pemulihan) tanpa klaim medis, ditambah grafik kurva pace interaktif dengan garis target pace.
-- **Smart "Next Run" Card & Program Mingguan Periodisasi** (`src/lib/training-plan.ts`, `TrainingPlanSheet.tsx`): Kartu saran sesi berikutnya di layar utama pra-lari berbasis riwayat & kondisi pemulihan (`Pain` → istirahat/jalan santai; `Hard` dalam 36 jam → Easy Day tanpa bisa di-bypass oleh sesi Walk) dengan **1-ketuk terapkan preset** + pilihan 3 program mingguan lokal (**Pemula 0→5K 8-Tahap**, **Bangun 5K Stabil**, **Target 10K**) lengkap dengan **Deload / Minggu Pemulihan otomatis tiap minggu ke-4** (~25% penurunan volume & penggantian sesi berat menjadi Easy) serta konfirmasi sebelum mengganti program aktif.
+- **Smart "Next Run" Card & Program Mingguan Periodisasi (Hingga 42K Marathon & Custom)** (`src/lib/training-plan.ts`, `TrainingPlanSheet.tsx`): Kartu saran sesi berikutnya di layar utama pra-lari berbasis riwayat & kondisi pemulihan (`Pain` → istirahat/jalan santai; `Hard` dalam 36 jam → Easy Day tanpa bisa di-bypass oleh sesi Walk) dengan **1-ketuk terapkan preset** + pilihan **6 program mingguan lokal** (**Pemula 0→5K 8-Tahap**, **Bangun 5K Stabil**, **Target 10K**, **Half Marathon 21K 12-Minggu**, **Full Marathon 42K 16-Minggu**, dan **Program Kustom** — dengan opsi kustomisasi jarak target, durasi minggu, puncak Long Run, sesi kualitas `Tempo/Interval/Easy`, frekuensi `3–5x/minggu`, **Deload Week tiap minggu ke-4**, serta **Taper** menuju Hari Lomba).
 - **Training Dashboard, Monthly Recap, Efisiensi Aerobik, Milestones & Shoe Tracker** (`SavedHistorySheet.tsx`, `TrainingStatsTab.tsx`, `shoe-tracker.ts`):
   - Grafik volume mingguan khusus lari, peringatan lonjakan volume mendadak (termasuk ambang khusus pemula), konsistensi mingguan, **Rekap Bulanan** (bulan ini vs bulan lalu + distribusi intensitas), **Tren Efisiensi Aerobik 90 Hari** (tren *Easy Pace* pada usaha *Easy* tanpa HR), **Personal Milestones & Hari Aktif Bulanan**, **Auto PR** (1K, 5K, 10K, Lari Terjauh — mengecualikan Walk & jarak manual), serta **Filter Riwayat Lengkap** (mode termasuk Co-Pilot, sepatu, kondisi `Nyeri`/`Berat`, dan pencarian catatan sesi).
   - **Pelacak Rotasi Sepatu**: Mencatat jarak tempuh per pasang sepatu (termasuk jarak awal & sesi treadmill manual) dengan indikator status (`OK` / `Perhatikan` / `Waktunya Ganti`).
 
 ### 4.5 Peta, Route Builder, Ekspor & Story Studio
 - **Route Map Canvas 2D** (`route-canvas.ts`, `RouteMapView.tsx`, `RouteFullscreenModal.tsx`): Peta Web Mercator ringan tanpa library eksternal berat, mendukung OpenStreetMap tiles saat online dan grid + skala bersih saat offline, plus inspeksi layar penuh (zoom/pan) dan pewarnaan segmen per fase.
-- **Route Builder** (`RouteBuilderModal.tsx`, `route-snap.ts`, `route-builder-codec.ts`): Gambar rute langsung di peta, opsional *snap-to-road* via OSRM saat online, dukungan loop / pulang-pergi, dan berbagi rute lewat URL.
-- **GPX 1.1 & TCX v2 Interoperabilitas** (`gpx-exporter.ts`, `tcx-exporter.ts`, `gpx-importer.ts`):
-  - Ekspor **GPX 1.1** & **TCX v2** (membawa *Auto Lap 1 KM* dan *Interval Splits* secara penuh untuk Strava/Garmin/Intervals.icu), keduanya mendukung opsi **Privasi 200 m** (memotong 200 m awal & akhir rute).
-  - Impor GPX untuk melihat/menganalisis rute dari perangkat lain.
-  - **1-Tap Copy Summary** siap tempel ke deskripsi Strava/catatan latihan.
-- **Story Studio** (`ShareStoryModal.tsx`, `story-card.ts`, `story-templates.ts`, `story-templates-extra.ts`): 8 template kartu ringkasan lari (bilingual ID/EN, dukung foto kustom + deteksi kontras terang/gelap otomatis, termasuk layout khusus Co-Pilot).
+- **Route Builder, Shortlink Online (`/r/[code]`) & Rute Sekitar (Radius GPS 10 km)** (`RouteBuilderModal.tsx`, `route-snap.ts`, `route-builder-codec.ts`, `src/app/api/routes/*`, `src/app/r/[code]/*`):
+  - Gambar rute langsung di peta, opsional *snap-to-road* via OSRM saat online, dukungan loop / pulang-pergi, dan impor/ekspor GPX.
+  - **Shortlink Online (`/r/[code]`)** berbasis PostgreSQL/Supabase (`points_bin BYTEA` ultra-kompak ~1,0–1,8 KB/rute, deduplikasi geometri GPX murni, **Dynamic OpenGraph Map Preview** `/r/[code]/opengraph-image`, fallback otomatis ke URL offline bila tanpa koneksi).
+  - **Mode Terkunci (*Read-Only*)** saat membuka link rute atau rute sekitar agar jalur tidak berubah tak sengaja, ditambah tab **Sekitar (10 km)** yang hanya memuat metadata ringan berdasarkan radius GPS pengguna dan toggle **Publik (Opt-In)** (default Privat/Unlisted demi keamanan alamat rumah).
+- **Optional Strava Auto-Sync & Interoperabilitas GPX 1.1 / TCX v2** (`src/app/api/strava/*`, `gpx-exporter.ts`, `tcx-exporter.ts`, `gpx-importer.ts`):
+  - OAuth 2.0 Strava opsional (cookie `HttpOnly` AES-256-GCM, CSRF/same-origin & rate-limit terlindungi) untuk auto-upload TCX v2 lengkap dengan *splits* & elevasi; mode Co-Pilot tetap lokal.
+  - Ekspor **GPX 1.1** & **TCX v2** (opsi **Privasi 200 m**), impor GPX, dan **1-Tap Copy Summary**.
+- **Story Studio** (`ShareStoryModal.tsx`, `story-card.ts`, `story-templates.ts`, `story-templates-extra.ts`): 8 template kartu ringkasan lari (bilingual ID/EN, foto kustom + deteksi kontras otomatis, badge otomatis **`NEW PR`** & **`RACE FINISHER`**, pre-cached JPEG/PNG Web Share ramah iOS Safari & Android Chrome Instagram Stories).
 
 ### 4.6 Ketahanan Data, Performa & Baterai
 - **IndexedDB (`runners_db`) & Crash Recovery** (`storage-manager.ts`, `workout-persistence.ts`):
@@ -141,7 +144,7 @@ Seluruh fitur berikut **telah diimplementasikan dan terverifikasi** di codebase 
   - Dialog pemulihan otomatis saat halaman ter-refresh (`Lanjutkan Sesi` / `Simpan Hingga Titik Terakhir` / `Buang Sesi`).
   - Listing riwayat menggunakan **IndexedDB cursor streaming** (`openCursor`) tanpa memuat seluruh titik GPS historis ke RAM sekaligus.
   - **Complete 1-Tap JSON Backup & Restore** (mencakup aktivitas, sepatu, rute kustom, **My Saved Workouts**, program latihan, dan **preferensi aplikasi** lengkap dengan konfirmasi sebelum memulihkan) agar pengguna tetap memegang kendali penuh atas arsip datanya.
-- **Optimasi Layar & Baterai**: Screen Wake Lock otomatis, **OLED Touch Lock** (redup gelap + tahan 1 detik untuk buka), jeda render canvas saat layar terkunci, dan PWA Service Worker (`public/sw.js`) untuk akses offline.
+- **Optimasi Layar, Splash Screen & Zero-CDN Offline**: Screen Wake Lock otomatis, **OLED Touch Lock** (redup gelap + tahan 1 detik untuk buka), jeda render canvas saat layar terkunci, **Unified Logo Splash Screen** (`AppSplashScreen.tsx`) saat boot awal & membuka link `/r/[code]`, **Local Remixicon Bundle** (`public/fonts/remixicon/`, nol ketergantungan CDN), dan PWA Service Worker (`public/sw.js` `paceline-v14`).
 
 ---
 

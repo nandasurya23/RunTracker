@@ -1,11 +1,35 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : 'https://pace-line-delta.vercel.app');
+
+const SITE_TITLE = 'PACELINE — Running Audio Coach & Pacing Companion';
+const SITE_DESCRIPTION =
+  'Phone-only running audio coach & pacing companion with offline neural ID/EN voice, Race Day Pacing (5K–42K), Run-Walk, Intervals, Route Builder, and GPX export. Free, zero-account PWA.';
+
 export const metadata: Metadata = {
-  title: 'PACELINE — Running Audio Coach & Pacing Companion',
-  description:
-    'PACELINE phone-only running audio coach & pacing companion with neural ID/EN voice, Run-Walk, Intervals, Pace Guardrail, Cadence Metronome, and GPX export.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   manifest: '/manifest.webmanifest',
+  openGraph: {
+    type: 'website',
+    url: '/',
+    siteName: 'PACELINE',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    locale: 'id_ID',
+    alternateLocale: ['en_US'],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },

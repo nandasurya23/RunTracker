@@ -2,7 +2,7 @@ import type { PreferencesPatch, SavedActivityRecord } from '@/engines/workout-ma
 import type { ShoeRecord } from '@/lib/shoe-tracker';
 import type { SavedCustomRoute } from '@/lib/route-builder-codec';
 import { isValidWorkoutStep, type SavedCustomWorkout } from '@/lib/custom-workouts';
-import type { UserTrainingPlanConfig } from '@/lib/training-plan';
+import { normalizeTrainingPlanConfig, type UserTrainingPlanConfig } from '@/lib/training-plan';
 
 export interface PacelineBackupPayload {
   app: 'PACELINE';
@@ -176,21 +176,9 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
         )
       : undefined;
     const rawPlan = parsed.trainingPlan;
+    const normalizedPlan = rawPlan && typeof rawPlan === 'object' ? normalizeTrainingPlanConfig(rawPlan) : null;
     const trainingPlan: UserTrainingPlanConfig | undefined =
-      rawPlan &&
-      typeof rawPlan === 'object' &&
-      (rawPlan.planId === 'beginner_5k' ||
-        rawPlan.planId === 'build_5k' ||
-        rawPlan.planId === 'build_10k')
-        ? {
-            planId: rawPlan.planId,
-            daysPerWeek: rawPlan.daysPerWeek === 4 ? 4 : 3,
-            startedAtMs:
-              typeof rawPlan.startedAtMs === 'number' && Number.isFinite(rawPlan.startedAtMs)
-                ? rawPlan.startedAtMs
-                : Date.now(),
-          }
-        : undefined;
+      normalizedPlan && normalizedPlan.planId !== 'none' ? normalizedPlan : undefined;
     const savedWorkouts = Array.isArray(parsed.savedWorkouts)
       ? parsed.savedWorkouts.filter(
           (w): w is SavedCustomWorkout =>
