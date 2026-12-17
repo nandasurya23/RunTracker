@@ -163,14 +163,23 @@ export function RecordingShell() {
     let cancelled = false;
     setGuideOpen(false);
     void fetchShortRoute(shortCode).then((route) => {
-      if (cancelled || !route) return;
+      if (cancelled) return;
+      if (!route) {
+        setGpxError(
+          tr(
+            'Could not open shared route link (not found or offline).',
+            'Link rute tidak dapat dibuka (tidak ditemukan atau sedang offline).'
+          )
+        );
+        return;
+      }
       setSharedRouteInitial(route);
       setRouteBuilderOpen(true);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [tr]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !manager) return;

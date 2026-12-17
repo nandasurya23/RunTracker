@@ -35,7 +35,6 @@ export function getDbPool(): Pool | null {
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     query_timeout: 5_000,
-    statement_timeout: 5_000,
     ssl: useSsl ? { rejectUnauthorized: strictSsl } : undefined,
   });
 
