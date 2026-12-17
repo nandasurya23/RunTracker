@@ -80,6 +80,7 @@ export class SlidingWindowRateLimiter {
 
 export const routeCreateRateLimiter = new SlidingWindowRateLimiter(15, 60_000);
 export const routeReadRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
+export const routeNearbyRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 export const routeViewCooldownLimiter = new SlidingWindowRateLimiter(1, 5 * 60_000, 10_000);
 
 export const stravaAuthRateLimiter = new SlidingWindowRateLimiter(10, 60_000);

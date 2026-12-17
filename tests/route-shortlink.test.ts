@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import {
   SHORT_CODE_REGEX,
+  computeGeoBoundingBox,
   decodePointsFromBinary,
   encodePointsToBinary,
   generateShortCode,
@@ -58,18 +59,29 @@ describe('route-shortlink binary codec & storage efficiency', () => {
     expect(res.value.contentHash).toHaveLength(64);
   });
 
-  it('produces identical content_hash for identical route & case-insensitive name', () => {
+  it('produces identical content_hash for identical GPX geometry even with different names', () => {
     const pts = [
       { lat: -6.218, lng: 106.802 },
       { lat: -6.219, lng: 106.803 },
       { lat: -6.22, lng: 106.804 },
     ];
     const a = validateCreateSharedRouteInput({ name: 'GBK Loop', points: pts });
-    const b = validateCreateSharedRouteInput({ name: '  gbk   loop ', points: pts });
+    const b = validateCreateSharedRouteInput({ name: 'Lari Pagi Senayan', points: pts, isPublic: true });
 
     expect(a.ok && b.ok).toBe(true);
     if (!a.ok || !b.ok) return;
     expect(a.value.contentHash).toBe(b.value.contentHash);
+    expect(a.value.isPublic).toBe(false);
+    expect(b.value.isPublic).toBe(true);
+  });
+
+  it('computes accurate geo bounding box for 10 km radius without loading global routes', () => {
+    const box = computeGeoBoundingBox(-6.2185, 106.8025, 10);
+    expect(box.maxLat - box.minLat).toBeCloseTo(20 / 111.32, 3);
+    expect(box.minLat).toBeLessThan(-6.2185);
+    expect(box.maxLat).toBeGreaterThan(-6.2185);
+    expect(box.minLng).toBeLessThan(106.8025);
+    expect(box.maxLng).toBeGreaterThan(106.8025);
   });
 
   it('rejects invalid payloads and out-of-bounds coordinates', () => {

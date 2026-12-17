@@ -316,6 +316,156 @@ export function computeStrategyTargetPaceForKm(
   return Math.round(avgPaceSec * factor);
 }
 
+export const RACE_DISTANCE_PRESETS = [
+  { id: '5k', label: '5K', km: 5 },
+  { id: '10k', label: '10K', km: 10 },
+  { id: 'hm', label: '21.1K', km: 21.1 },
+  { id: 'fm', label: '42.2K', km: 42.2 },
+] as const;
+
+export interface RacePaceBandRow {
+  kmIndex: number;
+  kmLabel: string;
+  segmentKm: number;
+  targetPaceSecPerKm: number;
+  cumulativeSec: number;
+  phase: 'start' | 'steady' | 'push' | 'final';
+}
+
+export interface LiveRaceDelta {
+  currentKm: number;
+  totalKms: number;
+  kmTargetPaceSecPerKm: number;
+  expectedElapsedSec: number;
+  /** Negative = ahead of target, Positive = behind target */
+  deltaSec: number;
+  projectedFinishSec: number | null;
+}
+
+/**
+ * Estimates realistic finish minutes for any race distance from a 5K reference time (seconds)
+ * using Riegel's endurance formula: T2 = T1 * (D2 / 5)^1.06.
+ */
+export function estimateRaceFinishMinFrom5k(fiveKTimeSec: number, distanceKm: number): number {
+  const safe5k = Math.max(900, Math.min(3600, fiveKTimeSec));
+  const safeDist = Math.max(1, Math.min(50, distanceKm));
+  const predictedSec = safe5k * Math.pow(safeDist / 5, 1.06);
+  return Math.max(10, Math.min(360, Math.round(predictedSec / 60)));
+}
+
+/**
+ * Generates a full per-KM Race Day Pace Band whose final cumulative time matches targetFinishMin.
+ * Handles fractional final segments cleanly (e.g. 21.1K Half Marathon and 42.2K Marathon).
+ */
+export function buildRacePaceBand(
+  targetDistanceKm: number,
+  targetFinishMin: number,
+  strategy: RacePacingStrategy
+): RacePaceBandRow[] {
+  if (strategy === 'none' || targetDistanceKm < 1 || targetFinishMin <= 0) return [];
+
+  const totalSec = Math.round(targetFinishMin * 60);
+  const fullKms = Math.floor(targetDistanceKm);
+  const remainderKm = Math.round((targetDistanceKm - fullKms) * 100) / 100;
+  const totalRows = remainderKm >= 0.05 ? fullKms + 1 : Math.max(1, fullKms);
+
+  const rawRows: Array<{ kmIndex: number; kmLabel: string; segmentKm: number; pace: number }> = [];
+  let rawSumSec = 0;
+
+  for (let i = 1; i <= totalRows; i += 1) {
+    const isPartialLast = i === totalRows && remainderKm >= 0.05;
+    const segmentKm = isPartialLast ? remainderKm : 1;
+    const kmLabel = isPartialLast ? `${targetDistanceKm.toFixed(1)}K` : `KM ${i}`;
+    const pace =
+      computeStrategyTargetPaceForKm(targetDistanceKm, targetFinishMin, i, strategy) ??
+      Math.round(totalSec / targetDistanceKm);
+    rawRows.push({ kmIndex: i, kmLabel, segmentKm, pace });
+    rawSumSec += pace * segmentKm;
+  }
+
+  // Scale slightly so cumulative finish matches targetFinishMin * 60 cleanly
+  const scale = rawSumSec > 0 ? totalSec / rawSumSec : 1;
+  let cumulative = 0;
+  return rawRows.map((row, idx) => {
+    const adjustedPace = Math.max(150, Math.round(row.pace * scale));
+    const isLast = idx === rawRows.length - 1;
+    cumulative = isLast ? totalSec : Math.round(cumulative + adjustedPace * row.segmentKm);
+    const progress = (idx + 1) / rawRows.length;
+    const phase: RacePaceBandRow['phase'] = isLast
+      ? 'final'
+      : strategy === 'even'
+        ? 'steady'
+        : progress <= 0.34
+          ? 'start'
+          : progress >= 0.72
+            ? 'push'
+            : 'steady';
+    return {
+      kmIndex: row.kmIndex,
+      kmLabel: row.kmLabel,
+      segmentKm: row.segmentKm,
+      targetPaceSecPerKm: adjustedPace,
+      cumulativeSec: cumulative,
+      phase,
+    };
+  });
+}
+
+/**
+ * Computes live Race Day ahead/behind delta (seconds) against the active Pace Band.
+ */
+export function computeLiveRaceDelta(
+  movingDistanceMeters: number,
+  movingTimeMs: number,
+  targetDistanceKm: number,
+  targetFinishMin: number,
+  strategy: RacePacingStrategy,
+  currentPaceSecPerKm: number | null,
+  avgPaceSecPerKm: number | null
+): LiveRaceDelta | null {
+  if (strategy === 'none' || targetDistanceKm < 1 || targetFinishMin <= 0) return null;
+  const band = buildRacePaceBand(targetDistanceKm, targetFinishMin, strategy);
+  if (band.length === 0) return null;
+
+  const distKm = Math.max(0, movingDistanceMeters / 1000);
+  const clampedKm = Math.min(targetDistanceKm, distKm);
+
+  let traversedKm = 0;
+  let expectedElapsedSec = 0;
+  let activeRow = band[band.length - 1];
+
+  for (const row of band) {
+    const nextKm = traversedKm + row.segmentKm;
+    if (clampedKm <= nextKm || row === band[band.length - 1]) {
+      const withinSeg = Math.max(0, Math.min(row.segmentKm, clampedKm - traversedKm));
+      const prevCum = row.cumulativeSec - row.targetPaceSecPerKm * row.segmentKm;
+      expectedElapsedSec = Math.max(0, Math.round(prevCum + withinSeg * row.targetPaceSecPerKm));
+      activeRow = row;
+      break;
+    }
+    traversedKm = nextKm;
+  }
+
+  const actualSec = Math.round(Math.max(0, movingTimeMs) / 1000);
+  const deltaSec = actualSec - expectedElapsedSec;
+  const projectedFinishSec = computeEstimatedFinishSec(
+    targetDistanceKm * 1000,
+    movingDistanceMeters,
+    movingTimeMs,
+    currentPaceSecPerKm,
+    avgPaceSecPerKm
+  );
+
+  return {
+    currentKm: activeRow.kmIndex,
+    totalKms: band.length,
+    kmTargetPaceSecPerKm: activeRow.targetPaceSecPerKm,
+    expectedElapsedSec,
+    deltaSec,
+    projectedFinishSec,
+  };
+}
+
 /**
  * Estimates total finish time (seconds) for a distance goal using a smooth blend
  * of cumulative average pace (65%) and recent current pace (35%) once >= 250m is recorded.

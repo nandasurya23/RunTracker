@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AutoPauseDetector } from '@/engines/workout-goals';
+import {
+  buildRacePaceBand,
+  computeLiveRaceDelta,
+  estimateRaceFinishMinFrom5k,
+} from '@/engines/sportwatch-coach';
 
 describe('AutoPauseDetector', () => {
   it('triggers auto-pause after 7s stopped and auto-resumes on movement when enabled', () => {
@@ -121,5 +126,44 @@ describe('AutoPauseDetector', () => {
         motionState: 'STATIONARY',
       })
     ).toBe('auto_pause');
+  });
+});
+
+describe('Race Day Pacing Mode (Pace Band & Live Delta)', () => {
+  it('estimates realistic finish minutes from a 5K reference via Riegel formula', () => {
+    expect(estimateRaceFinishMinFrom5k(30 * 60, 5)).toBe(30);
+    expect(estimateRaceFinishMinFrom5k(30 * 60, 10)).toBe(63);
+    const hm = estimateRaceFinishMinFrom5k(25 * 60, 21.1);
+    expect(hm).toBeGreaterThanOrEqual(112);
+    expect(hm).toBeLessThanOrEqual(118);
+  });
+
+  it('builds a per-KM Negative Split pace band whose final clock matches targetFinishMin (including 21.1K)', () => {
+    const band10k = buildRacePaceBand(10, 55, 'negative_split');
+    expect(band10k).toHaveLength(10);
+    expect(band10k[0].targetPaceSecPerKm).toBeGreaterThan(band10k[9].targetPaceSecPerKm);
+    expect(band10k[9].cumulativeSec).toBe(55 * 60);
+
+    const bandHm = buildRacePaceBand(21.1, 120, 'negative_split');
+    expect(bandHm).toHaveLength(22);
+    expect(bandHm[21].kmLabel).toBe('21.1K');
+    expect(bandHm[21].segmentKm).toBeCloseTo(0.1, 2);
+    expect(bandHm[21].cumulativeSec).toBe(120 * 60);
+  });
+
+  it('computes live ahead/behind seconds accurately against target pace band', () => {
+    // 10K in 50:00 even (300s/km). At 5.0 km, expected = 1500s (25:00).
+    // Runner at 24:45 (1485s) -> -15s ahead.
+    const ahead = computeLiveRaceDelta(5000, 1485 * 1000, 10, 50, 'even', 295, 297);
+    expect(ahead).not.toBeNull();
+    expect(ahead!.deltaSec).toBe(-15);
+    expect(ahead!.currentKm).toBe(5);
+    expect(ahead!.projectedFinishSec).toBeLessThan(3000);
+
+    // Runner at 25:20 (1520s) -> +20s behind.
+    const behind = computeLiveRaceDelta(5000, 1520 * 1000, 10, 50, 'even', 308, 304);
+    expect(behind).not.toBeNull();
+    expect(behind!.deltaSec).toBe(20);
+    expect(behind!.projectedFinishSec).toBeGreaterThan(3000);
   });
 });

@@ -5,13 +5,13 @@ const isDev = process.env.NODE_ENV !== 'production';
 const CSP_DIRECTIVES = [
   "default-src 'self'",
   isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
-  "font-src 'self' https://cdn.jsdelivr.net data:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https://tile.openstreetmap.org",
   "media-src 'self' blob: data:",
   isDev
-    ? "connect-src 'self' ws: wss: https://tile.openstreetmap.org https://routing.openstreetmap.de https://cdn.jsdelivr.net"
-    : "connect-src 'self' https://tile.openstreetmap.org https://routing.openstreetmap.de https://cdn.jsdelivr.net",
+    ? "connect-src 'self' ws: wss: https://tile.openstreetmap.org https://routing.openstreetmap.de"
+    : "connect-src 'self' https://tile.openstreetmap.org https://routing.openstreetmap.de",
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",

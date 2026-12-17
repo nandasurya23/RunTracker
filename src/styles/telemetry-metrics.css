@@ -485,3 +485,47 @@
   letter-spacing: -0.04em;
   color: var(--color-accent-primary);
 }
+
+/* === Live Race Day Pacing Strip === */
+.race-hud-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid rgba(0, 220, 130, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(0, 220, 130, 0.07);
+}
+
+.race-hud-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.race-hud-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+}
+
+.race-hud-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race-delta-ahead,
+.race-delta-even {
+  color: var(--color-accent-primary);
+}
+
+.race-delta-behind {
+  color: #f59e0b;
+}

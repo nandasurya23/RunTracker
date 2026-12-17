@@ -1,37 +1,23 @@
-const CACHE_NAME = 'paceline-v13';
+const CACHE_NAME = 'paceline-v14';
 const AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
 const APP_SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
   '/audio/manifest.json',
+  '/fonts/remixicon/remixicon.css',
+  '/fonts/remixicon/remixicon.woff2',
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png',
 ];
 
-const REMIXICON_CDN_ORIGIN = 'https://cdn.jsdelivr.net';
-const REMIXICON_CDN_PREFIX = '/npm/remixicon@4.5.0/';
-const REMIXICON_CSS_URL = `${REMIXICON_CDN_ORIGIN}${REMIXICON_CDN_PREFIX}fonts/remixicon.css`;
-const REMIXICON_WOFF2_URL = `${REMIXICON_CDN_ORIGIN}${REMIXICON_CDN_PREFIX}fonts/remixicon.woff2`;
-
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then(async (cache) => {
-        await cache.addAll(APP_SHELL_URLS);
-        // Best-effort precache Remixicon CSS + WOFF2 font so icons render on immediate cold offline launch
-        for (const assetUrl of [REMIXICON_CSS_URL, REMIXICON_WOFF2_URL]) {
-          try {
-            const res = await fetch(assetUrl, { mode: 'cors' });
-            if (res && res.ok) await cache.put(assetUrl, res);
-          } catch {
-            // Non-fatal when installing offline
-          }
-        }
-      })
+      .then((cache) => cache.addAll(APP_SHELL_URLS))
       .then(() => self.skipWaiting())
   );
 });
@@ -62,28 +48,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for pinned immutable Remixicon CDN CSS & fonts so icons work offline
-  if (url.origin === REMIXICON_CDN_ORIGIN && url.pathname.startsWith(REMIXICON_CDN_PREFIX)) {
-    event.respondWith(
-      caches.match(request, { ignoreSearch: true }).then((cached) => {
-        if (cached && !(request.mode === 'cors' && cached.type === 'opaque')) {
-          return cached;
-        }
-        return fetch(request)
-          .then((response) => {
-            if (response && response.ok && response.type !== 'opaque') {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached || Response.error());
-      })
-    );
-    return;
-  }
-
-  // Only cache same-origin requests (HTML navigations + /_next/static assets + icons)
+  // Only cache same-origin requests (HTML navigations + /_next/static assets + icons + local fonts)
   if (url.origin !== self.location.origin) {
     return;
   }

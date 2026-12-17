@@ -22,6 +22,18 @@ export interface ValidatedSharedRouteInput {
   distanceMeters: number;
   pointsBin: Buffer;
   contentHash: string;
+  isPublic: boolean;
+}
+
+export interface NearbyPublicRouteItem {
+  code: string;
+  name: string;
+  distanceMeters: number;
+  pointCount: number;
+  startLat: number;
+  startLng: number;
+  distanceFromUserMeters: number;
+  viewCount: number;
 }
 
 export interface SharedRouteRecord {
@@ -170,11 +182,11 @@ export function generateShortCode(length = SHORT_CODE_LENGTH): string {
   return out;
 }
 
-export function computeRouteContentHash(name: string, pointsBin: Buffer): string {
+export function computeRouteContentHash(pointsBin: Buffer): string {
+  // Geometry-only hash so re-importing the same GPX under a different name reuses the existing shortlink
   return crypto
     .createHash('sha256')
-    .update(name.toLowerCase(), 'utf8')
-    .update(':')
+    .update('geo:', 'utf8')
     .update(pointsBin)
     .digest('hex');
 }
@@ -246,7 +258,8 @@ export function validateCreateSharedRouteInput(
     return { ok: false, message: 'Encoded route exceeds maximum allowed storage size.' };
   }
 
-  const contentHash = computeRouteContentHash(name, pointsBin);
+  const contentHash = computeRouteContentHash(pointsBin);
+  const isPublic = obj.isPublic === true;
 
   return {
     ok: true,
@@ -256,6 +269,7 @@ export function validateCreateSharedRouteInput(
       distanceMeters,
       pointsBin,
       contentHash,
+      isPublic,
     },
   };
 }
@@ -264,9 +278,9 @@ export async function createOrFindSharedRoute(
   pool: Pool,
   input: ValidatedSharedRouteInput
 ): Promise<{ code: string; deduplicated: boolean }> {
-  // Fast path: return existing short_code if exact same route + name was already shared
-  const existing = await pool.query<{ short_code: string }>(
-    `SELECT short_code
+  // Fast path: return existing short_code if exact same route geometry was already shared
+  const existing = await pool.query<{ short_code: string; is_public: boolean }>(
+    `SELECT short_code, is_public
      FROM public.shared_routes
      WHERE content_hash = $1
        AND (expires_at IS NULL OR expires_at > NOW())
@@ -274,7 +288,16 @@ export async function createOrFindSharedRoute(
     [input.contentHash]
   );
   if (existing.rows.length > 0) {
-    return { code: existing.rows[0].short_code, deduplicated: true };
+    const row = existing.rows[0];
+    if (input.isPublic && !row.is_public) {
+      await pool.query(
+        `UPDATE public.shared_routes
+         SET is_public = TRUE, last_accessed_at = NOW()
+         WHERE short_code = $1`,
+        [row.short_code]
+      );
+    }
+    return { code: row.short_code, deduplicated: true };
   }
 
   const start = input.points[0];
@@ -283,10 +306,11 @@ export async function createOrFindSharedRoute(
     try {
       const inserted = await pool.query<{ short_code: string }>(
         `INSERT INTO public.shared_routes
-           (short_code, content_hash, name, distance_meters, point_count, start_lat, start_lng, points_bin)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           (short_code, content_hash, name, distance_meters, point_count, start_lat, start_lng, points_bin, is_public)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (content_hash) DO UPDATE
-           SET last_accessed_at = NOW()
+           SET is_public = public.shared_routes.is_public OR EXCLUDED.is_public,
+               last_accessed_at = NOW()
          RETURNING short_code`,
         [
           code,
@@ -297,6 +321,7 @@ export async function createOrFindSharedRoute(
           start.lat,
           start.lng,
           input.pointsBin,
+          input.isPublic,
         ]
       );
       const savedCode = inserted.rows[0]?.short_code;
@@ -314,6 +339,89 @@ export async function createOrFindSharedRoute(
   }
 
   throw new Error('Failed to allocate a unique route short code.');
+}
+
+export function computeGeoBoundingBox(lat: number, lng: number, radiusKm: number): {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+} {
+  const safeRadius = Math.max(1, Math.min(25, radiusKm));
+  const latDelta = safeRadius / 111.32;
+  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  const lngDelta = safeRadius / (111.32 * cosLat);
+  return {
+    minLat: Math.max(-90, lat - latDelta),
+    maxLat: Math.min(90, lat + latDelta),
+    minLng: Math.max(-180, lng - lngDelta),
+    maxLng: Math.min(180, lng + lngDelta),
+  };
+}
+
+/**
+ * Finds lightweight metadata of public routes within `radiusKm` of the user's GPS position.
+ * Never loads `points_bin` — full route geometry is fetched lazily only when tapped.
+ */
+export async function findNearbyPublicRoutes(
+  pool: Pool,
+  params: { lat: number; lng: number; radiusKm?: number; limit?: number }
+): Promise<NearbyPublicRouteItem[]> {
+  const radiusKm = Math.max(1, Math.min(25, params.radiusKm ?? 10));
+  const limit = Math.max(1, Math.min(20, params.limit ?? 15));
+  const box = computeGeoBoundingBox(params.lat, params.lng, radiusKm);
+
+  const res = await pool.query<{
+    short_code: string;
+    name: string;
+    distance_meters: number;
+    point_count: number;
+    start_lat: number;
+    start_lng: number;
+    view_count: number;
+  }>(
+    `SELECT short_code, name, distance_meters, point_count, start_lat, start_lng, view_count
+     FROM public.shared_routes
+     WHERE is_public = TRUE
+       AND expires_at IS NULL
+       AND distance_meters >= 500
+       AND start_lat BETWEEN $1 AND $2
+       AND start_lng BETWEEN $3 AND $4
+     ORDER BY view_count DESC, created_at DESC
+     LIMIT 60`,
+    [box.minLat, box.maxLat, box.minLng, box.maxLng]
+  );
+
+  const radiusMeters = radiusKm * 1000;
+  const matched: NearbyPublicRouteItem[] = [];
+  for (const row of res.rows) {
+    const startLat = Number(row.start_lat);
+    const startLng = Number(row.start_lng);
+    const distFromUser = Math.round(
+      calculateHaversineMeters(params.lat, params.lng, startLat, startLng)
+    );
+    if (distFromUser <= radiusMeters) {
+      matched.push({
+        code: row.short_code,
+        name: row.name,
+        distanceMeters: Number(row.distance_meters),
+        pointCount: Number(row.point_count),
+        startLat,
+        startLng,
+        distanceFromUserMeters: distFromUser,
+        viewCount: Number(row.view_count),
+      });
+    }
+  }
+
+  matched.sort((a, b) => {
+    if (a.distanceFromUserMeters !== b.distanceFromUserMeters) {
+      return a.distanceFromUserMeters - b.distanceFromUserMeters;
+    }
+    return b.viewCount - a.viewCount;
+  });
+
+  return matched.slice(0, limit);
 }
 
 interface DbSharedRouteRow {

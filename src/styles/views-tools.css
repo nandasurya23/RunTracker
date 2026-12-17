@@ -106,7 +106,13 @@
    ========================================================================== */
 .route-fullscreen-modal {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   z-index: 90;
   display: flex;
   flex-direction: column;
@@ -417,10 +423,11 @@
 }
 
 .rb-bottom-dock {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px max(var(--space-4), env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  padding: 12px max(var(--space-4), env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left));
   background-color: var(--color-bg-canvas);
   border-top: 1px solid var(--color-hairline);
 }
@@ -475,4 +482,16 @@
   max-width: 680px;
   width: 100%;
   margin: 0 auto;
+}
+
+@media (max-width: 480px) {
+  .rb-cta-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rb-cta-primary {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 46px;
+  }
 }

@@ -26,7 +26,11 @@ import { useI18n } from '@/lib/i18n';
 import type { SplitsTabMode } from '@/components/SplitsTable';
 import { findBestLap } from '@/engines/structured-guide';
 import { evaluateSplitPacingVerdict } from '@/engines/virtual-pacer';
-import { computeActivityCoachingTakeaway } from '@/lib/activity-analytics';
+import {
+  computeActivityCoachingTakeaway,
+  computeActivityComparison30d,
+  detectActivityAchievementBadge,
+} from '@/lib/activity-analytics';
 import { loadShoes, type ShoeRecord } from '@/lib/shoe-tracker';
 import {
   fetchStravaStatus,
@@ -431,6 +435,38 @@ export function ActivitySummaryModal({
 
   const renderKey = `${isFinished ? 'finish' : 'history'}:${activeId}:${snap.routeVersion}:${snap.isOnline}:${isDaylight}`;
 
+  const comparison30d = computeActivityComparison30d(
+    {
+      id: activeId,
+      activityMode: activeMode,
+      distanceSource: isFinished ? (snap.isTimerOnly ? 'manual' : 'gps') : detailActivity?.distanceSource,
+      distanceMeters,
+      averagePaceSecPerKm,
+      startedAtMs,
+    },
+    snap.savedActivities
+  );
+
+  const raceGoalCompleted = Boolean(
+    isFinished &&
+      snap.workoutGoal.type === 'distance' &&
+      (snap.workoutGoal.pacingStrategy ?? 'none') !== 'none' &&
+      snap.workoutGoalStatus?.goalReached
+  );
+
+  const achievementBadge = detectActivityAchievementBadge(
+    {
+      id: activeId,
+      activityMode: activeMode,
+      distanceSource: isFinished ? (snap.isTimerOnly ? 'manual' : 'gps') : detailActivity?.distanceSource,
+      distanceMeters,
+      averagePaceSecPerKm,
+      bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
+    },
+    snap.savedActivities,
+    raceGoalCompleted
+  );
+
   return (
     <div
       className="full-modal"
@@ -508,6 +544,33 @@ export function ActivitySummaryModal({
           workoutGoalStatus={snap.workoutGoalStatus}
           coachTakeaway={coachTakeaway}
         />
+
+        {(achievementBadge || comparison30d) && (
+          <div className="setting-item-block" style={{ marginBottom: 12, gap: 6 }}>
+            {achievementBadge && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span
+                  className="pill pill-compact"
+                  style={{
+                    background: achievementBadge.includes('PR')
+                      ? 'rgba(251, 191, 36, 0.18)'
+                      : 'rgba(0, 220, 130, 0.16)',
+                    color: achievementBadge.includes('PR') ? '#fbbf24' : '#00dc82',
+                    fontWeight: 800,
+                  }}
+                >
+                  <i className="ri-trophy-line" aria-hidden="true" /> {achievementBadge}
+                </span>
+              </div>
+            )}
+            {comparison30d && (
+              <div className="setting-desc">
+                <i className="ri-line-chart-line" aria-hidden="true" />{' '}
+                {tr(comparison30d.summaryEn, comparison30d.summaryId)}
+              </div>
+            )}
+          </div>
+        )}
 
         {isFinished && snap.isTimerOnly && (
           <div className="setting-item-block" style={{ marginBottom: 12 }}>
@@ -625,6 +688,7 @@ export function ActivitySummaryModal({
             effortRating,
             elevationGainMeters,
             bestLapPaceSecPerKm: bestLap?.splitPaceSecPerKm ?? null,
+            achievementBadge,
             laps, segments,
           }}
           onClose={() => setShareOpen(false)}

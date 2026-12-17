@@ -820,3 +820,170 @@ export function computePersonalMilestones(
     badges,
   };
 }
+
+export interface ActivityComparison30d {
+  sampleCount: number;
+  avg30dPaceSecPerKm: number;
+  /** Negative = faster than 30d avg, Positive = slower than 30d avg */
+  paceDeltaSec: number;
+  isLongestIn30d: boolean;
+  summaryEn: string;
+  summaryId: string;
+}
+
+/**
+ * Compares a GPS run against the user's other GPS runs from the past 30 days.
+ * Returns null if fewer than 2 prior runs exist or if the session is Walk / Manual.
+ */
+export function computeActivityComparison30d(
+  current: {
+    id?: string | null;
+    activityMode?: string | null;
+    distanceSource?: 'gps' | 'manual';
+    distanceMeters: number;
+    averagePaceSecPerKm: number | null;
+    startedAtMs: number | null;
+  },
+  allActivities: ReadonlyArray<SavedActivityRecord>,
+  nowMs: number = Date.now()
+): ActivityComparison30d | null {
+  if (
+    current.activityMode === 'walk' ||
+    current.distanceSource === 'manual' ||
+    current.distanceMeters < 1000 ||
+    typeof current.averagePaceSecPerKm !== 'number' ||
+    !Number.isFinite(current.averagePaceSecPerKm) ||
+    current.averagePaceSecPerKm <= 0
+  ) {
+    return null;
+  }
+
+  const refTs = current.startedAtMs ?? nowMs;
+  const cutoffMs = refTs - 30 * 24 * 60 * 60 * 1000;
+  const priorRuns = allActivities.filter(
+    (a) =>
+      a.id !== current.id &&
+      a.activityMode !== 'walk' &&
+      a.distanceSource !== 'manual' &&
+      (a.distanceMeters || 0) >= 1000 &&
+      typeof a.averagePaceSecPerKm === 'number' &&
+      Number.isFinite(a.averagePaceSecPerKm) &&
+      a.averagePaceSecPerKm > 0 &&
+      (a.startedAtMs ?? a.finishedAtMs ?? 0) >= cutoffMs &&
+      (a.startedAtMs ?? a.finishedAtMs ?? 0) <= refTs
+  );
+
+  if (priorRuns.length < 2) return null;
+
+  const avg30d = Math.round(
+    priorRuns.reduce((sum, a) => sum + (a.averagePaceSecPerKm as number), 0) / priorRuns.length
+  );
+  const paceDeltaSec = Math.round(current.averagePaceSecPerKm - avg30d);
+  const maxPriorDist = priorRuns.reduce((mx, a) => Math.max(mx, a.distanceMeters || 0), 0);
+  const isLongestIn30d = current.distanceMeters > maxPriorDist && current.distanceMeters >= 2000;
+
+  let summaryEn: string;
+  let summaryId: string;
+  if (paceDeltaSec <= -4) {
+    const diff = Math.abs(paceDeltaSec);
+    summaryEn = `${diff}s/km faster than your 30-day average (${priorRuns.length} runs)`;
+    summaryId = `${diff} dtk/km lebih cepat dari rata-rata 30 hari (${priorRuns.length} sesi)`;
+  } else if (paceDeltaSec >= 4) {
+    summaryEn = `${paceDeltaSec}s/km easier than your 30-day average (${priorRuns.length} runs)`;
+    summaryId = `${paceDeltaSec} dtk/km lebih santai dari rata-rata 30 hari (${priorRuns.length} sesi)`;
+  } else {
+    summaryEn = `Right on your 30-day average pace (${priorRuns.length} runs)`;
+    summaryId = `Tepat di pace rata-rata 30 harimu (${priorRuns.length} sesi)`;
+  }
+
+  if (isLongestIn30d) {
+    summaryEn += ' · Longest run in 30 days';
+    summaryId += ' · Lari terjauh dalam 30 hari';
+  }
+
+  return {
+    sampleCount: priorRuns.length,
+    avg30dPaceSecPerKm: avg30d,
+    paceDeltaSec,
+    isLongestIn30d,
+    summaryEn,
+    summaryId,
+  };
+}
+
+/**
+ * Detects whether a completed run earned a New PR or Race Finisher badge for Summary & Story Studio.
+ */
+export function detectActivityAchievementBadge(
+  current: {
+    id?: string | null;
+    activityMode?: string | null;
+    distanceSource?: 'gps' | 'manual';
+    distanceMeters: number;
+    averagePaceSecPerKm: number | null;
+    bestLapPaceSecPerKm?: number | null;
+  },
+  allActivities: ReadonlyArray<SavedActivityRecord>,
+  raceGoalCompleted = false
+): string | null {
+  if (current.activityMode === 'walk' || current.distanceSource === 'manual') {
+    return null;
+  }
+
+  const priorGpsRuns = allActivities.filter(
+    (a) => a.id !== current.id && a.activityMode !== 'walk' && a.distanceSource !== 'manual'
+  );
+
+  if (priorGpsRuns.length > 0 && current.distanceMeters >= 1000) {
+    const curPace = current.averagePaceSecPerKm;
+
+    if (current.distanceMeters >= 10_000 && typeof curPace === 'number' && curPace > 0) {
+      const prior10k = priorGpsRuns.filter(
+        (a) => (a.distanceMeters || 0) >= 10_000 && typeof a.averagePaceSecPerKm === 'number'
+      );
+      if (prior10k.length > 0 && prior10k.every((a) => curPace < (a.averagePaceSecPerKm as number))) {
+        return 'NEW PR · 10K';
+      }
+    }
+
+    if (current.distanceMeters >= 5_000 && typeof curPace === 'number' && curPace > 0) {
+      const prior5k = priorGpsRuns.filter(
+        (a) => (a.distanceMeters || 0) >= 5_000 && typeof a.averagePaceSecPerKm === 'number'
+      );
+      if (prior5k.length > 0 && prior5k.every((a) => curPace < (a.averagePaceSecPerKm as number))) {
+        return 'NEW PR · 5K';
+      }
+    }
+
+    const maxPriorDist = priorGpsRuns.reduce((mx, a) => Math.max(mx, a.distanceMeters || 0), 0);
+    if (current.distanceMeters >= 2_000 && current.distanceMeters > maxPriorDist) {
+      return 'NEW PR · LONGEST';
+    }
+
+    if (typeof current.bestLapPaceSecPerKm === 'number' && current.bestLapPaceSecPerKm > 0) {
+      let bestPrior1k = Infinity;
+      for (const act of priorGpsRuns) {
+        for (const lap of act.laps || []) {
+          if (
+            !lap.isManual &&
+            (lap.lapDistanceMeters ?? 1000) >= 950 &&
+            typeof lap.splitPaceSecPerKm === 'number' &&
+            lap.splitPaceSecPerKm > 0 &&
+            lap.splitPaceSecPerKm < bestPrior1k
+          ) {
+            bestPrior1k = lap.splitPaceSecPerKm;
+          }
+        }
+      }
+      if (Number.isFinite(bestPrior1k) && current.bestLapPaceSecPerKm < bestPrior1k) {
+        return 'NEW PR · 1K';
+      }
+    }
+  }
+
+  if (raceGoalCompleted) {
+    return 'RACE FINISHER';
+  }
+
+  return null;
+}

@@ -29,7 +29,10 @@ export function TrainingPlanSheet({
     setPendingSwitch(null);
     onSelectPlan({
       planId,
-      daysPerWeek: planId === 'build_10k' ? plan.daysPerWeek || defaultDays : 3,
+      daysPerWeek:
+        planId === 'build_10k' || planId === 'build_21k'
+          ? plan.daysPerWeek || defaultDays
+          : 3,
       startedAtMs: plan.planId === planId ? plan.startedAtMs : Date.now(),
     });
   };
@@ -164,7 +167,7 @@ export function TrainingPlanSheet({
             </button>
           </div>
 
-          {plan.planId === 'build_10k' && (
+          {(plan.planId === 'build_10k' || plan.planId === 'build_21k') && (
             <div className="settings-list-group">
               <div className="setting-item-block">
                 <div className="setting-control-row">
