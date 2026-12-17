@@ -115,6 +115,22 @@ export function RouteBuilderModal({
   const anchor = waypoints.length > 0 ? waypoints[0] : null;
   const points = useMemo(() => flattenRouteLegs(anchor, legs), [anchor, legs]);
   const distanceMeters = useMemo(() => computeRouteDistanceMeters(points), [points]);
+  const latestRenderStateRef = useRef({
+    points,
+    waypoints,
+    pendingPoint,
+    isOnline,
+    isDaylight,
+    showWaypoints: !isReadOnly && toolMode === 'draw',
+  });
+  latestRenderStateRef.current = {
+    points,
+    waypoints,
+    pendingPoint,
+    isOnline,
+    isDaylight,
+    showWaypoints: !isReadOnly && toolMode === 'draw',
+  };
 
   const flashMsg = (msg: string) => {
     setStatusMsg(msg);
@@ -268,17 +284,13 @@ export function RouteBuilderModal({
     rendererRef.current = renderer;
 
     const raf = requestAnimationFrame(() => {
-      if (initialRoute && initialRoute.points.length >= 2) {
+      const current = latestRenderStateRef.current;
+      renderer.render(current);
+      if (current.points.length >= 2) {
+        renderer.fitPoints(current.points);
+      } else if (initialRoute && initialRoute.points.length >= 2) {
         renderer.fitPoints(initialRoute.points);
       }
-      renderer.render({
-        points,
-        waypoints,
-        pendingPoint,
-        isOnline,
-        isDaylight,
-        showWaypoints: !isReadOnly && toolMode === 'draw',
-      });
     });
 
     const onResize = () => renderer.redraw();
@@ -292,6 +304,17 @@ export function RouteBuilderModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !initialRoute || initialRoute.points.length < 2) return;
+    const raf = requestAnimationFrame(() => {
+      const r = rendererRef.current;
+      if (!r) return;
+      r.render(latestRenderStateRef.current);
+      r.fitPoints(initialRoute.points);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, initialRoute]);
 
   useEffect(() => {
     if (!open || !rendererRef.current) return;
