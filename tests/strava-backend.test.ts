@@ -13,6 +13,7 @@ import {
   exchangeStravaAuthCode,
   fetchStravaUploadStatus,
   getStravaServerConfig,
+  isStravaCapacityFull,
   parseStravaDuplicateError,
   revokeStravaSession,
   uploadActivityToStrava,
@@ -344,5 +345,27 @@ describe('strava-client upload validation & status normalization', () => {
       'https://www.strava.com/oauth/token',
       'https://www.strava.com/oauth/deauthorize',
     ]);
+  });
+
+  it('detects Strava 403 connected athlete limit and parses STRAVA_CAPACITY_FULL flag', async () => {
+    expect(isStravaCapacityFull({})).toBe(false);
+    expect(isStravaCapacityFull({ STRAVA_CAPACITY_FULL: 'false' })).toBe(false);
+    expect(isStravaCapacityFull({ STRAVA_CAPACITY_FULL: 'true' })).toBe(true);
+    expect(isStravaCapacityFull({ STRAVA_CAPACITY_FULL: '1' })).toBe(true);
+
+    const limitRes = await exchangeStravaAuthCode(
+      TEST_CONFIG,
+      'auth_code_limit',
+      'activity:write',
+      async () =>
+        new Response(JSON.stringify({ message: 'Limit of connected athletes exceeded' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        })
+    );
+    expect(limitRes.ok).toBe(false);
+    if (!limitRes.ok) {
+      expect(limitRes.code).toBe('ATHLETE_LIMIT_REACHED');
+    }
   });
 });

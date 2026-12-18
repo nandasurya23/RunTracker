@@ -5,6 +5,9 @@ import { buildTcxXml } from '@/engines/tcx-exporter';
 export interface StravaConnectionStatus {
   configured: boolean;
   connected: boolean;
+  capacityFull?: boolean;
+  capacityNoticeId?: string;
+  capacityNoticeEn?: string;
   athleteName?: string | null;
   scope?: string;
 }
@@ -53,6 +56,9 @@ export async function fetchStravaStatus(): Promise<StravaConnectionStatus> {
     return {
       configured: Boolean(data.configured),
       connected: Boolean(data.connected),
+      capacityFull: Boolean(data.capacityFull),
+      capacityNoticeId: typeof data.capacityNoticeId === 'string' ? data.capacityNoticeId : undefined,
+      capacityNoticeEn: typeof data.capacityNoticeEn === 'string' ? data.capacityNoticeEn : undefined,
       athleteName: typeof data.athleteName === 'string' ? data.athleteName : null,
       scope: typeof data.scope === 'string' ? data.scope : undefined,
     };

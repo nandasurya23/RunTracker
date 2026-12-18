@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v15';
+const CACHE_NAME = 'paceline-v16';
 const AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
 const APP_SHELL_URLS = [
@@ -54,8 +54,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept or cache backend API routes (OAuth, Strava sync) or short-link redirects
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/r/')) {
+  // Never intercept or cache backend API routes (OAuth, Strava sync, Ops), private ops portal, or short-link redirects
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/r/') || url.pathname.startsWith('/ops/')) {
     return;
   }
 

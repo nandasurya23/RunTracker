@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractClientIp, stravaAuthRateLimiter } from '@/lib/server/rate-limit';
+import { getRuntimeAppSettings } from '@/lib/server/app-settings';
 import { buildStravaAuthorizeUrl, getStravaServerConfig } from '@/lib/server/strava-client';
 import {
   STRAVA_STATE_COOKIE,
@@ -23,6 +24,10 @@ export async function GET(request: NextRequest) {
   const configRes = getStravaServerConfig();
   if (!configRes.ok) {
     return NextResponse.redirect(new URL('/?strava=not_configured', request.url));
+  }
+  const runtimeFlags = await getRuntimeAppSettings();
+  if (runtimeFlags.stravaCapacityFull) {
+    return NextResponse.redirect(new URL('/?strava=athlete_limit', request.url));
   }
 
   const state = generateOAuthState();

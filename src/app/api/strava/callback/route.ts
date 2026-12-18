@@ -73,7 +73,11 @@ export async function GET(request: NextRequest) {
   if (!exchange.ok) {
     return redirectWithStatus(
       request,
-      exchange.code === 'RATE_LIMITED' ? 'rate_limited' : 'token_error',
+      exchange.code === 'RATE_LIMITED'
+        ? 'rate_limited'
+        : exchange.code === 'ATHLETE_LIMIT_REACHED'
+          ? 'athlete_limit'
+          : 'token_error',
       safeRedirectUri
     );
   }
