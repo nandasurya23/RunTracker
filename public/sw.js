@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paceline-v14';
+const CACHE_NAME = 'paceline-v15';
 const AUDIO_CACHE_NAME = 'paceline-audio-v1';
 
 const APP_SHELL_URLS = [
@@ -10,6 +10,7 @@ const APP_SHELL_URLS = [
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
 ];
 
