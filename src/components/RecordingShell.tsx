@@ -634,6 +634,9 @@ export function RecordingShell() {
         onDismissNextRun={() => setRecoveryNoticeDismissed(true)}
         onDismissGpxError={() => setGpxError(null)}
         onDismissBanner={setDismissedBannerKey}
+        onRecoverAudio={() => {
+          manager.recoverAudio();
+        }}
       />
 
       {stravaBanner && (

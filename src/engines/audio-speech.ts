@@ -86,6 +86,10 @@ export class SpeechSynthesisController {
     }
   }
 
+  resetPrime(): void {
+    this.primed = false;
+  }
+
   prime(lang: VoicePackLang): void {
     if (!this.supported || this.primed || typeof window === 'undefined') return;
     try {
@@ -133,7 +137,14 @@ export class SpeechSynthesisController {
     }
   }
 
-  scheduleSpeak(delayMs: number, isStillValid: () => boolean, text: string, lang: VoicePackLang, onDone?: () => void): void {
+  scheduleSpeak(
+    delayMs: number,
+    isStillValid: () => boolean,
+    text: string,
+    lang: VoicePackLang,
+    onDone?: () => void,
+    onFailed?: () => void
+  ): void {
     const cancelGapMs = Math.max(0, 60 - (Date.now() - this.lastCancelMs));
     const effectiveDelay = Math.max(delayMs, cancelGapMs);
     if (effectiveDelay > 0) {
@@ -142,15 +153,21 @@ export class SpeechSynthesisController {
       this.pendingSpeakTimerId = setTimeout(() => {
         this.pendingSpeakTimerId = null;
         if (!isStillValid()) return;
-        this.speakNow(text, lang, onDone);
+        this.speakNow(text, lang, onDone, onFailed);
       }, effectiveDelay);
     } else {
-      this.speakNow(text, lang, onDone);
+      this.speakNow(text, lang, onDone, onFailed);
     }
   }
 
-  speakNow(text: string, lang: VoicePackLang, onDone?: () => void): void {
+  speakNow(
+    text: string,
+    lang: VoicePackLang,
+    onDone?: () => void,
+    onFailed?: () => void
+  ): void {
     if (!this.supported) {
+      onFailed?.();
       onDone?.();
       return;
     }
@@ -175,19 +192,21 @@ export class SpeechSynthesisController {
       this.activeUtterance = utterance;
 
       let settled = false;
-      const finishUtterance = () => {
+      const finishUtterance = (failed = false) => {
         if (settled || this.activeUtterance !== utterance) return;
         settled = true;
         this.activeUtterance = null;
         this.speaking = false;
         this.#clearWatchdog();
+        if (failed) onFailed?.();
         onDone?.();
       };
 
-      utterance.onend = finishUtterance;
-      utterance.onerror = finishUtterance;
+      utterance.onend = () => finishUtterance(false);
+      utterance.onerror = () => finishUtterance(true);
 
       this.#clearWatchdog();
+      const watchdogMs = Math.min(9000, Math.max(3500, text.length * 110));
       this.watchdogId = setTimeout(() => {
         try {
           if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -196,13 +215,14 @@ export class SpeechSynthesisController {
         } catch {
           // Ignore cancel error on stalled iOS Safari speech engine
         }
-        finishUtterance();
-      }, 9000);
+        finishUtterance(true);
+      }, watchdogMs);
       synth.speak(utterance);
     } catch {
       this.activeUtterance = null;
       this.speaking = false;
       this.#clearWatchdog();
+      onFailed?.();
       onDone?.();
     }
   }

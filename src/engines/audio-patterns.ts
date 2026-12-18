@@ -63,11 +63,14 @@ export interface FeedbackPreferences {
   formCuesEnabled?: boolean;
 }
 
+export type AudioHealthState = 'ready' | 'suspended' | 'interrupted' | 'unsupported';
+
 export interface FeedbackCapabilities {
   audioSupported: boolean;
   speechSupported: boolean;
   vibrationSupported: boolean;
   audioUnlocked: boolean;
+  audioHealth?: AudioHealthState;
 }
 
 export interface SpeechPayload {

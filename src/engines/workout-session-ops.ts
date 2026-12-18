@@ -15,6 +15,7 @@ import type { WakeLockController } from './wake-lock';
 import {
   createActiveSessionRecord, createCompletedActivityRecord, hydrateRecoveryData,
 } from './workout-persistence';
+import { saveEmergencyCheckpoint } from './emergency-checkpoint';
 import { bindWorkoutPlatformListeners, type GpsSessionHost } from './workout-gps-handler';
 import { AutoPauseDetector } from './workout-goals';
 import { ElevationGainTracker } from './gps-elevation';
@@ -83,6 +84,9 @@ export interface SessionOpsHost {
   isSaving: boolean;
   isDiscarding: boolean;
   isRecovering: boolean;
+  flushInFlight?: boolean;
+  flushPending?: boolean;
+  lastFlushAtMs?: number;
   platformListenersBound: boolean;
   unbindPlatformListeners?: (() => void) | null;
   userMutatedBeforeInit: boolean;
@@ -249,25 +253,11 @@ export async function runInitSession(host: SessionOpsHost): Promise<void> {
     });
 }
 
-export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {
-  if (
-    host.isSaving ||
-    host.isDiscarding ||
-    !host.sessionId ||
-    (host.state !== WORKOUT_STATES.RECORDING &&
-      host.state !== WORKOUT_STATES.PAUSED &&
-      host.state !== WORKOUT_STATES.FINISHED)
-  ) {
-    return;
-  }
-  const flushSessionId = host.sessionId;
-  const batch = host.bufferedPoints.splice(0, host.bufferedPoints.length);
-  host.dirtySnapshot = false;
-  host.revision += 1;
-  const record = createActiveSessionRecord({
+function buildCurrentActiveRecord(host: SessionOpsHost) {
+  return createActiveSessionRecord({
     activityMode: host.activityMode,
     isTimerOnly: host.isTimerOnly,
-    sessionId: flushSessionId,
+    sessionId: host.sessionId,
     state: host.state,
     startedAtMs: host.startedAtMs,
     finishedAtMs: host.finishedAtMs,
@@ -298,14 +288,65 @@ export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void
     structuredState: host.structuredGuide.serialize() as unknown as Record<string, unknown>,
     revision: host.revision,
   });
-  const res = await host.storageManager.saveActiveSnapshot(record, batch);
-  if (!res.ok && host.sessionId === flushSessionId) {
-    if (batch.length > 0) {
-      host.bufferedPoints.unshift(...batch);
-    }
-    host.dirtySnapshot = true;
+}
+
+export function runWriteEmergencyCheckpoint(host: SessionOpsHost): void {
+  if (
+    host.isSaving ||
+    host.isDiscarding ||
+    !host.sessionId ||
+    (host.state !== WORKOUT_STATES.RECORDING &&
+      host.state !== WORKOUT_STATES.PAUSED &&
+      host.state !== WORKOUT_STATES.FINISHED)
+  ) {
+    return;
   }
-  host.emit();
+  const record = buildCurrentActiveRecord(host);
+  saveEmergencyCheckpoint(
+    record as unknown as Parameters<typeof saveEmergencyCheckpoint>[0],
+    host.bufferedPoints as unknown as Parameters<typeof saveEmergencyCheckpoint>[1]
+  );
+}
+
+export async function runFlushActiveSnapshot(host: SessionOpsHost): Promise<void> {
+  if (
+    host.isSaving ||
+    host.isDiscarding ||
+    !host.sessionId ||
+    (host.state !== WORKOUT_STATES.RECORDING &&
+      host.state !== WORKOUT_STATES.PAUSED &&
+      host.state !== WORKOUT_STATES.FINISHED)
+  ) {
+    return;
+  }
+  if (host.flushInFlight) {
+    host.flushPending = true;
+    return;
+  }
+  host.flushInFlight = true;
+  try {
+    const flushSessionId = host.sessionId;
+    const batch = host.bufferedPoints.splice(0, host.bufferedPoints.length);
+    host.dirtySnapshot = false;
+    host.revision += 1;
+    const record = buildCurrentActiveRecord(host);
+    const res = await host.storageManager.saveActiveSnapshot(record, batch);
+    if (res.ok) {
+      host.lastFlushAtMs = Date.now();
+    } else if (host.sessionId === flushSessionId) {
+      if (batch.length > 0) {
+        host.bufferedPoints.unshift(...batch);
+      }
+      host.dirtySnapshot = true;
+    }
+    host.emit();
+  } finally {
+    host.flushInFlight = false;
+    if (host.flushPending) {
+      host.flushPending = false;
+      void runFlushActiveSnapshot(host);
+    }
+  }
 }
 
 export async function runSaveActivity(

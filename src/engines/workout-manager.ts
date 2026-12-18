@@ -42,7 +42,7 @@ import {
 import { checkGpsWatchdog, handleGpsError, handleGpsPosition, type GpsSessionHost } from './workout-gps-handler';
 import {
   buildWorkoutSnapshot, runDiscardActivity, runFlushActiveSnapshot,
-  runInitSession, runRecoverSession, runSaveActivity, type SessionOpsHost,
+  runInitSession, runRecoverSession, runSaveActivity, runWriteEmergencyCheckpoint, type SessionOpsHost,
 } from './workout-session-ops';
 import { WORKOUT_STATES } from './workout-types';
 import type {
@@ -123,6 +123,9 @@ export class WorkoutManager {
   isSaving = false;
   isDiscarding = false;
   isRecovering = false;
+  flushInFlight = false;
+  flushPending = false;
+  lastFlushAtMs = 0;
   platformListenersBound = false;
   unbindPlatformListeners: (() => void) | null = null;
   userMutatedBeforeInit = false;
@@ -179,6 +182,7 @@ export class WorkoutManager {
     this.trackProcessor = new GpsTrackProcessor(this.config);
     this.audioManager =
       options.audioManager || (new AudioHapticManager() as unknown as AudioManagerLike);
+    this.audioManager.setOnHealthChange?.(() => this.emit());
     this.storageManager =
       options.storageManager || (new StorageManager() as unknown as StorageManagerLike);
     this.stepCounter =
@@ -232,6 +236,9 @@ export class WorkoutManager {
     this.shoeId = null;
     this.notes = null;
     this.dirtySnapshot = false;
+    this.flushInFlight = false;
+    this.flushPending = false;
+    this.lastFlushAtMs = 0;
     this.trackPoints = [];
     this.bufferedPoints = [];
     this.cachedSegments = [];
@@ -425,6 +432,10 @@ export class WorkoutManager {
     return runFlushActiveSnapshot(this as unknown as SessionOpsHost);
   }
 
+  writeEmergencyCheckpoint(): void {
+    runWriteEmergencyCheckpoint(this as unknown as SessionOpsHost);
+  }
+
   #syncMediaSession(): void {
     syncWorkoutMediaSession(this as unknown as ConfigOpsHost);
   }
@@ -496,6 +507,18 @@ export class WorkoutManager {
   playCountdownTick(step: number): void {
     this.audioManager.unlockAudio();
     this.audioManager.playCountdownTick(step);
+  }
+
+  primeMediaSessionForGesture(): void {
+    if (this.audioManager.getPreferences().twsMode === 'hands_free') {
+      this.mediaSession.primeForGesture();
+    }
+  }
+
+  recoverAudio(): boolean {
+    const ok = this.audioManager.unlockAudio();
+    this.emit();
+    return ok;
   }
 
   announceLiveStatus(): FeedbackDispatchResult {

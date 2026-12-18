@@ -244,6 +244,7 @@ function ActionControlsBase({
 
     cancelCountdown();
     void manager.acquireWakeLock();
+    manager.primeMediaSessionForGesture();
     let remaining = 3;
     setCountdownVal(remaining);
     manager.playCountdownTick(remaining);

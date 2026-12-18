@@ -63,6 +63,7 @@ export interface GpsSessionHost {
   routeVersion: number;
   positionVersion: number;
   dirtySnapshot: boolean;
+  lastFlushAtMs?: number;
   gpsWatcher: GpsWatcherLike;
   trackProcessor: GpsTrackProcessor;
   audioManager: AudioManagerLike;
@@ -77,6 +78,7 @@ export interface GpsSessionHost {
   getCurrentPhaseType(): string;
   showBanner(notice: BannerNotice | null | undefined, durationMs?: number): void;
   flushActiveSnapshot(reason?: string): Promise<void>;
+  writeEmergencyCheckpoint?(): void;
   acquireWakeLock(): Promise<void>;
   stopGpsWatchdog(): void;
   pauseWorkout(isAuto?: boolean): boolean;
@@ -95,25 +97,51 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
     host.isOnline = false;
     host.emit();
   };
+  const persistBeforeBackground = (reason: string) => {
+    if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
+      host.writeEmergencyCheckpoint?.();
+      void host.flushActiveSnapshot(reason);
+    }
+  };
   const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
       host.hiddenAtMs = Date.now();
-      if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
-        void host.flushActiveSnapshot('visibility_hidden');
-      }
+      persistBeforeBackground('visibility_hidden');
     } else if (document.visibilityState === 'visible') {
       const nowMs = Date.now();
       const hiddenDurationMs = host.hiddenAtMs !== null ? nowMs - host.hiddenAtMs : 0;
       host.hiddenAtMs = null;
+
+      const silentMs =
+        host.lastRawGpsCallbackMs !== null ? nowMs - host.lastRawGpsCallbackMs : hiddenDurationMs;
 
       if (host.state === WORKOUT_STATES.RECORDING) {
         void host.acquireWakeLock();
         if (hiddenDurationMs >= 4000) {
           host.autoPause.onForegroundResume(nowMs);
         }
+        if (
+          !host.isTimerOnly &&
+          hiddenDurationMs >= 15000 &&
+          silentMs >= Math.max(12000, hiddenDurationMs - 3000)
+        ) {
+          const hiddenSec = Math.round(hiddenDurationMs / 1000);
+          const durLabel =
+            hiddenSec >= 60
+              ? `${Math.floor(hiddenSec / 60)}m ${hiddenSec % 60}s`
+              : `${hiddenSec}s`;
+          host.showBanner(
+            {
+              eventType: 'BACKGROUND_GPS_SUSPENDED',
+              tone: 'warning',
+              title: 'GPS Paused in Background',
+              detail: `Browser paused GPS for ${durLabel} while app was hidden. Use Touch Lock (dark screen) to keep tracking active.`,
+            },
+            6500
+          );
+          host.emit();
+        }
       }
-      const silentMs =
-        host.lastRawGpsCallbackMs !== null ? nowMs - host.lastRawGpsCallbackMs : hiddenDurationMs;
       if (
         !host.isTimerOnly &&
         host.gpsSupported &&
@@ -130,13 +158,24 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
       }
     }
   };
-  const onPageHide = () => {
-    if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
-      void host.flushActiveSnapshot('pagehide');
+  const onFocusOrPageShow = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      host.state === WORKOUT_STATES.RECORDING
+    ) {
+      void host.acquireWakeLock();
     }
+  };
+  const onFreeze = () => {
+    persistBeforeBackground('freeze');
+  };
+  const onPageHide = () => {
+    persistBeforeBackground('pagehide');
   };
   const onBeforeUnload = (e: BeforeUnloadEvent) => {
     if (host.state === WORKOUT_STATES.RECORDING || host.state === WORKOUT_STATES.PAUSED) {
+      host.writeEmergencyCheckpoint?.();
       e.preventDefault();
       e.returnValue = '';
     }
@@ -145,6 +184,9 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   document.addEventListener('visibilitychange', onVisibilityChange);
+  document.addEventListener('freeze', onFreeze);
+  window.addEventListener('focus', onFocusOrPageShow);
+  window.addEventListener('pageshow', onFocusOrPageShow);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('beforeunload', onBeforeUnload);
 
@@ -152,6 +194,9 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    document.removeEventListener('freeze', onFreeze);
+    window.removeEventListener('focus', onFocusOrPageShow);
+    window.removeEventListener('pageshow', onFocusOrPageShow);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('beforeunload', onBeforeUnload);
   };
@@ -319,6 +364,12 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
     host.routeVersion += 1;
     host.movingDistanceMeters = result.point.cumulativeDistanceMeters;
     host.dirtySnapshot = true;
+
+    const sinceLastFlushMs =
+      host.lastFlushAtMs && host.lastFlushAtMs > 0 ? nowMs - host.lastFlushAtMs : 0;
+    if (host.bufferedPoints.length >= 10 || sinceLastFlushMs >= 8000) {
+      void host.flushActiveSnapshot('point_threshold');
+    }
 
     if (result.newLaps && result.newLaps.length > 0) {
       host.lastLapBoundaryMovingMs =
