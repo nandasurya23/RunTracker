@@ -3,6 +3,7 @@ import { stripControlChars } from './request-security';
 
 export const STRAVA_OAUTH_AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const STRAVA_OAUTH_TOKEN_URL = 'https://www.strava.com/oauth/token';
+export const STRAVA_OAUTH_REVOKE_URL = 'https://www.strava.com/oauth/revoke';
 export const STRAVA_OAUTH_DEAUTHORIZE_URL = 'https://www.strava.com/oauth/deauthorize';
 export const STRAVA_UPLOADS_URL = 'https://www.strava.com/api/v3/uploads';
 
@@ -497,17 +498,65 @@ export async function fetchStravaUploadStatus(
 export async function deauthorizeStravaToken(
   accessToken: string,
   fetchImpl: typeof fetch = fetch
-): Promise<void> {
+): Promise<boolean> {
   try {
     const body = new URLSearchParams({ access_token: accessToken });
-    await fetchImpl(STRAVA_OAUTH_DEAUTHORIZE_URL, {
+    const res = await fetchImpl(STRAVA_OAUTH_DEAUTHORIZE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       cache: 'no-store',
       signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
     });
+    return res.ok;
   } catch {
-    // Best-effort only; local cookie is always cleared regardless of network status
+    return false;
   }
+}
+
+/**
+ * Revokes an athlete's Strava authorization reliably even if the short-lived access token
+ * has expired (>6h old). Uses Strava's recommended POST /oauth/revoke (HTTP Basic Auth)
+ * with refresh_token first, falling back to refresh + legacy /oauth/deauthorize if needed.
+ */
+export async function revokeStravaSession(
+  config: StravaServerConfig,
+  session: StravaSessionPayload,
+  nowEpochSec: number = Math.floor(Date.now() / 1000),
+  fetchImpl: typeof fetch = fetch
+): Promise<{ revoked: boolean; method: 'revoke' | 'deauthorize' | 'already_invalid' | 'failed' }> {
+  const basicAuth = Buffer.from(`${config.clientId}:${config.clientSecret}`, 'utf8').toString('base64');
+
+  try {
+    const body = new URLSearchParams({
+      token: session.refreshToken,
+      token_type_hint: 'refresh_token',
+    });
+    const res = await fetchImpl(STRAVA_OAUTH_REVOKE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+      cache: 'no-store',
+      signal: makeTimeoutSignal(STRAVA_FETCH_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      return { revoked: true, method: 'revoke' };
+    }
+  } catch {
+    // Fall through to refresh + legacy deauthorize fallback
+  }
+
+  const fresh = await ensureFreshStravaSession(config, session, nowEpochSec, fetchImpl);
+  if (!fresh.ok) {
+    if (fresh.code === 'RECONNECT_REQUIRED') {
+      return { revoked: true, method: 'already_invalid' };
+    }
+    return { revoked: false, method: 'failed' };
+  }
+
+  const ok = await deauthorizeStravaToken(fresh.session.accessToken, fetchImpl);
+  return { revoked: ok, method: ok ? 'deauthorize' : 'failed' };
 }

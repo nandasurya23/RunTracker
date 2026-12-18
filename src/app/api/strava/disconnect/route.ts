@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractClientIp, stravaDisconnectRateLimiter } from '@/lib/server/rate-limit';
 import { assertSameOrigin } from '@/lib/server/request-security';
-import { deauthorizeStravaToken, getStravaServerConfig } from '@/lib/server/strava-client';
+import { getStravaServerConfig, revokeStravaSession } from '@/lib/server/strava-client';
 import {
   STRAVA_SESSION_COOKIE,
   STRAVA_STATE_COOKIE,
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     const rawCookie = request.cookies.get(STRAVA_SESSION_COOKIE)?.value;
     const session = decryptStravaSession(rawCookie, configRes.config.cookieSecret);
     if (session) {
-      await deauthorizeStravaToken(session.accessToken);
+      await revokeStravaSession(configRes.config, session);
     }
   }
 

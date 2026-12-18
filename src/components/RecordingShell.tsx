@@ -605,9 +605,9 @@ export function RecordingShell() {
                 href={getStravaActivityUrl(stravaBanner.activityId)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="chip-btn chip-btn-sm"
+                className="chip-btn chip-btn-sm strava-view-link"
               >
-                {tr('Open ↗', 'Buka ↗')}
+                View on Strava
               </a>
             )}
             {stravaBanner.kind === 'notice' && (

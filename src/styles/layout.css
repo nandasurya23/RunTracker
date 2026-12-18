@@ -193,15 +193,62 @@
   flex-shrink: 0;
 }
 
-/* === Strava Connect Brand Accent Button === */
-.btn-strava {
-  background-color: #fc4c02;
-  color: #ffffff;
-  border: 1px solid #fc4c02;
+/* === Strava Official Connect Button & Attribution === */
+.btn-strava-official {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  line-height: 0;
 }
 
-.btn-strava:disabled {
+.btn-strava-official:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.strava-connect-img {
+  display: block;
+  height: 48px;
+  width: auto;
+  border-radius: 6px;
+}
+
+.strava-attribution-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-hairline);
+}
+
+.strava-compat-logo {
+  display: block;
+  height: 18px;
+  width: auto;
+}
+
+.strava-privacy-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.strava-view-link {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: #fc4c02;
 }
 
 /* === Main Responsive Workspace === */

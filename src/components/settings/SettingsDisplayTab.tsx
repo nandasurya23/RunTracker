@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import type { WorkoutManager, WorkoutSnapshot } from '@/engines/workout-manager';
 import {
   MAX_BACKUP_BYTES,
@@ -284,7 +285,7 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
                         )}
               </div>
             </div>
-            <div className="dialog-actions">
+            <div className="dialog-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               {stravaStatus?.connected ? (
                 <button
                   type="button"
@@ -306,16 +307,39 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
               ) : (
                 <button
                   type="button"
-                  className="btn btn-strava btn-compact"
+                  className="btn-strava-official"
+                  aria-label="Connect with Strava"
                   disabled={!snap.isOnline || (stravaStatus !== null && !stravaStatus.configured)}
                   onClick={() => {
                     window.location.assign(getStravaConnectUrl());
                   }}
                 >
-                  <i className="ri-links-line" aria-hidden="true" />
-                  <span>{tr('Connect with Strava', 'Hubungkan Strava')}</span>
+                  {/* Official 48px Connect with Strava button asset (Strava Brand Guidelines) */}
+                  <img
+                    src="/strava/btn_strava_connect_with_orange.svg"
+                    alt="Connect with Strava"
+                    width={237}
+                    height={48}
+                    className="strava-connect-img"
+                  />
                 </button>
               )}
+            </div>
+            <div className="strava-attribution-row">
+              <img
+                src={
+                  uiPrefs.daylightMode
+                    ? '/strava/api_logo_cptblWith_strava_horiz_orange.svg'
+                    : '/strava/api_logo_cptblWith_strava_horiz_white.svg'
+                }
+                alt="Compatible with Strava"
+                width={213}
+                height={18}
+                className="strava-compat-logo"
+              />
+              <Link href="/privacy" className="strava-privacy-link">
+                {tr('Privacy Policy', 'Kebijakan Privasi')}
+              </Link>
             </div>
           </div>
         </div>
