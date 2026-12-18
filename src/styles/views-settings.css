@@ -456,6 +456,21 @@
   color: var(--color-text-secondary);
 }
 
+.guide-item-reason {
+  margin: 4px 0 0;
+  padding: 6px 9px;
+  border-left: 2px solid var(--color-accent-primary);
+  border-radius: 0 8px 8px 0;
+  background-color: var(--color-bg-elevated);
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--color-text-secondary);
+}
+
+.guide-item-reason strong {
+  color: var(--color-text-primary);
+}
+
 
 /* === Race Day Pace Band Table === */
 .setting-pill-btn-accent {

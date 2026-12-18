@@ -5,7 +5,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { useI18n, type AppLang } from '@/lib/i18n';
 
 type GuideLang = AppLang;
-type GuideTab = 'start' | 'features' | 'tips';
+type GuideTab = 'start' | 'setup' | 'features' | 'tips';
 
 interface WelcomeGuideModalProps {
   open: boolean;
@@ -19,6 +19,7 @@ interface GuideCardItem {
   icon: string;
   title: string;
   desc: string;
+  reason?: string;
 }
 
 interface GuideFeatureGroup {
@@ -30,10 +31,14 @@ interface GuideCopy {
   tagline: string;
   closeLabel: string;
   tabStart: string;
+  tabSetup: string;
   tabFeatures: string;
   tabTips: string;
+  reasonLabel: string;
   intro: string;
   steps: ReadonlyArray<GuideCardItem>;
+  setupIntro: string;
+  setupGroups: ReadonlyArray<GuideFeatureGroup>;
   featureGroups: ReadonlyArray<GuideFeatureGroup>;
   tipsIntro: string;
   tips: ReadonlyArray<GuideCardItem>;
@@ -45,30 +50,126 @@ const COPY: Record<GuideLang, GuideCopy> = {
     tagline: 'Pendamping lari & panduan suara cukup pakai HP',
     closeLabel: 'Tutup panduan',
     tabStart: 'Mulai',
+    tabSetup: 'Android & iOS',
     tabFeatures: 'Fitur',
     tabTips: 'Penting',
+    reasonLabel: 'Kenapa?',
     intro:
       'Data latihan tersimpan pribadi di HP kamu — tanpa akun, tanpa iklan. Ikuti 4 langkah singkat ini sebelum berlari:',
     steps: [
       {
         icon: 'ri-safari-line',
-        title: 'Buka di Safari (iPhone) atau Chrome (Android)',
-        desc: 'Jika membuka dari Instagram, Threads, atau WhatsApp, pilih "Buka di Safari / Chrome" agar GPS, panduan suara, dan simpan gambar berjalan lancar.',
+        title: 'Buka di Safari (iPhone) atau Chrome (Android) + Tambah ke Layar Utama',
+        desc: 'Jangan buka dari Instagram, Threads, atau WhatsApp. Buka di Safari/Chrome lalu pasang ke Layar Utama (Add to Home Screen) agar tampilan penuh, GPS stabil, dan data lokal awet.',
+      },
+      {
+        icon: 'ri-volume-up-line',
+        title: 'Matikan Mode Silent & Naikkan Volume Media',
+        desc: 'Di iPhone, pastikan saklar fisik Silent tidak aktif (kecuali memakai AirPods/TWS). Di Android, naikkan Volume Media agar suara coach, chime, dan metronom terdengar jelas.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'GPS di Luar — atau Mode Co-Pilot (Tanpa GPS)',
-        desc: 'Tunggu sinyal GPS hijau atau kuning di ruang terbuka untuk merekam rute. Untuk treadmill atau jika rute direkam aplikasi lain, pilih Mode Co-Pilot.',
-      },
-      {
-        icon: 'ri-sound-module-line',
-        title: 'Atur Mode & Kondisi Sebelum Mulai',
-        desc: 'Pilih Run, Walk, Run-Walk, Interval, atau Tempo. Kamu juga bisa menandai kondisi Panas atau Lelah agar batas pace lebih longgar.',
+        title: 'GPS di Luar (Lokasi Akurat ON) — atau Mode Co-Pilot',
+        desc: 'Aktifkan Lokasi Akurat (Precise Location) dan tunggu sinyal GPS hijau/kuning di ruang terbuka sebelum tekan Start. Untuk treadmill atau jika rute direkam jam/aplikasi lain, pakai Mode Co-Pilot.',
       },
       {
         icon: 'ri-lock-2-line',
-        title: 'Pakai Earbuds & Biarkan Layar Terbuka',
-        desc: 'Hindari tombol power saat merekam GPS. Layar otomatis redup gelap dan terkunci sentuhannya setelah 15 detik (tahan 1 detik untuk buka; tahan 1,5 detik untuk selesai).',
+        title: 'Jangan Tekan Tombol Power — Pakai Kunci Layar Gelap',
+        desc: 'Biarkan layar PACELINE tetap terbuka selama lari. Setelah 15 detik, layar otomatis redup hitam dan mengunci sentuhan agar hemat baterai & aman di saku (tahan 1 detik untuk buka; tahan 1,5 detik untuk selesai).',
+      },
+    ],
+    setupIntro:
+      'Supaya jarak tidak berhenti di tengah jalan dan suara panduan selalu terdengar jelas di Android maupun iPhone, ikuti aturan singkat ini:',
+    setupGroups: [
+      {
+        title: '4 Aturan Wajib Saat Lari (Semua HP)',
+        items: [
+          {
+            icon: 'ri-forbid-2-line',
+            title: '1. Jangan Matikan Layar Pakai Tombol Power',
+            desc: 'Biarkan tampilan PACELINE tetap terbuka saat berlari. Setelah 15 detik, layar otomatis menjadi hitam gelap dan terkunci sentuhannya — jadi tetap hemat baterai dan aman dimasukkan ke saku.',
+            reason:
+              'Karena PACELINE dibuka lewat browser (bukan aplikasi dari Play Store/App Store), menekan tombol Power atau pindah ke aplikasi lain membuat HP langsung menidurkan GPS dan mematikan suara panduan. Akibatnya jarak berhenti bertambah dan suara coach hilang.',
+          },
+          {
+            icon: 'ri-volume-up-line',
+            title: '2. Jangan Mode Silent & Besarkan Volume Media',
+            desc: 'Di iPhone, pastikan tombol kecil Silent di samping HP dalam posisi bunyi (tidak terlihat warna oranye), atau pakai earbuds/TWS. Di Android, besarkan Volume Media sebelum mulai lari.',
+            reason:
+              'Di iPhone, mode Silent otomatis membisukan suara panduan dari browser meskipun volume HP sudah penuh (kecuali kamu memakai earbuds/Bluetooth). Di Android, suara panduan mengikuti Volume Media (seperti volume YouTube/Spotify), bukan volume dering telepon.',
+          },
+          {
+            icon: 'ri-compass-3-line',
+            title: '3. Jangan Buka dari Instagram, WhatsApp, atau Threads',
+            desc: 'Selalu buka PACELINE di Safari (iPhone) atau Chrome (Android). Kalau kamu klik link dari IG, WA, atau Threads, ketuk ikon titik tiga lalu pilih "Buka di Safari / Chrome".',
+            reason:
+              'Tampilan browser mini di dalam Instagram, WhatsApp, atau Threads sering membatasi GPS, membuat riwayat lari tidak tersimpan permanen, dan membuat tombol simpan gambar Story gagal bekerja.',
+          },
+          {
+            icon: 'ri-gps-line',
+            title: '4. Aktifkan Lokasi Akurat & Tunggu Sinyal GPS Hijau/Kuning',
+            desc: 'Saat diminta izin lokasi, pastikan opsi "Lokasi Akurat / Tepat" menyala. Berdirilah di luar ruangan (ruang terbuka) sampai tanda GPS berwarna hijau atau kuning sebelum menekan Start.',
+            reason:
+              'Jika Lokasi Akurat mati, HP hanya menebak posisimu secara kasar (bisa meleset ratusan meter), sehingga jarak dan kecepatan lari tidak bisa dihitung dengan benar.',
+          },
+        ],
+      },
+      {
+        title: 'Panduan Khusus iPhone (iOS)',
+        items: [
+          {
+            icon: 'ri-add-box-line',
+            title: 'Cara Pasang ke Layar Utama (Sangat Disarankan)',
+            desc: 'Buka PACELINE di Safari → ketuk tombol Share (ikon kotak dengan panah ke atas) di bagian bawah → geser ke bawah lalu pilih "Tambah ke Layar Utama" (Add to Home Screen) → ketuk Tambah. Selanjutnya, buka PACELINE dari ikon itu setiap kali mau lari.',
+            reason:
+              'Tampilan jadi layar penuh seperti aplikasi biasa tanpa gangguan bar Safari, lebih stabil saat lari, dan riwayat larimu lebih aman dari penghapusan otomatis Safari.',
+          },
+          {
+            icon: 'ri-battery-2-charge-line',
+            title: 'Matikan Tombol Silent & Mode Daya Rendah (Baterai Kuning)',
+            desc: 'Pastikan tombol Silent di samping iPhone tidak aktif (atau pakai AirPods/TWS) dan matikan Mode Daya Rendah (Low Power Mode) selama berlari.',
+            reason:
+              'Mode Daya Rendah membuat iPhone mematikan layar dengan cepat dan mengurangi ketepatan GPS saat kamu berlari.',
+          },
+          {
+            icon: 'ri-map-pin-user-line',
+            title: 'Cek Izin Lokasi Akurat di iPhone',
+            desc: 'Buka Pengaturan iPhone → Privasi & Keamanan → Layanan Lokasi → Situs Web Safari → pilih "Saat Digunakan" dan pastikan tombol "Lokasi Tepat" (Precise Location) aktif.',
+            reason:
+              'Tanpa Lokasi Tepat, iPhone tidak memberikan titik rute lari yang akurat ke Safari.',
+          },
+          {
+            icon: 'ri-footprint-line',
+            title: 'Info Mode Jalan & Getaran di iPhone',
+            desc: 'Saat pertama kali memakai Mode Walk, pilih "Izinkan" (Allow) jika iPhone meminta izin penghitung langkah. Di iPhone, getaran dari browser belum didukung, jadi andalkan suara panduan atau earbuds.',
+          },
+        ],
+      },
+      {
+        title: 'Panduan Khusus Android',
+        items: [
+          {
+            icon: 'ri-smartphone-line',
+            title: 'Cara Pasang ke Layar Utama lewat Chrome (Sangat Disarankan)',
+            desc: 'Buka PACELINE di Google Chrome → ketuk menu titik tiga (⋮) di pojok kanan atas → pilih "Instal aplikasi" atau "Tambahkan ke Layar utama" → ketuk Instal.',
+            reason:
+              'PACELINE akan muncul dengan ikon rapi di layar depan HP seperti aplikasi biasa, tampil layar penuh, dan lebih stabil saat dipakai berlari.',
+          },
+          {
+            icon: 'ri-shield-flash-line',
+            title: 'Matikan Penghemat Baterai Saat Lari',
+            desc: 'Matikan Penghemat Baterai (Battery Saver) sebelum lari. Di HP Xiaomi, Samsung, Oppo, Vivo, atau Realme: buka Pengaturan → Aplikasi → Chrome → Baterai → pilih "Tidak Dibatasi".',
+            reason:
+              'Penghemat baterai Android sering mematikan GPS Chrome secara otomatis di tengah lari agar hemat daya, yang membuat jarak tiba-tiba berhenti atau garis rute melompat lurus.',
+          },
+          {
+            icon: 'ri-headphone-line',
+            title: 'Lokasi Akurat & Mode Earbuds / Musik',
+            desc: 'Pastikan izin lokasi Chrome memakai "Lokasi Akurat". Di Pengaturan Audio PACELINE, pilih "Bareng Musik" kalau kamu lari sambil dengar Spotify/YouTube Music, atau pilih "Kontrol TWS" kalau lari tanpa musik agar bisa jeda/cek jarak langsung dari tombol earbuds.',
+            reason:
+              'Jika "Kontrol TWS" dinyalakan bersamaan dengan Spotify, musik bisa terjeda otomatis karena tombol earbuds dialihkan ke PACELINE.',
+          },
+        ],
       },
     ],
     featureGroups: [
@@ -139,12 +240,17 @@ const COPY: Record<GuideLang, GuideCopy> = {
       },
     ],
     tipsIntro:
-      'Agar ekspektasi tetap realistis, berikut beberapa keterbatasan alami aplikasi web di smartphone:',
+      'Keterbatasan alami aplikasi web di smartphone dan solusi cepat jika menemui kendala saat berlari:',
     tips: [
       {
+        icon: 'ri-volume-mute-line',
+        title: 'Suara Coach Tidak Keluar?',
+        desc: '1) Di iPhone, cek saklar fisik Silent di sisi HP (matikan Silent atau sambungkan AirPods/TWS). 2) Naikkan Volume Media. 3) Unduh Paket Suara Offline di Pengaturan → Audio agar tidak bergantung suara bawaan browser.',
+      },
+      {
         icon: 'ri-battery-2-charge-line',
-        title: 'GPS Browser Berhenti Jika Layar Dimatikan',
-        desc: 'Menekan tombol power (terutama di Safari iPhone) akan menjeda GPS. Biarkan layar tetap terbuka — fitur Kunci Layar gelap membantu mengurangi konsumsi layar.',
+        title: 'Jarak / GPS Berhenti di Tengah Lari?',
+        desc: 'Biasanya karena tombol Power tertekan, berpindah ke aplikasi lain, atau Penghemat Baterai / Low Power Mode aktif. Biarkan layar tetap di PACELINE (pakai Kunci Layar Gelap 15 detik) dan matikan hemat baterai.',
       },
       {
         icon: 'ri-heart-pulse-line',
@@ -152,14 +258,9 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'HP tidak mengukur detak jantung saat berlari. Gunakan cek napas (Talk Test) dan catatan Kondisi Tubuh pasca-lari untuk memantau intensitas dan keselamatan.',
       },
       {
-        icon: 'ri-footprint-line',
-        title: 'Sensor Langkah & Getaran iPhone',
-        desc: 'Mode Walk membaca sensor gerak HP (izinkan di iPhone bila diminta; tampil "--" jika tidak tersedia). Safari iPhone belum mendukung getaran web.',
-      },
-      {
         icon: 'ri-wifi-off-line',
-        title: 'Tetap Jalan Tanpa Internet & Simpan ke Layar Utama',
-        desc: 'GPS, timer, dan panduan suara yang sudah diunduh tetap berjalan tanpa sinyal seluler. Tambahkan ke Layar Utama dan cadangkan data berkala agar riwayat tetap aman.',
+        title: 'Tetap Jalan Tanpa Internet & Cadangkan Data Berkala',
+        desc: 'GPS, timer, dan panduan suara yang sudah diunduh tetap berjalan tanpa sinyal seluler. Pasang ke Layar Utama dan simpan cadangan JSON berkala di Pengaturan → Perangkat agar riwayat tetap aman.',
       },
     ],
     cta: 'Oke, Siap Lari!',
@@ -168,30 +269,126 @@ const COPY: Record<GuideLang, GuideCopy> = {
     tagline: 'Phone-only running audio coach & pacing companion',
     closeLabel: 'Close guide',
     tabStart: 'Start',
+    tabSetup: 'Android & iOS',
     tabFeatures: 'Features',
     tabTips: 'Good to Know',
+    reasonLabel: 'Why?',
     intro:
       'Your workouts stay private on your phone — no account, no ads. Follow these 4 quick steps before you run:',
     steps: [
       {
         icon: 'ri-safari-line',
-        title: 'Open in Safari (iPhone) or Chrome (Android)',
-        desc: 'If opened from Instagram, Threads, or WhatsApp, choose "Open in Safari / Chrome" so GPS, offline audio, and image saving work smoothly.',
+        title: 'Open in Safari (iPhone) or Chrome (Android) + Add to Home Screen',
+        desc: 'Avoid opening inside Instagram, Threads, or WhatsApp. Open in Safari/Chrome and Add to Home Screen for full-screen stability, reliable GPS, and safer local storage.',
+      },
+      {
+        icon: 'ri-volume-up-line',
+        title: 'Turn Off Silent Mode & Raise Media Volume',
+        desc: 'On iPhone, switch the physical Ring/Silent switch OFF (unless wearing AirPods/earbuds). On Android, turn up Media Volume so voice cues, chimes, and metronome play clearly.',
       },
       {
         icon: 'ri-map-pin-2-line',
-        title: 'GPS Outdoors — or Co-Pilot Mode (No GPS)',
-        desc: 'Wait for a green or amber GPS signal outdoors to record your route. For treadmills or when another app records GPS, use Co-Pilot Mode.',
-      },
-      {
-        icon: 'ri-sound-module-line',
-        title: 'Set Mode & Conditions Before Starting',
-        desc: 'Pick Run, Walk, Run-Walk, Interval, or Tempo. You can also tag Hot or Tired before starting to give your pace zone extra breathing room.',
+        title: 'GPS Outdoors (Precise Location ON) — or Co-Pilot Mode',
+        desc: 'Enable Precise Location and wait for a green or amber GPS signal outdoors before tapping Start. For treadmills or when a watch/another app records GPS, use Co-Pilot Mode.',
       },
       {
         icon: 'ri-lock-2-line',
-        title: 'Wear Earbuds & Keep Screen Open',
-        desc: 'Avoid the power button while recording GPS. The screen dims black and locks touch after 15s (hold 1s to unlock; hold 1.5s to finish).',
+        title: 'Do Not Press Power Button — Use Dark Touch Lock',
+        desc: 'Keep PACELINE open while recording. After 15s, the screen dims pure black and locks touch to save battery and prevent pocket taps (hold 1s to unlock; hold 1.5s to finish).',
+      },
+    ],
+    setupIntro:
+      'To keep your GPS tracking smoothly and your voice coach loud and clear on both Android and iPhone, follow these simple rules:',
+    setupGroups: [
+      {
+        title: '4 Must-Know Rules (All Phones)',
+        items: [
+          {
+            icon: 'ri-forbid-2-line',
+            title: '1. Do Not Lock Your Phone With the Power Button',
+            desc: 'Keep PACELINE open on screen while you run. After 15 seconds, the screen automatically turns dark black and locks touch — saving battery and preventing accidental pocket taps.',
+            reason:
+              'Because PACELINE runs in your phone browser (not from the App Store or Play Store), pressing the Power button or switching apps makes your phone pause GPS and silence voice guidance.',
+          },
+          {
+            icon: 'ri-volume-up-line',
+            title: '2. Turn Off Silent Mode & Turn Up Media Volume',
+            desc: 'On iPhone, make sure the physical Silent switch on the side is OFF (not showing orange), or wear earbuds. On Android, turn up your Media Volume before starting.',
+            reason:
+              'On iPhone, Silent Mode mutes browser voice guidance even when your volume is all the way up (unless you use earbuds). On Android, voice guidance uses Media Volume (like YouTube/Spotify), not ringtone volume.',
+          },
+          {
+            icon: 'ri-compass-3-line',
+            title: '3. Do Not Open Inside Instagram, WhatsApp, or Threads',
+            desc: 'Always open PACELINE in Safari (iPhone) or Chrome (Android). If you tapped a link from social media, tap the menu button and choose "Open in Safari / Chrome".',
+            reason:
+              'Mini browsers inside Instagram, WhatsApp, or Threads often block accurate GPS, lose your saved run history, and fail when saving Story images.',
+          },
+          {
+            icon: 'ri-gps-line',
+            title: '4. Turn On Precise Location & Wait for Green/Yellow GPS',
+            desc: 'Allow Precise Location when asked, then stand outdoors under open sky until the GPS badge turns green or yellow before tapping Start.',
+            reason:
+              'With Precise Location off, your phone only guesses your general neighborhood (off by hundreds of meters), so distance and pace cannot be measured accurately.',
+          },
+        ],
+      },
+      {
+        title: 'iPhone (iOS) Quick Guide',
+        items: [
+          {
+            icon: 'ri-add-box-line',
+            title: 'How to Add to Home Screen (Recommended)',
+            desc: 'Open PACELINE in Safari → tap the Share button (square with upward arrow) at the bottom → scroll down and tap "Add to Home Screen" → tap Add. Open PACELINE from that icon before every run.',
+            reason:
+              'It opens full-screen like a regular app with no Safari bars in the way, runs more reliably, and keeps your saved run history safer on your phone.',
+          },
+          {
+            icon: 'ri-battery-2-charge-line',
+            title: 'Turn Off Silent Mode & Low Power Mode (Yellow Battery)',
+            desc: 'Keep the side Silent switch OFF (or use AirPods/earbuds) and turn off Low Power Mode while running.',
+            reason:
+              'Low Power Mode makes iPhone turn off your screen quickly and reduces GPS accuracy during your run.',
+          },
+          {
+            icon: 'ri-map-pin-user-line',
+            title: 'Check Precise Location on iPhone',
+            desc: 'Open iPhone Settings → Privacy & Security → Location Services → Safari Websites → select "While Using the App" and make sure "Precise Location" is ON.',
+            reason:
+              'Without Precise Location, iPhone will not share your exact running route with Safari.',
+          },
+          {
+            icon: 'ri-footprint-line',
+            title: 'Walk Mode Steps & iPhone Vibration',
+            desc: 'When using Walk mode for the first time, tap "Allow" if iPhone asks for motion access. iPhone browsers do not support vibration, so rely on voice cues or earbuds.',
+          },
+        ],
+      },
+      {
+        title: 'Android Quick Guide',
+        items: [
+          {
+            icon: 'ri-smartphone-line',
+            title: 'How to Add to Home Screen in Chrome (Recommended)',
+            desc: 'Open PACELINE in Google Chrome → tap the three-dot menu (⋮) in the top right → tap "Install app" or "Add to Home screen" → tap Install.',
+            reason:
+              'PACELINE appears with a clean icon on your Home Screen, opens full-screen like a regular app, and is less likely to be closed in the background.',
+          },
+          {
+            icon: 'ri-shield-flash-line',
+            title: 'Turn Off Battery Saver While Running',
+            desc: 'Turn off Battery Saver before your run. On Xiaomi, Samsung, Oppo, Vivo, or Realme phones: open Settings → Apps → Chrome → Battery → choose "Unrestricted".',
+            reason:
+              'Android battery savers often pause Chrome GPS mid-run to save power, which can freeze your distance or draw straight lines on your map.',
+          },
+          {
+            icon: 'ri-headphone-line',
+            title: 'Precise Location & Music / Earbuds Mode',
+            desc: 'Allow "Use precise location" for Chrome. In PACELINE Audio Settings, choose "With Music" if you listen to Spotify/YouTube Music, or "Earbuds Control" if running without music so earbud buttons can pause or check pace.',
+            reason:
+              'Turning on "Earbuds Control" while playing Spotify can pause your music because earbud buttons are routed to PACELINE instead.',
+          },
+        ],
       },
     ],
     featureGroups: [
@@ -262,12 +459,17 @@ const COPY: Record<GuideLang, GuideCopy> = {
       },
     ],
     tipsIntro:
-      'To keep expectations clear, here are the honest limits of a mobile web app:',
+      'Honest limits of a mobile web app and quick fixes if something stops working mid-run:',
     tips: [
       {
+        icon: 'ri-volume-mute-line',
+        title: 'No Voice Coach Audio?',
+        desc: '1) On iPhone, flip the side Silent switch OFF (or wear AirPods/earbuds). 2) Turn up Media Volume. 3) Download the Offline Voice Pack in Settings → Audio for reliable voice guidance.',
+      },
+      {
         icon: 'ri-battery-2-charge-line',
-        title: 'Browsers Pause GPS When Screen Is Locked',
-        desc: 'Pressing the power button (especially on iPhone Safari) pauses GPS. Keep the page open — the dark Screen Lock helps reduce screen power use.',
+        title: 'GPS or Distance Stopped Mid-Run?',
+        desc: 'Usually caused by pressing the Power button, switching apps, or Battery Saver / Low Power Mode. Keep PACELINE open (rely on Dark Touch Lock after 15s) and disable battery saver while running.',
       },
       {
         icon: 'ri-heart-pulse-line',
@@ -275,14 +477,9 @@ const COPY: Record<GuideLang, GuideCopy> = {
         desc: 'A phone cannot measure wrist heart rate. Use Talk Test check-ins and post-run Body Feel tags to track effort and safety honestly.',
       },
       {
-        icon: 'ri-footprint-line',
-        title: 'Walk Step Sensor & iPhone Vibration',
-        desc: 'Walk mode reads your phone motion sensor (allow on iPhone when prompted; shows "--" if unavailable). iOS Safari does not support web vibration.',
-      },
-      {
         icon: 'ri-wifi-off-line',
-        title: 'Works Offline & Add to Home Screen',
-        desc: 'GPS, timer, and downloaded voice cues keep working without cellular data. Add PACELINE to your Home Screen and back up your data periodically.',
+        title: 'Works Offline & Back Up Data Periodically',
+        desc: 'GPS, timer, and downloaded voice cues keep working without cellular data. Add PACELINE to your Home Screen and save a JSON backup periodically in Settings → Device.',
       },
     ],
     cta: "Got It, Let's Run!",
@@ -307,27 +504,27 @@ export function WelcomeGuideModal({
   if (showCompactFirstRun) {
     const quickSteps = [
       {
-        icon: 'ri-map-pin-2-line',
-        title: tr('GPS Outdoors — or Co-Pilot Indoors', 'GPS di Luar — atau Mode Co-Pilot'),
+        icon: 'ri-volume-up-line',
+        title: tr('Turn Off Silent Mode & Raise Media Volume', 'Matikan Mode Silent & Besarkan Volume Media'),
         desc: tr(
-          'Wait for a GPS signal outdoors, or tap Co-Pilot Mode to run guided intervals indoors without GPS.',
-          'Tunggu sinyal GPS di ruang terbuka, atau pakai Mode Co-Pilot untuk lari terpandu di dalam ruangan tanpa GPS.'
-        ),
-      },
-      {
-        icon: 'ri-headphone-line',
-        title: tr('Wear Earbuds for Voice Guidance', 'Pakai Earbuds untuk Panduan Suara'),
-        desc: tr(
-          'Calm Indonesian & English voice cues for distance splits, run-walk phases, and pace checks.',
-          'Panduan suara bahasa Indonesia & Inggris untuk jarak, pergantian lari-jalan, dan cek pace.'
+          'On iPhone, the side Silent switch mutes browser voice guidance (unless using earbuds). On Android, turn up Media Volume.',
+          'Di iPhone, tombol Silent membisukan suara panduan (kecuali pakai earbuds/TWS). Di Android, besarkan Volume Media.'
         ),
       },
       {
         icon: 'ri-lock-2-line',
-        title: tr('Keep Screen Open (Dark Screen Lock)', 'Biarkan Layar Terbuka (Kunci Layar)'),
+        title: tr('Do Not Lock Phone (Use Dark Touch Lock)', 'Jangan Tekan Tombol Power (Pakai Kunci Layar Gelap)'),
         desc: tr(
-          'Avoid the power button while recording GPS. The screen dims dark and locks touch after 15s.',
-          'Hindari tombol power saat merekam GPS. Layar otomatis redup gelap dan terkunci sentuhannya setelah 15 detik.'
+          'Pressing Power pauses browser GPS & audio. Keep PACELINE open — screen dims black and locks touch after 15s.',
+          'Menekan tombol Power menjeda GPS & suara browser. Biarkan layar terbuka — otomatis redup gelap & terkunci setelah 15 detik.'
+        ),
+      },
+      {
+        icon: 'ri-add-box-line',
+        title: tr('Add to Home Screen (Safari / Chrome)', 'Tambah ke Layar Utama (Safari / Chrome)'),
+        desc: tr(
+          'Open in Safari (iOS) or Chrome (Android) — not IG/WA — and Add to Home Screen for full-screen GPS stability.',
+          'Buka di Safari (iPhone) atau Chrome (Android) — bukan IG/WA — lalu Tambah ke Layar Utama agar layar penuh & GPS stabil.'
         ),
       },
     ];
@@ -427,9 +624,12 @@ export function WelcomeGuideModal({
             <button
               type="button"
               className="btn btn-secondary btn-compact"
-              onClick={() => setExpandedFull(true)}
+              onClick={() => {
+                setTab('setup');
+                setExpandedFull(true);
+              }}
             >
-              <span>{tr('Read Full Guide', 'Lihat Panduan Lengkap')}</span>
+              <span>{tr('Android & iOS Setup Guide', 'Panduan Lengkap Android & iOS')}</span>
             </button>
           </div>
         </div>
@@ -484,6 +684,16 @@ export function WelcomeGuideModal({
             type="button"
             role="tab"
             className="segmented-tab"
+            aria-selected={tab === 'setup'}
+            onClick={() => setTab('setup')}
+          >
+            <i className="ri-smartphone-line" aria-hidden="true" />
+            <span>{t.tabSetup}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="segmented-tab"
             aria-selected={tab === 'features'}
             onClick={() => setTab('features')}
           >
@@ -522,6 +732,33 @@ export function WelcomeGuideModal({
                   </div>
                 ))}
               </div>
+            </>
+          )}
+
+          {tab === 'setup' && (
+            <>
+              <p className="guide-intro">{t.setupIntro}</p>
+              {t.setupGroups.map((group) => (
+                <div key={group.title} className="guide-list" style={{ marginTop: 10 }}>
+                  <h3 className="guide-section-title">{group.title}</h3>
+                  {group.items.map((item) => (
+                    <div key={item.title} className="guide-item-row">
+                      <div className="guide-item-body">
+                        <div className="guide-item-title">
+                          <i className={item.icon} aria-hidden="true" />
+                          <span>{item.title}</span>
+                        </div>
+                        <p className="guide-item-desc">{item.desc}</p>
+                        {item.reason && (
+                          <p className="guide-item-reason">
+                            <strong>{t.reasonLabel}</strong> {item.reason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
             </>
           )}
 
