@@ -2,6 +2,7 @@ import {
   AUDIO_PATTERNS,
   HAPTIC_PATTERNS,
   WORKOUT_EVENTS,
+  type AudioHealthState,
   type AudioNote,
   type DispatchResult,
   type FeedbackCapabilities,
@@ -48,6 +49,8 @@ export class AudioHapticManager {
   private audioUnlocked = false;
   private pendingMetronomeBurstSec: number | null = null;
   private metronomeDelayTimerId: ReturnType<typeof setTimeout> | null = null;
+  private audioSessionIdleTimerId: ReturnType<typeof setTimeout> | null = null;
+  private onHealthChange: (() => void) | null = null;
   private unbindListeners: Array<() => void> = [];
   private voicePack = new VoicePackPlayer();
   private metronome = new CadenceMetronome();
@@ -84,36 +87,73 @@ export class AudioHapticManager {
         if (!ctx) return null;
         return this.voicePack.playSequence(ctx, lang, clips, delayMs, true, onComplete);
       },
-      scheduleSpeechFallback: (delayMs, isStillValid, text, lang, onComplete) => {
-        this.speech.scheduleSpeak(delayMs, isStillValid, text, lang, onComplete);
+      scheduleSpeechFallback: (delayMs, isStillValid, text, lang, onComplete, onFailed) => {
+        this.speech.scheduleSpeak(delayMs, isStillValid, text, lang, onComplete, onFailed);
       },
       isSpeechSupported: () => this.capabilities.speechSupported,
       resolveLang: () => this.resolveVoicePackLang(),
+      onCueStart: () => this.#syncAudioSession(true),
+      onCueFailure: (_eventType, priority) => {
+        if (priority >= 3) {
+          this.triggerHapticPulse(140);
+        }
+        this.onHealthChange?.();
+      },
       onIdle: () => this.#onCueQueueIdle(),
     });
     this.#bindLifecycleRecovery();
   }
 
+  setOnHealthChange(cb: (() => void) | null): void {
+    this.onHealthChange = cb;
+  }
+
+  getAudioHealth(): AudioHealthState {
+    if (!this.capabilities.audioSupported) return 'unsupported';
+    if (!this.audioCtx) return this.audioUnlocked ? 'ready' : 'suspended';
+    const st = this.audioCtx.state as string;
+    if (st === 'running') return 'ready';
+    if (st === 'interrupted') return 'interrupted';
+    return 'suspended';
+  }
+
   #bindLifecycleRecovery(): void {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
     const recover = () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden') {
+        this.speech.resetPrime();
+        return;
+      }
       const ctx = this.audioCtx;
       if (ctx && ctx.state !== 'running') {
         void Promise.race([
           ctx.resume(),
           new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-        ]).catch(() => {});
+        ])
+          .catch(() => {})
+          .finally(() => {
+            this.onHealthChange?.();
+          });
       }
       this.speech.recoverIfStalled(() => {
         this.cueQueue.finishCurrentGeneration(this.cueQueue.getGeneration());
       });
     };
+    const onUserGesture = () => {
+      if (!this.preferences.audioEnabled && !this.preferences.voiceEnabled) return;
+      if (this.audioCtx && this.audioCtx.state !== 'running') {
+        this.unlockAudio();
+      }
+    };
     document.addEventListener('visibilitychange', recover);
     window.addEventListener('pageshow', recover);
+    window.addEventListener('pointerdown', onUserGesture, { passive: true });
+    window.addEventListener('touchstart', onUserGesture, { passive: true });
     this.unbindListeners.push(() => {
       document.removeEventListener('visibilitychange', recover);
       window.removeEventListener('pageshow', recover);
+      window.removeEventListener('pointerdown', onUserGesture);
+      window.removeEventListener('touchstart', onUserGesture);
     });
   }
 
@@ -142,6 +182,7 @@ export class AudioHapticManager {
       speechSupported: this.capabilities.speechSupported,
       vibrationSupported: this.capabilities.vibrationSupported,
       audioUnlocked: this.audioUnlocked,
+      audioHealth: this.getAudioHealth(),
     };
   }
 
@@ -213,15 +254,41 @@ export class AudioHapticManager {
     }
   }
 
-  #syncAudioSession(): void {
+  #syncAudioSession(cueActive = false): void {
     try {
       const nav =
         typeof navigator !== 'undefined'
           ? (navigator as unknown as { audioSession?: { type?: string } })
           : null;
-      if (nav?.audioSession) {
-        nav.audioSession.type =
-          this.preferences.twsMode === 'hands_free' ? 'playback' : 'ambient';
+      if (!nav?.audioSession) return;
+      if (this.audioSessionIdleTimerId !== null) {
+        clearTimeout(this.audioSessionIdleTimerId);
+        this.audioSessionIdleTimerId = null;
+      }
+      if (this.preferences.twsMode === 'hands_free') {
+        nav.audioSession.type = 'playback';
+        return;
+      }
+      // In with_music mode on iOS Safari 17+, use 'transient' during active cues so iOS
+      // ignores the hardware Mute switch and ducks Spotify/Apple Music, then restore 'ambient' when idle.
+      if (cueActive) {
+        try {
+          nav.audioSession.type = 'transient';
+        } catch {
+          nav.audioSession.type = 'auto';
+        }
+      } else {
+        this.audioSessionIdleTimerId = setTimeout(() => {
+          this.audioSessionIdleTimerId = null;
+          if (this.cueQueue.hasActiveCue() || this.cueQueue.hasPendingCues()) return;
+          try {
+            if (nav.audioSession && this.preferences.twsMode !== 'hands_free') {
+              nav.audioSession.type = 'ambient';
+            }
+          } catch {
+            // Ignore
+          }
+        }, 250);
       }
     } catch {
       // Ignore unsupported audioSession environments
@@ -269,13 +336,15 @@ export class AudioHapticManager {
         const boundCtx = this.audioCtx;
         if (typeof boundCtx.addEventListener === 'function') {
           const onStateChange = () => {
-            if (
-              boundCtx === this.audioCtx &&
-              (boundCtx.state === 'interrupted' || boundCtx.state === 'suspended') &&
-              typeof document !== 'undefined' &&
-              document.visibilityState === 'visible'
-            ) {
-              boundCtx.resume().catch(() => {});
+            if (boundCtx === this.audioCtx) {
+              if (
+                (boundCtx.state === 'interrupted' || boundCtx.state === 'suspended') &&
+                typeof document !== 'undefined' &&
+                document.visibilityState === 'visible'
+              ) {
+                boundCtx.resume().catch(() => {});
+              }
+              this.onHealthChange?.();
             }
           };
           boundCtx.addEventListener('statechange', onStateChange);
@@ -336,6 +405,7 @@ export class AudioHapticManager {
   }
 
   #onCueQueueIdle(): void {
+    this.#syncAudioSession(false);
     if (this.pendingMetronomeBurstSec === null) return;
     const durationSec = this.pendingMetronomeBurstSec;
     this.pendingMetronomeBurstSec = null;
@@ -368,6 +438,11 @@ export class AudioHapticManager {
 
   destroy(): void {
     this.stopAll({ includeMetronome: true });
+    if (this.audioSessionIdleTimerId !== null) {
+      clearTimeout(this.audioSessionIdleTimerId);
+      this.audioSessionIdleTimerId = null;
+    }
+    this.onHealthChange = null;
     for (const unbind of this.unbindListeners) {
       unbind();
     }
@@ -406,6 +481,7 @@ export class AudioHapticManager {
         this.audioUnlocked = true;
         audioOk = true;
         void this.voicePack.preloadEssentials(ctx, this.resolveVoicePackLang());
+        this.onHealthChange?.();
       } catch {
         this.audioUnlocked = false;
       }

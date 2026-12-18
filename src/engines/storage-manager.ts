@@ -1,5 +1,9 @@
 import { ACTIVITY_MODES } from './interval-guide';
 import {
+  clearEmergencyCheckpoint,
+  loadEmergencyCheckpoint,
+} from './emergency-checkpoint';
+import {
   DB_NAME,
   DB_VERSION,
   STORAGE_STATUS,
@@ -193,6 +197,7 @@ export class StorageManager {
 
   /**
    * Appends newly buffered track points and updates active_session metadata in one transaction.
+   * Reconnects and retries once if the mobile browser silently closed an idle IDB handle.
    */
   async saveActiveSnapshot(
     sessionRecord: ActiveSessionRecord,
@@ -202,40 +207,62 @@ export class StorageManager {
       return { ok: false, status: this.getStatus() };
     }
 
+    const writeOnce = async (): Promise<void> => {
+      if (!this.db) throw new Error('Local database connection unavailable.');
+      const tx = this.db.transaction(
+        [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
+        'readwrite'
+      );
+      const sessionStore = tx.objectStore(STORES.ACTIVE_SESSION);
+      const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
+
+      sessionStore.put({
+        ...sessionRecord,
+        id: 'current',
+        updatedAtMs: Date.now(),
+      });
+
+      for (const pt of bufferedPoints) {
+        const req = pointsStore.add(pt);
+        req.onerror = (ev: Event) => {
+          // Ignore duplicate (sessionId, seq) keys so retried flushes remain idempotent
+          if (req.error && req.error.name === 'ConstraintError') {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        };
+      }
+
+      await promisifyTransaction(tx);
+    };
+
     return this.#enqueue<SaveSnapshotResult>(async () => {
-      if (!this.db) {
+      if (!(await this.#ensureReady())) {
         return { ok: false, status: this.getStatus() };
       }
       this.status = STORAGE_STATUS.SAVING;
       try {
-        const tx = this.db.transaction(
-          [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
-          'readwrite'
-        );
-        const sessionStore = tx.objectStore(STORES.ACTIVE_SESSION);
-        const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
-
-        sessionStore.put({
-          ...sessionRecord,
-          id: 'current',
-          updatedAtMs: Date.now(),
-        });
-
-        for (const pt of bufferedPoints) {
-          const req = pointsStore.add(pt);
-          req.onerror = (ev: Event) => {
-            // Ignore duplicate (sessionId, seq) keys so retried flushes remain idempotent
-            if (req.error && req.error.name === 'ConstraintError') {
-              ev.preventDefault();
-              ev.stopPropagation();
+        try {
+          await writeOnce();
+        } catch (firstErr: unknown) {
+          const name = (firstErr as { name?: string } | null)?.name || '';
+          if (name === 'InvalidStateError' || name === 'AbortError') {
+            // Reconnect once if mobile browser silently closed the idle IDB handle after backgrounding
+            this.db = null;
+            this.available = false;
+            if (await this.#ensureReady()) {
+              await writeOnce();
+            } else {
+              throw firstErr;
             }
-          };
+          } else {
+            throw firstErr;
+          }
         }
-
-        await promisifyTransaction(tx);
         this.status = STORAGE_STATUS.SAVED;
         this.lastSavedAtMs = Date.now();
         this.lastError = null;
+        clearEmergencyCheckpoint();
         return { ok: true, status: this.getStatus() };
       } catch (err: unknown) {
         this.status = STORAGE_STATUS.ERROR;
@@ -247,12 +274,19 @@ export class StorageManager {
 
   /**
    * Loads unfinished session & validates integrity. Never deletes unfinished session automatically.
+   * Merges any newer synchronous emergency checkpoint written during pagehide/freeze.
    */
   async loadPendingSession(): Promise<RecoveredSession | null> {
-    if (!this.available || !this.db) return null;
+    const emergency = loadEmergencyCheckpoint();
+    if (!this.available || !this.db) {
+      if (!emergency) return null;
+      return this.#buildRecoveredSession(emergency.session, emergency.points, true);
+    }
 
     return this.#enqueue<RecoveredSession | null>(async () => {
-      if (!this.db) return null;
+      if (!this.db) {
+        return emergency ? this.#buildRecoveredSession(emergency.session, emergency.points, true) : null;
+      }
       try {
         const tx = this.db.transaction(
           [STORES.ACTIVE_SESSION, STORES.ACTIVE_TRACK_POINTS],
@@ -261,70 +295,108 @@ export class StorageManager {
         const sessionStore = tx.objectStore(STORES.ACTIVE_SESSION);
         const pointsStore = tx.objectStore(STORES.ACTIVE_TRACK_POINTS);
 
-        const session = await promisifyRequest<ActiveSessionRecord | undefined>(
+        const idbSession = await promisifyRequest<ActiveSessionRecord | undefined>(
           sessionStore.get('current')
         );
-        if (!session || typeof session.sessionId !== 'string') {
+        if (!idbSession || typeof idbSession.sessionId !== 'string') {
+          if (emergency) {
+            return this.#buildRecoveredSession(emergency.session, emergency.points, true);
+          }
           return null;
         }
 
         const index = pointsStore.index('by_session');
-        const rawPoints = await promisifyRequest<unknown[]>(index.getAll(session.sessionId));
+        const rawPoints = await promisifyRequest<unknown[]>(index.getAll(idbSession.sessionId));
         const validPoints = Array.isArray(rawPoints)
           ? rawPoints.filter(isValidTrackPoint)
           : [];
 
-        const {
-          sortedPoints,
-          replayedDistanceMeters,
-          maxSegmentIndex,
-          replayedAutoLaps,
-          replayedLapBoundaryMovingMs,
-        } = replayDistanceAndSegments(validPoints);
+        let session = idbSession;
+        let mergedPoints = validPoints;
+        let mergedFromEmergency = false;
 
-        const distanceMismatch =
-          sortedPoints.length > 0 &&
-          Math.abs((session.movingDistanceMeters || 0) - replayedDistanceMeters) > 1;
-        const safeMovingDistance = distanceMismatch
-          ? replayedDistanceMeters
-          : Number.isFinite(session.movingDistanceMeters)
-            ? session.movingDistanceMeters
-            : 0;
+        if (emergency && emergency.session.sessionId === idbSession.sessionId) {
+          const bySeq = new Map<number, StoredTrackPoint>();
+          for (const pt of validPoints) bySeq.set(pt.seq, pt);
+          for (const pt of emergency.points) {
+            if (pt.sessionId === idbSession.sessionId && !bySeq.has(pt.seq)) {
+              bySeq.set(pt.seq, pt);
+              mergedFromEmergency = true;
+            }
+          }
+          mergedPoints = Array.from(bySeq.values());
+          const emergencyNewer =
+            (emergency.session.revision ?? 0) > (idbSession.revision ?? 0) ||
+            (emergency.session.updatedAtMs ?? 0) > (idbSession.updatedAtMs ?? 0);
+          if (emergencyNewer) {
+            session = { ...idbSession, ...emergency.session };
+            mergedFromEmergency = true;
+          }
+        }
 
-        const storedLaps = Array.isArray(session.laps)
-          ? (session.laps as Array<{ isManual?: boolean; completedAtMs?: number }>)
-          : [];
-        const storedAutoCount = storedLaps.filter((l) => !l?.isManual).length;
-        const needsLapReplay =
-          replayedAutoLaps.length > 0 &&
-          (distanceMismatch || replayedAutoLaps.length > storedAutoCount);
-
-        const mergedLaps = needsLapReplay
-          ? [
-              ...replayedAutoLaps,
-              ...storedLaps.filter((l) => Boolean(l?.isManual)),
-            ].sort((a, b) => (a.completedAtMs || 0) - (b.completedAtMs || 0))
-          : storedLaps;
-
-        return {
-          session: {
-            ...session,
-            movingDistanceMeters: safeMovingDistance,
-            segmentIndex: Math.max(session.segmentIndex || 0, maxSegmentIndex),
-            pointCount: sortedPoints.length,
-            laps: mergedLaps,
-            lastCompletedLapBoundaryMs: needsLapReplay
-              ? replayedLapBoundaryMovingMs
-              : session.lastCompletedLapBoundaryMs || 0,
-          },
-          points: sortedPoints,
-          integrityRepaired: sortedPoints.length !== (session.pointCount || 0) || needsLapReplay,
-        };
+        return this.#buildRecoveredSession(session, mergedPoints, mergedFromEmergency);
       } catch (err: unknown) {
         this.lastError = this.#classifyError(err);
+        if (emergency) {
+          return this.#buildRecoveredSession(emergency.session, emergency.points, true);
+        }
         return { corrupted: true, error: this.lastError };
       }
     });
+  }
+
+  #buildRecoveredSession(
+    session: ActiveSessionRecord,
+    validPoints: StoredTrackPoint[],
+    mergedFromEmergency: boolean
+  ): RecoveredSession {
+    const {
+      sortedPoints,
+      replayedDistanceMeters,
+      maxSegmentIndex,
+      replayedAutoLaps,
+      replayedLapBoundaryMovingMs,
+    } = replayDistanceAndSegments(validPoints);
+
+    const distanceMismatch =
+      sortedPoints.length > 0 &&
+      Math.abs((session.movingDistanceMeters || 0) - replayedDistanceMeters) > 1;
+    const safeMovingDistance = distanceMismatch
+      ? replayedDistanceMeters
+      : Number.isFinite(session.movingDistanceMeters)
+        ? session.movingDistanceMeters
+        : 0;
+
+    const storedLaps = Array.isArray(session.laps)
+      ? (session.laps as Array<{ isManual?: boolean; completedAtMs?: number }>)
+      : [];
+    const storedAutoCount = storedLaps.filter((l) => !l?.isManual).length;
+    const needsLapReplay =
+      replayedAutoLaps.length > 0 &&
+      (distanceMismatch || replayedAutoLaps.length > storedAutoCount);
+
+    const mergedLaps = needsLapReplay
+      ? [
+          ...replayedAutoLaps,
+          ...storedLaps.filter((l) => Boolean(l?.isManual)),
+        ].sort((a, b) => (a.completedAtMs || 0) - (b.completedAtMs || 0))
+      : storedLaps;
+
+    return {
+      session: {
+        ...session,
+        movingDistanceMeters: safeMovingDistance,
+        segmentIndex: Math.max(session.segmentIndex || 0, maxSegmentIndex),
+        pointCount: sortedPoints.length,
+        laps: mergedLaps,
+        lastCompletedLapBoundaryMs: needsLapReplay
+          ? replayedLapBoundaryMovingMs
+          : session.lastCompletedLapBoundaryMs || 0,
+      },
+      points: sortedPoints,
+      integrityRepaired:
+        mergedFromEmergency || sortedPoints.length !== (session.pointCount || 0) || needsLapReplay,
+    };
   }
 
   /**
@@ -389,6 +461,7 @@ export class StorageManager {
         this.status = STORAGE_STATUS.SAVED;
         this.lastSavedAtMs = Date.now();
         this.lastError = null;
+        clearEmergencyCheckpoint();
         this.requestPersistentStorage();
         return { ok: true, status: this.getStatus() };
       } catch (err: unknown) {
@@ -400,6 +473,7 @@ export class StorageManager {
   }
 
   async discardActiveSession(sessionId: string | null = null): Promise<boolean> {
+    clearEmergencyCheckpoint();
     if (!this.available || !this.db) return false;
 
     return this.#enqueue<boolean>(async () => {

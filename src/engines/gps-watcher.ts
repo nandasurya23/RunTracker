@@ -16,6 +16,7 @@ export class GpsWatcher {
   lastOnPosition: ((pos: RawPosition) => void) | null = null;
   lastOnError: ((err: GpsError) => void) | null = null;
   nudgeInFlight: boolean = false;
+  private nudgeSafetyTimerId: ReturnType<typeof setTimeout> | null = null;
   private watchGen = 0;
 
   constructor(config: Partial<GpsConfig> = DEFAULT_GPS_CONFIG) {
@@ -143,10 +144,25 @@ export class GpsWatcher {
     }
     this.nudgeInFlight = true;
     const gen = this.watchGen;
+    if (this.nudgeSafetyTimerId !== null) {
+      clearTimeout(this.nudgeSafetyTimerId);
+    }
+    // Safety reset: mobile browsers may drop getCurrentPosition callbacks across suspend
+    this.nudgeSafetyTimerId = setTimeout(() => {
+      this.nudgeSafetyTimerId = null;
+      this.nudgeInFlight = false;
+    }, 6500);
+    const clearNudge = () => {
+      this.nudgeInFlight = false;
+      if (this.nudgeSafetyTimerId !== null) {
+        clearTimeout(this.nudgeSafetyTimerId);
+        this.nudgeSafetyTimerId = null;
+      }
+    };
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          this.nudgeInFlight = false;
+          clearNudge();
           if (gen !== this.watchGen || this.watchId === null) return;
           this.lastOnPosition?.({
             lat: position.coords.latitude,
@@ -179,7 +195,7 @@ export class GpsWatcher {
           });
         },
         () => {
-          this.nudgeInFlight = false;
+          clearNudge();
         },
         {
           enableHighAccuracy: true,
@@ -189,7 +205,7 @@ export class GpsWatcher {
       );
       return true;
     } catch {
-      this.nudgeInFlight = false;
+      clearNudge();
       return false;
     }
   }
@@ -205,6 +221,11 @@ export class GpsWatcher {
 
   stop(): void {
     this.watchGen += 1;
+    this.nudgeInFlight = false;
+    if (this.nudgeSafetyTimerId !== null) {
+      clearTimeout(this.nudgeSafetyTimerId);
+      this.nudgeSafetyTimerId = null;
+    }
     if (this.watchId !== null && this.isSupported()) {
       navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null;

@@ -398,6 +398,7 @@ export interface AudioManagerLike {
   setPreferences(nextPrefs: Partial<PreferencesPatch>): void;
   getCapabilities(): FeedbackCapabilities;
   unlockAudio(): boolean;
+  setOnHealthChange?(cb: (() => void) | null): void;
   dispatch(eventType: string, payload?: Record<string, unknown>): FeedbackDispatchResult;
   testFeedback(): FeedbackDispatchResult;
   playCountdownTick(step: number): void;

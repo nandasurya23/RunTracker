@@ -5,15 +5,15 @@ import type { VoicePackLang } from './audio-voice-pack';
 export const SYSTEM_INTERRUPT_EVENTS = new Set<string>([
   WORKOUT_EVENTS.WORKOUT_STARTED,
   WORKOUT_EVENTS.WORKOUT_PAUSED,
-  WORKOUT_EVENTS.AUTO_PAUSED,
   WORKOUT_EVENTS.WORKOUT_RESUMED,
-  WORKOUT_EVENTS.AUTO_RESUMED,
   WORKOUT_EVENTS.WORKOUT_FINISHED,
 ]);
 
 export const HIGH_PRIORITY_QUEUED_EVENTS = new Set<string>([
   WORKOUT_EVENTS.KILOMETER_COMPLETED,
   WORKOUT_EVENTS.MANUAL_LAP,
+  WORKOUT_EVENTS.AUTO_PAUSED,
+  WORKOUT_EVENTS.AUTO_RESUMED,
   WORKOUT_EVENTS.PHASE_RUN,
   WORKOUT_EVENTS.PHASE_WALK,
   WORKOUT_EVENTS.PHASE_WARMUP,
@@ -85,10 +85,13 @@ export interface CueQueuePlaybackAdapter {
     isStillValid: () => boolean,
     text: string,
     lang: VoicePackLang,
-    onComplete: () => void
+    onComplete: () => void,
+    onFailed?: () => void
   ): void;
   isSpeechSupported(): boolean;
   resolveLang(): VoicePackLang;
+  onCueStart?(): void;
+  onCueFailure?(eventType: string, priority: number): void;
   onIdle(): void;
 }
 
@@ -234,6 +237,7 @@ export class AudioCueQueue {
   #runCue(cue: UnifiedAudioCue): void {
     const gen = this.generation;
     this.activeCue = cue;
+    this.adapter.onCueStart?.();
     this.adapter.setMetronomeDucked(true);
 
     const chimePlayed = this.adapter.playChime(cue.chimeEvent);
@@ -267,6 +271,22 @@ export class AudioCueQueue {
     const isStillValid = () => gen === this.generation;
     const lang = this.adapter.resolveLang();
 
+    const triggerSpeechOrFail = (delay: number) => {
+      if (cue.text && this.adapter.isSpeechSupported()) {
+        this.adapter.scheduleSpeechFallback(
+          delay,
+          isStillValid,
+          cue.text,
+          lang,
+          onVoiceComplete,
+          () => this.adapter.onCueFailure?.(cue.eventType, cue.priority)
+        );
+      } else {
+        this.adapter.onCueFailure?.(cue.eventType, cue.priority);
+        onVoiceComplete();
+      }
+    };
+
     if (cue.clips.length > 0) {
       const voiceEarliestAtMs = Date.now() + voiceDelayMs;
       const playPromise = this.adapter.playVoicePack(lang, cue.clips, voiceDelayMs, onVoiceComplete);
@@ -274,17 +294,26 @@ export class AudioCueQueue {
         void playPromise.then((ok) => {
           if (!isStillValid()) return;
           if (!ok) {
-            if (cue.text && this.adapter.isSpeechSupported()) {
-              this.adapter.scheduleSpeechFallback(
-                Math.max(0, voiceEarliestAtMs - Date.now()),
-                isStillValid,
-                cue.text,
-                lang,
-                onVoiceComplete
-              );
-            } else {
-              onVoiceComplete();
+            if (cue.priority >= 3) {
+              // Retry once after 350ms for critical cues (e.g. 1 KM split) in case AudioContext was mid-resume
+              this.timerId = setTimeout(() => {
+                this.timerId = null;
+                if (!isStillValid()) return;
+                const retryPromise = this.adapter.playVoicePack(lang, cue.clips, 0, onVoiceComplete);
+                if (retryPromise) {
+                  void retryPromise.then((retryOk) => {
+                    if (!isStillValid()) return;
+                    if (!retryOk) {
+                      triggerSpeechOrFail(0);
+                    }
+                  });
+                } else {
+                  triggerSpeechOrFail(0);
+                }
+              }, 350);
+              return;
             }
+            triggerSpeechOrFail(Math.max(0, voiceEarliestAtMs - Date.now()));
           }
         });
         return;
@@ -292,13 +321,7 @@ export class AudioCueQueue {
     }
 
     if (cue.text && this.adapter.isSpeechSupported()) {
-      this.adapter.scheduleSpeechFallback(
-        voiceDelayMs,
-        isStillValid,
-        cue.text,
-        lang,
-        onVoiceComplete
-      );
+      triggerSpeechOrFail(voiceDelayMs);
       return;
     }
 

@@ -88,6 +88,36 @@ export class MediaSessionController {
     return this.active;
   }
 
+  /**
+   * Unlocks the underlying HTMLAudioElement inside a direct user tap gesture
+   * (e.g. before a 3-second countdown starts) so deferred activate() is not blocked by Autoplay Policy.
+   */
+  primeForGesture(): void {
+    if (!this.isSupported()) return;
+    this.#ensureAudioElement();
+    if (!this.keepAliveAudio) return;
+    try {
+      const el = this.keepAliveAudio;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        void playPromise
+          .then(() => {
+            if (!this.active) {
+              el.pause();
+              el.currentTime = 0;
+            }
+          })
+          .catch(() => {
+            // Ignore autoplay errors
+          });
+      } else if (!this.active) {
+        el.pause();
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
   activate(
     handlers: MediaSessionHandlers,
     info: MediaSessionDisplayInfo,

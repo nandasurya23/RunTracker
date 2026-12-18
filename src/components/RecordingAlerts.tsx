@@ -120,6 +120,7 @@ interface RecordingAlertsProps {
   onDismissNextRun: () => void;
   onDismissGpxError: () => void;
   onDismissBanner: (key: string | null) => void;
+  onRecoverAudio?: () => void;
 }
 
 export const RecordingAlerts = memo(function RecordingAlerts({
@@ -138,9 +139,16 @@ export const RecordingAlerts = memo(function RecordingAlerts({
   onDismissNextRun,
   onDismissGpxError,
   onDismissBanner,
+  onRecoverAudio,
 }: RecordingAlertsProps) {
   const { tr } = useI18n();
   const warningText = gpxError || computeWarningMessage(snap, tr);
+  const audioHealth = snap.feedbackCapabilities?.audioHealth;
+  const audioNeedsRecovery =
+    snap.state === WORKOUT_STATES.RECORDING &&
+    (snap.feedbackPreferences.audioEnabled || snap.feedbackPreferences.voiceEnabled) &&
+    (audioHealth === 'interrupted' ||
+      (audioHealth === 'suspended' && snap.feedbackCapabilities.audioUnlocked));
   const banner = snap.bannerNotice;
   const bannerKey = banner ? `${banner.eventType}:${banner.title}:${banner.detail}` : null;
   const showBanner = Boolean(banner && bannerKey !== dismissedBannerKey);
@@ -195,6 +203,25 @@ export const RecordingAlerts = memo(function RecordingAlerts({
             onDismiss={onDismissNextRun}
           />
         )}
+
+        <div className="warning-strip" hidden={!audioNeedsRecovery}>
+          <i className="ri-volume-mute-line" aria-hidden="true" />
+          <span>
+            {tr(
+              'Audio Coach paused by system. Tap to resume audio.',
+              'Audio Coach dijeda sistem. Ketuk untuk mengaktifkan suara lagi.'
+            )}
+          </span>
+          {onRecoverAudio && (
+            <button
+              type="button"
+              className="setting-pill-btn"
+              onClick={onRecoverAudio}
+            >
+              {tr('Resume', 'Aktifkan')}
+            </button>
+          )}
+        </div>
 
         <div className="warning-strip" hidden={!warningText}>
           <i className="ri-alert-line" aria-hidden="true" />
