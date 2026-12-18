@@ -66,12 +66,11 @@ export function ActivityExportBar({
               href={getStravaActivityUrl(stravaSync.activityId!)}
               target="_blank"
               rel="noopener noreferrer"
-              className="chip-btn chip-btn-sm"
-              aria-label={tr('Open synced activity on Strava', 'Buka aktivitas di Strava')}
-              title={tr('Synced to Strava — open activity', 'Tersinkron ke Strava — buka aktivitas')}
+              className="chip-btn chip-btn-sm strava-view-link"
+              aria-label="View on Strava"
+              title="View on Strava"
             >
-              <i className="ri-check-double-line" aria-hidden="true" />
-              <span>Strava</span>
+              <span>View on Strava</span>
             </a>
           ) : (
             <button

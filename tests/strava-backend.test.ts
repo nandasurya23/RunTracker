@@ -14,6 +14,7 @@ import {
   fetchStravaUploadStatus,
   getStravaServerConfig,
   parseStravaDuplicateError,
+  revokeStravaSession,
   uploadActivityToStrava,
   validateStravaUploadInput,
   type StravaServerConfig,
@@ -281,5 +282,67 @@ describe('strava-client upload validation & status normalization', () => {
     if (!rateLimited.ok) {
       expect(rateLimited.code).toBe('RATE_LIMITED');
     }
+  });
+
+  it('revokes Strava session via /oauth/revoke with Basic auth and falls back to refresh + deauthorize when needed', async () => {
+    const calls: Array<{ url: string; auth?: string | null; body?: string }> = [];
+    const primaryMock: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url: String(input),
+        auth: headers.get('Authorization'),
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      return new Response(null, { status: 200 });
+    };
+
+    const resPrimary = await revokeStravaSession(
+      TEST_CONFIG,
+      SAMPLE_SESSION,
+      SAMPLE_SESSION.expiresAt + 3600, // expired access token
+      primaryMock
+    );
+    expect(resPrimary).toEqual({ revoked: true, method: 'revoke' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://www.strava.com/oauth/revoke');
+    expect(calls[0].auth).toBe(
+      `Basic ${Buffer.from(`${TEST_CONFIG.clientId}:${TEST_CONFIG.clientSecret}`).toString('base64')}`
+    );
+    expect(calls[0].body).toContain('token=ref_token_456');
+    expect(calls[0].body).toContain('token_type_hint=refresh_token');
+
+    // Fallback path: /oauth/revoke returns 500 -> refresh expired token -> /oauth/deauthorize
+    const fallbackCalls: string[] = [];
+    const fallbackMock: typeof fetch = async (input) => {
+      const url = String(input);
+      fallbackCalls.push(url);
+      if (url.endsWith('/oauth/revoke')) {
+        return new Response('Server Error', { status: 500 });
+      }
+      if (url.endsWith('/oauth/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'fresh_acc_for_deauth',
+            refresh_token: 'fresh_ref',
+            expires_at: SAMPLE_SESSION.expiresAt + 21_600,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ access_token: 'fresh_acc_for_deauth' }), { status: 200 });
+    };
+
+    const resFallback = await revokeStravaSession(
+      TEST_CONFIG,
+      SAMPLE_SESSION,
+      SAMPLE_SESSION.expiresAt + 3600,
+      fallbackMock
+    );
+    expect(resFallback).toEqual({ revoked: true, method: 'deauthorize' });
+    expect(fallbackCalls).toEqual([
+      'https://www.strava.com/oauth/revoke',
+      'https://www.strava.com/oauth/token',
+      'https://www.strava.com/oauth/deauthorize',
+    ]);
   });
 });
