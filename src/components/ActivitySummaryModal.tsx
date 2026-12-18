@@ -331,6 +331,15 @@ export function ActivitySummaryModal({
     }
     if (!status.connected) {
       setStravaSyncing(false);
+      if (status.capacityFull) {
+        setSaveError(
+          tr(
+            'Strava auto-sync slots are temporarily full. Use Export → TCX/GPX to upload manually to Strava.',
+            'Kuota koneksi Strava sementara penuh. Gunakan Ekspor → TCX/GPX untuk unggah manual ke Strava.'
+          )
+        );
+        return;
+      }
       window.location.assign(getStravaConnectUrl());
       return;
     }

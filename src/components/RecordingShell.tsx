@@ -98,6 +98,11 @@ export function RecordingShell() {
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
   const [appliedHint, setAppliedHint] = useState(false);
   const [inAppBrowserHint, setInAppBrowserHint] = useState(false);
+  const [globalAnnouncement, setGlobalAnnouncement] = useState<{
+    id: string;
+    en: string;
+    version: string;
+  } | null>(null);
   const [stravaBanner, setStravaBanner] = useState<StravaBannerState | null>(null);
   const appliedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stravaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -256,6 +261,31 @@ export function RecordingShell() {
       setInAppBrowserHint(true);
     }
 
+    if (navigator.onLine !== false) {
+      void fetch('/api/app-config', { method: 'GET', cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const ann = data?.announcement;
+          if (!ann?.enabled || (!ann.id && !ann.en)) return;
+          const version = String(ann.updatedAt || `${ann.id}|${ann.en}`);
+          try {
+            if (window.localStorage.getItem('paceline_dismissed_announcement') === version) {
+              return;
+            }
+          } catch {
+            // Ignore storage errors
+          }
+          setGlobalAnnouncement({
+            id: typeof ann.id === 'string' ? ann.id : '',
+            en: typeof ann.en === 'string' ? ann.en : '',
+            version,
+          });
+        })
+        .catch(() => {
+          // Non-critical online notice
+        });
+    }
+
     const params = new URLSearchParams(window.location.search);
     const stravaResult = params.get('strava');
     if (stravaResult) {
@@ -268,6 +298,10 @@ export function RecordingShell() {
         connected: tr('Connected to Strava. Saved GPS runs will auto-sync.', 'Terhubung ke Strava. Lari GPS tersimpan akan auto-sync.'),
         denied: tr('Strava connection was cancelled.', 'Koneksi Strava dibatalkan.'),
         missing_scope: tr('Strava permission "Upload activities" is required.', 'Izin Strava "Unggah aktivitas" diperlukan.'),
+        athlete_limit: tr(
+          'Strava auto-sync slots are temporarily full while our capacity increase is under review. You can still export TCX/GPX to upload manually.',
+          'Kuota auto-sync Strava sementara penuh (sedang proses penambahan kapasitas). Kamu tetap bisa ekspor file TCX/GPX untuk unggah manual ke Strava.'
+        ),
         rate_limited: tr('Strava rate limit reached. Try again later.', 'Batas API Strava tercapai. Coba lagi nanti.'),
         not_configured: tr('Strava sync is not configured on this server.', 'Sinkronisasi Strava belum dikonfigurasi di server ini.'),
       };
@@ -554,6 +588,35 @@ export function RecordingShell() {
         onLockScreen={lockScreen}
         onOpenSettings={selectSettingsTab}
       />
+
+      {globalAnnouncement && snap.state !== WORKOUT_STATES.RECORDING && (
+        <div className="shell-alerts">
+          <div className="warning-strip" role="status" style={{ justifyContent: 'space-between', gap: 10 }}>
+            <span>
+              <i className="ri-megaphone-line" aria-hidden="true" style={{ marginRight: 6 }} />
+              {tr(
+                globalAnnouncement.en || globalAnnouncement.id,
+                globalAnnouncement.id || globalAnnouncement.en
+              )}
+            </span>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label={tr('Dismiss announcement', 'Tutup pengumuman')}
+              onClick={() => {
+                try {
+                  window.localStorage.setItem('paceline_dismissed_announcement', globalAnnouncement.version);
+                } catch {
+                  // Ignore storage errors
+                }
+                setGlobalAnnouncement(null);
+              }}
+            >
+              <i className="ri-close-line" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <RecordingAlerts
         snap={snap}

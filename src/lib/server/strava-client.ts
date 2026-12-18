@@ -25,11 +25,19 @@ export type StravaErrorCode =
   | 'NOT_CONNECTED'
   | 'RECONNECT_REQUIRED'
   | 'RATE_LIMITED'
+  | 'ATHLETE_LIMIT_REACHED'
   | 'INVALID_PAYLOAD'
   | 'TOKEN_EXCHANGE_FAILED'
   | 'TOKEN_REFRESH_FAILED'
   | 'UPLOAD_FAILED'
   | 'STATUS_CHECK_FAILED';
+
+export function isStravaCapacityFull(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const raw = env.STRAVA_CAPACITY_FULL?.trim().toLowerCase();
+  return raw === 'true' || raw === '1';
+}
 
 export interface StravaServerConfig {
   clientId: string;
@@ -121,6 +129,13 @@ export async function exchangeStravaAuthCode(
 
     if (res.status === 429) {
       return { ok: false, code: 'RATE_LIMITED', message: 'Strava API rate limit reached. Try again later.' };
+    }
+    if (res.status === 403) {
+      return {
+        ok: false,
+        code: 'ATHLETE_LIMIT_REACHED',
+        message: 'Strava connected athlete capacity is temporarily full.',
+      };
     }
     if (!res.ok) {
       return { ok: false, code: 'TOKEN_EXCHANGE_FAILED', message: 'Failed to exchange Strava authorization code.' };

@@ -88,4 +88,7 @@ export const stravaUploadRateLimiter = new SlidingWindowRateLimiter(10, 60_000);
 export const stravaStatusRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 export const stravaDisconnectRateLimiter = new SlidingWindowRateLimiter(10, 60_000);
 
+export const adminLoginRateLimiter = new SlidingWindowRateLimiter(5, 15 * 60_000);
+export const adminApiRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
+
 export { extractTrustedClientIp as extractClientIp } from './request-security';

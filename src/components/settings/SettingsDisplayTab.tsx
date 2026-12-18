@@ -279,10 +279,17 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
                           'Saved GPS runs auto-sync to Strava after a 4s cancelable delay (Co-Pilot sessions stay local).',
                           'Lari GPS yang disimpan otomatis masuk Strava setelah jeda 4 detik (bisa dibatalkan). Mode Co-Pilot tetap lokal.'
                         )
-                      : tr(
-                          'Optional: auto-upload your saved GPS runs (full route with splits & elevation) directly to Strava.',
-                          'Opsional: unggah otomatis lari GPS tersimpan (rute penuh lengkap dengan split & elevasi) langsung ke Strava.'
-                        )}
+                      : stravaStatus?.capacityFull
+                        ? tr(
+                            stravaStatus.capacityNoticeEn ||
+                              'New Strava connections are temporarily paused while Strava reviews our athlete capacity increase. You can still export TCX/GPX files and upload manually to Strava.',
+                            stravaStatus.capacityNoticeId ||
+                              'Kuota koneksi Strava baru sementara penuh (sedang menunggu persetujuan penambahan kapasitas dari Strava). Kamu tetap bisa ekspor file TCX/GPX untuk unggah manual ke Strava.'
+                          )
+                        : tr(
+                            'Optional: auto-upload your saved GPS runs (full route with splits & elevation) directly to Strava.',
+                            'Opsional: unggah otomatis lari GPS tersimpan (rute penuh lengkap dengan split & elevasi) langsung ke Strava.'
+                          )}
               </div>
             </div>
             <div className="dialog-actions" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -309,7 +316,11 @@ export function SettingsDisplayTab({ snap, manager }: SettingsDisplayTabProps) {
                   type="button"
                   className="btn-strava-official"
                   aria-label="Connect with Strava"
-                  disabled={!snap.isOnline || (stravaStatus !== null && !stravaStatus.configured)}
+                  disabled={
+                    !snap.isOnline ||
+                    Boolean(stravaStatus?.capacityFull) ||
+                    (stravaStatus !== null && !stravaStatus.configured)
+                  }
                   onClick={() => {
                     window.location.assign(getStravaConnectUrl());
                   }}
