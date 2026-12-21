@@ -500,10 +500,16 @@ export class AudioHapticManager {
       const gainMult = this.preferences.coachVolume === 'boost' ? 1.4 : 1;
       if (ctx.state !== 'running') {
         const requestedAt = Date.now();
+        const voiceWillSpeak =
+          this.preferences.voiceEnabled && this.preferences.coachStyle !== 'chime_only';
         void ctx
           .resume()
           .then(() => {
-            if ((ctx.state as string) === 'running' && Date.now() - requestedAt <= 250) {
+            if (
+              !voiceWillSpeak &&
+              (ctx.state as string) === 'running' &&
+              Date.now() - requestedAt <= 250
+            ) {
               playOscillatorNotes(ctx, notes, gainMult);
             }
           })
@@ -593,6 +599,9 @@ export class AudioHapticManager {
 
   playCountdownTick(step: number | string): void {
     let audioPlayed = false;
+    if (this.preferences.audioEnabled || this.preferences.voiceEnabled) {
+      this.#syncAudioSession(true);
+    }
     if (
       this.preferences.audioEnabled &&
       this.capabilities.audioSupported &&

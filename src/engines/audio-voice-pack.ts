@@ -30,7 +30,7 @@ async function fetchWithTimeout(url: string, timeoutMs = 4500): Promise<Response
   }
 }
 
-export const OFFLINE_AUDIO_CACHE_NAME = 'paceline-audio-v1';
+export const OFFLINE_AUDIO_CACHE_NAME = 'paceline-audio-v3';
 
 export function getVoiceClipUrl(lang: VoicePackLang, clipId: string): string {
   return `/audio/${lang}/${clipId}.mp3`;
@@ -230,7 +230,17 @@ export class VoicePackPlayer {
   }
 
   async preloadEssentials(audioCtx: AudioContext, lang: VoicePackLang): Promise<void> {
-    const essentials = ['ev_start', 'ev_paused', 'ev_resumed', 'ev_km_done', 'u_km', 'ev_pace'];
+    const essentials = [
+      'num_1',
+      'num_2',
+      'num_3',
+      'ev_start',
+      'ev_paused',
+      'ev_resumed',
+      'ev_km_done',
+      'u_km',
+      'ev_pace',
+    ];
     await Promise.all(essentials.map((id) => this.#loadClip(audioCtx, lang, id)));
     void this.#warmOfflineCache(lang);
   }
@@ -249,9 +259,13 @@ export class VoicePackPlayer {
       if (!Array.isArray(clips) || clips.length === 0) {
         return { lang, cachedCount: 0, totalCount: 0, ready: false, supported: true };
       }
+      const cache = await caches.open(OFFLINE_AUDIO_CACHE_NAME).catch(() => null);
+      if (!cache) {
+        return { lang, cachedCount: 0, totalCount: clips.length, ready: false, supported: true };
+      }
       const hits = await Promise.all(
         clips.map((clipId) =>
-          caches
+          cache
             .match(getVoiceClipUrl(lang, clipId))
             .then((m) => Boolean(m))
             .catch(() => false)
