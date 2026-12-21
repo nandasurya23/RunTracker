@@ -1,5 +1,5 @@
 const CACHE_NAME = 'paceline-v16';
-const AUDIO_CACHE_NAME = 'paceline-audio-v1';
+const AUDIO_CACHE_NAME = 'paceline-audio-v3';
 
 const APP_SHELL_URLS = [
   '/',

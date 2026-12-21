@@ -96,8 +96,8 @@ describe('Audio Coach V4 Voice Pack', () => {
       { voice: string; clips: string[] }
     >;
 
-    expect(manifest.id.voice).toBe('id-ID-GadisNeural');
-    expect(manifest.en.voice).toBe('en-US-AvaNeural');
+    expect(manifest.id.voice).toBe('ElevenLabs - Muti (Auje46s0VmMxkOteNHET)');
+    expect(manifest.en.voice).toBe('ElevenLabs - Sarah (EXAVITQu4vr4xnSDxMaL)');
 
     const sampleEvents = [
       buildEventClipIds(WORKOUT_EVENTS.WORKOUT_STARTED, { activityMode: 'run' }),

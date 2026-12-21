@@ -1,6 +1,6 @@
 {
   "id": {
-    "voice": "id-ID-GadisNeural",
+    "voice": "ElevenLabs - Muti (Auje46s0VmMxkOteNHET)",
     "clips": [
       "arc_finish_cooldown",
       "arc_milestone_75",
@@ -103,10 +103,10 @@
       "u_sec",
       "u_sec_pl"
     ],
-    "totalBytes": 1627344
+    "totalBytes": 1347166
   },
   "en": {
-    "voice": "en-US-AvaNeural",
+    "voice": "ElevenLabs - Sarah (EXAVITQu4vr4xnSDxMaL)",
     "clips": [
       "arc_finish_cooldown",
       "arc_milestone_75",
@@ -209,6 +209,6 @@
       "u_sec",
       "u_sec_pl"
     ],
-    "totalBytes": 1265328
+    "totalBytes": 1063376
   }
 }
