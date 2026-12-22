@@ -72,14 +72,7 @@ export function RecordingShell() {
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
   const [sharedRouteInitial, setSharedRouteInitial] = useState<ImportedGpxRoute | null>(null);
   const [loadingSharedRoute, setLoadingSharedRoute] = useState(false);
-  const [bootSplashVisible, setBootSplashVisible] = useState(true);
   const sharedRouteHandledRef = useRef(false);
-
-  // Brief initial logo splash on app launch (replaces skeleton flash)
-  useEffect(() => {
-    const tid = window.setTimeout(() => setBootSplashVisible(false), 450);
-    return () => window.clearTimeout(tid);
-  }, []);
 
   // Set loading state synchronously before first paint when arriving via /r/[code] -> /?r=[code]
   // so the Paceline recording UI never flashes and SSR hydration stays 100% clean.
@@ -141,6 +134,7 @@ export function RecordingShell() {
     async (action: NextRunApplyAction) => {
       if (!manager) return;
       await manager.setActivityMode(action.activityMode);
+      manager.setRunIntent(action.runIntent ?? 'general');
       if (action.runWalkConfig) {
         await manager.updateRunWalkConfig(action.runWalkConfig);
       }
@@ -427,6 +421,41 @@ export function RecordingShell() {
     setSettingsOpen(true);
   }, [closeAllTabs]);
 
+  // Stable callbacks to preserve React.memo on RecordingAlerts & RecordingOverlays across 1 Hz ticks
+  const dismissInAppHint = useCallback(() => setInAppBrowserHint(false), []);
+  const openPlanSheet = useCallback(() => setPlanSheetOpen(true), []);
+  const dismissNextRun = useCallback(() => setRecoveryNoticeDismissed(true), []);
+  const dismissGpxError = useCallback(() => setGpxError(null), []);
+  const recoverAudio = useCallback(() => {
+    manager?.recoverAudio();
+  }, [manager]);
+  const applyNextRunAction = useCallback(
+    (action: NextRunApplyAction) => {
+      void handleApplyNextRun(action);
+    },
+    [handleApplyNextRun]
+  );
+  const closeDetail = useCallback(() => setDetailActivityId(null), []);
+  const selectDetailActivity = useCallback((act: SavedActivityRecord) => {
+    setHistoryOpen(false);
+    setDetailActivityId(act.id);
+  }, []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeRouteBuilder = useCallback(() => {
+    setRouteBuilderOpen(false);
+    setSharedRouteInitial(null);
+  }, []);
+  const useRouteForWorkout = useCallback((rt: ImportedGpxRoute) => {
+    setGuideRoute(rt);
+    setRouteBuilderOpen(false);
+    setSharedRouteInitial(null);
+  }, []);
+  const closeLaps = useCallback(() => setLapsOpen(false), []);
+  const closePlanSheet = useCallback(() => setPlanSheetOpen(false), []);
+  const closeRunWalkSheet = useCallback(() => setRunWalkSheetOpen(false), []);
+  const closeStructuredSheet = useCallback(() => setStructuredSheetOpen(false), []);
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
+
   const requestDeleteActivity = useCallback(
     (activityId: string) => {
       setConfirmConfig({
@@ -548,7 +577,7 @@ export function RecordingShell() {
     onLock: lockScreen,
   });
 
-  if (loadingSharedRoute || bootSplashVisible || !snap || !manager) {
+  if (loadingSharedRoute || !snap || !manager) {
     return (
       <AppSplashScreen
         label={
@@ -591,9 +620,9 @@ export function RecordingShell() {
 
       {globalAnnouncement && snap.state !== WORKOUT_STATES.RECORDING && (
         <div className="shell-alerts">
-          <div className="warning-strip" role="status" style={{ justifyContent: 'space-between', gap: 10 }}>
+          <div className="warning-strip warning-strip-between" role="status">
             <span>
-              <i className="ri-megaphone-line" aria-hidden="true" style={{ marginRight: 6 }} />
+              <i className="ri-megaphone-line" aria-hidden="true" />{' '}
               {tr(
                 globalAnnouncement.en || globalAnnouncement.id,
                 globalAnnouncement.id || globalAnnouncement.en
@@ -628,15 +657,13 @@ export function RecordingShell() {
         appliedHint={appliedHint}
         gpxError={gpxError}
         dismissedBannerKey={dismissedBannerKey}
-        onDismissInAppHint={() => setInAppBrowserHint(false)}
-        onApplyNextRun={(action) => void handleApplyNextRun(action)}
-        onOpenPlanSheet={() => setPlanSheetOpen(true)}
-        onDismissNextRun={() => setRecoveryNoticeDismissed(true)}
-        onDismissGpxError={() => setGpxError(null)}
+        onDismissInAppHint={dismissInAppHint}
+        onApplyNextRun={applyNextRunAction}
+        onOpenPlanSheet={openPlanSheet}
+        onDismissNextRun={dismissNextRun}
+        onDismissGpxError={dismissGpxError}
         onDismissBanner={setDismissedBannerKey}
-        onRecoverAudio={() => {
-          manager.recoverAudio();
-        }}
+        onRecoverAudio={recoverAudio}
       />
 
       {stravaBanner && (
@@ -763,32 +790,22 @@ export function RecordingShell() {
         runWalkSheetOpen={runWalkSheetOpen}
         structuredSheetOpen={structuredSheetOpen}
         historyOpen={historyOpen}
-        onCloseDetail={() => setDetailActivityId(null)}
-        onSelectDetailActivity={(act) => {
-          setHistoryOpen(false);
-          setDetailActivityId(act.id);
-        }}
+        onCloseDetail={closeDetail}
+        onSelectDetailActivity={selectDetailActivity}
         onActivitySaved={handleActivitySaved}
-        onActivityMetadataUpdated={(updated) => setLoadedDetailActivity(updated)}
+        onActivityMetadataUpdated={setLoadedDetailActivity}
         onSetConfirmConfig={setConfirmConfig}
         onRequestDeleteHistory={requestDeleteActivity}
-        onCloseSettings={() => setSettingsOpen(false)}
+        onCloseSettings={closeSettings}
         onCloseGuide={closeGuide}
-        onCloseRouteBuilder={() => {
-          setRouteBuilderOpen(false);
-          setSharedRouteInitial(null);
-        }}
-        onUseRouteForWorkout={(rt) => {
-          setGuideRoute(rt);
-          setRouteBuilderOpen(false);
-          setSharedRouteInitial(null);
-        }}
-        onCloseLaps={() => setLapsOpen(false)}
+        onCloseRouteBuilder={closeRouteBuilder}
+        onUseRouteForWorkout={useRouteForWorkout}
+        onCloseLaps={closeLaps}
         onUpdateTrainingPlan={handleUpdateTrainingPlan}
-        onClosePlanSheet={() => setPlanSheetOpen(false)}
-        onCloseRunWalkSheet={() => setRunWalkSheetOpen(false)}
-        onCloseStructuredSheet={() => setStructuredSheetOpen(false)}
-        onCloseHistory={() => setHistoryOpen(false)}
+        onClosePlanSheet={closePlanSheet}
+        onCloseRunWalkSheet={closeRunWalkSheet}
+        onCloseStructuredSheet={closeStructuredSheet}
+        onCloseHistory={closeHistory}
       />
     </div>
   );

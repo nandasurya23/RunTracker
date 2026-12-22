@@ -181,6 +181,7 @@ export function SettingsWorkoutTab({ snap, manager }: SettingsWorkoutTabProps) {
                             const finMin = goal.targetFinishMin ?? 30;
                             const avgPace = Math.round((finMin * 60) / Math.max(1, goal.targetDistanceKm));
                             void manager.setActivityMode(ACTIVITY_MODES.RUN);
+                            manager.setRunIntent('race');
                             void manager.updatePreferences({ coachStyle: 'race' });
                             void manager.updatePaceGuardrail({ enabled: false });
                             void manager.updateVirtualPacer({

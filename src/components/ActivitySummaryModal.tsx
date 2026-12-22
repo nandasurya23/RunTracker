@@ -223,6 +223,7 @@ export function ActivitySummaryModal({
     effortRating,
     bodyFeel,
     runContext,
+    runIntent: isFinished ? snap.runIntent : detailActivity?.runIntent,
   });
 
   const handleSelectEffort = (rating: EffortRating) => {
@@ -557,16 +558,13 @@ export function ActivitySummaryModal({
         {(achievementBadge || comparison30d) && (
           <div className="setting-item-block" style={{ marginBottom: 12, gap: 6 }}>
             {achievementBadge && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="hero-card-title-group">
                 <span
-                  className="pill pill-compact"
-                  style={{
-                    background: achievementBadge.includes('PR')
-                      ? 'rgba(251, 191, 36, 0.18)'
-                      : 'rgba(0, 220, 130, 0.16)',
-                    color: achievementBadge.includes('PR') ? '#fbbf24' : '#00dc82',
-                    fontWeight: 800,
-                  }}
+                  className={`pill pill-compact ${
+                    achievementBadge.includes('PR')
+                      ? 'pill-achievement-pr'
+                      : 'pill-achievement'
+                  }`}
                 >
                   <i className="ri-trophy-line" aria-hidden="true" /> {achievementBadge}
                 </span>

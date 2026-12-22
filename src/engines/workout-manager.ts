@@ -49,7 +49,7 @@ import type {
   AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, BodyFeelRating, EffortRating,
   FeedbackDispatchResult, GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike,
   IntervalCue, IntervalSplit, LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch,
-  RecoveryAction, RouteSegment, RunContextTag, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  RecoveryAction, RouteSegment, RunContextTag, RunIntent, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
   StravaSyncMeta,
   StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
   WorkoutListener, WorkoutManagerOptions, WorkoutSnapshot, WorkoutState,
@@ -112,6 +112,7 @@ export class WorkoutManager {
   lastRawGpsCallbackMs: number | null = null;
   lastGpsNudgeMs = 0;
   lastGpsRestartMs = 0;
+  lastGpsLostAlertMs = -Infinity;
   gpsRestartBackoffMs = 15000;
   hiddenAtMs: number | null = null;
   userPosition: UserPosition | null = null;
@@ -164,6 +165,7 @@ export class WorkoutManager {
   effortRating: EffortRating = null;
   bodyFeel: BodyFeelRating = null;
   runContext: RunContextTag = 'normal';
+  runIntent: RunIntent = 'general';
   shoeId: string | null = null;
   notes: string | null = null;
   dirtySnapshot = false;
@@ -233,6 +235,8 @@ export class WorkoutManager {
     this.effortRating = null;
     this.bodyFeel = null;
     this.runContext = 'normal';
+    this.runIntent = 'general';
+    this.lastGpsLostAlertMs = -Infinity;
     this.shoeId = null;
     this.notes = null;
     this.dirtySnapshot = false;
@@ -598,6 +602,13 @@ export class WorkoutManager {
     if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return;
     if (tag !== 'normal' && tag !== 'hot' && tag !== 'tired') return;
     this.runContext = this.runContext === tag ? 'normal' : tag;
+    this.emit();
+  }
+
+  setRunIntent(intent: RunIntent): void {
+    if (this.state !== WORKOUT_STATES.IDLE && this.state !== WORKOUT_STATES.READY) return;
+    if (intent !== 'general' && intent !== 'easy' && intent !== 'long' && intent !== 'race') return;
+    this.runIntent = intent;
     this.emit();
   }
 

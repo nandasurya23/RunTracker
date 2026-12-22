@@ -24,6 +24,7 @@ import {
   type PendingRecovery,
   type PhaseSummary,
   type RunContextTag,
+  type RunIntent,
   type RunWalkConfig,
   type SavedActivityRecord,
   type StepCounterLike,
@@ -62,6 +63,7 @@ export interface ActiveSnapshotInputs {
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig: RunWalkConfig;
@@ -110,6 +112,7 @@ export function createActiveSessionRecord(
     effortRating: inputs.effortRating || null,
     bodyFeel: inputs.bodyFeel || null,
     runContext: inputs.runContext || 'normal',
+    runIntent: inputs.runIntent || 'general',
     shoeId: inputs.shoeId || null,
     notes: inputs.notes || null,
     runWalkConfig:
@@ -143,6 +146,7 @@ export interface CompletedRecordInputs {
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   runWalkConfig: RunWalkConfig;
@@ -200,6 +204,7 @@ export function createCompletedActivityRecord(
     effortRating: inputs.effortRating || null,
     bodyFeel: inputs.bodyFeel || null,
     runContext: inputs.runContext || 'normal',
+    ...(inputs.runIntent && inputs.runIntent !== 'general' ? { runIntent: inputs.runIntent } : {}),
     shoeId: inputs.shoeId || null,
     notes: inputs.notes ? inputs.notes.trim().slice(0, 140) || null : null,
     runWalkConfig:
@@ -243,6 +248,7 @@ export interface HydratedRecoveryState {
   effortRating: EffortRating;
   bodyFeel: BodyFeelRating;
   runContext: RunContextTag;
+  runIntent: RunIntent;
   shoeId: string | null;
   notes: string | null;
   revision: number;
@@ -347,6 +353,12 @@ export function hydrateRecoveryData(
       session.runContext === 'hot' || session.runContext === 'tired'
         ? session.runContext
         : 'normal',
+    runIntent:
+      session.runIntent === 'easy' ||
+      session.runIntent === 'long' ||
+      session.runIntent === 'race'
+        ? session.runIntent
+        : 'general',
     shoeId: typeof session.shoeId === 'string' && session.shoeId.length > 0 ? session.shoeId : null,
     notes: typeof session.notes === 'string' && session.notes.trim().length > 0 ? session.notes : null,
     revision: session.revision || 0,

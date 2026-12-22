@@ -633,15 +633,41 @@ export class AudioHapticManager {
       const lang = this.resolveVoicePackLang();
       const ctx = this.#ensureAudioContext();
       const isValid = () => gen === this.cueQueue.getGeneration() && !this.cueQueue.hasActiveCue();
+      const restoreSession = () => {
+        if (!this.cueQueue.hasActiveCue() && !this.cueQueue.hasPendingCues()) {
+          this.#syncAudioSession(false);
+        }
+      };
       if (ctx && Number.isInteger(num) && num >= 1 && num <= 3) {
         void this.voicePack
-          .playSequence(ctx, lang, [`num_${num}`], audioPlayed ? 100 : 0, true)
+          .playSequence(ctx, lang, [`num_${num}`], audioPlayed ? 100 : 0, true, restoreSession)
           .then((ok) => {
-            if (!ok && isValid()) this.speech.speakNow(String(step), lang);
+            if (!ok) {
+              if (isValid()) {
+                this.speech.speakNow(String(step), lang, restoreSession, restoreSession);
+              } else {
+                restoreSession();
+              }
+            }
           });
       } else if (this.capabilities.speechSupported) {
-        this.speech.scheduleSpeak(audioPlayed ? 120 : 0, isValid, String(step), lang);
+        this.speech.scheduleSpeak(
+          audioPlayed ? 120 : 0,
+          isValid,
+          String(step),
+          lang,
+          restoreSession,
+          restoreSession
+        );
+      } else {
+        restoreSession();
       }
+    } else if (audioPlayed) {
+      setTimeout(() => {
+        if (!this.cueQueue.hasActiveCue() && !this.cueQueue.hasPendingCues()) {
+          this.#syncAudioSession(false);
+        }
+      }, 220);
     }
     this.triggerHapticPulse(35);
   }

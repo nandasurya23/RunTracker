@@ -43,7 +43,7 @@ import type {
   AccuracyLevel, ActivityMode, AudioManagerLike, BannerNotice, EffortRating,
   GpsConfig, GpsErrorInfo, GpsPermissionStatus, GpsWatcherLike, IntervalSplit,
   LapRecord, PendingRecovery, PhaseSummary, PreferencesPatch, RecoveryAction,
-  RouteSegment, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
+  RouteSegment, RunIntent, RunWalkConfig, SaveActivityResult, SavedActivityRecord,
   StepCounterLike, StorageManagerLike, TrackPoint, UiPreferences, UserPosition,
   WorkoutSnapshot, WorkoutState,
 } from './workout-types';
@@ -112,6 +112,7 @@ export interface SessionOpsHost {
   effortRating: EffortRating;
   bodyFeel?: 'fresh' | 'sore' | 'pain' | null;
   runContext?: 'normal' | 'hot' | 'tired';
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   dirtySnapshot: boolean;
@@ -281,6 +282,7 @@ function buildCurrentActiveRecord(host: SessionOpsHost) {
     effortRating: host.effortRating,
     bodyFeel: host.bodyFeel ?? null,
     runContext: host.runContext ?? 'normal',
+    runIntent: host.runIntent ?? 'general',
     shoeId: host.shoeId,
     notes: host.notes,
     runWalkConfig: host.runWalkConfig,
@@ -391,6 +393,7 @@ export async function runSaveActivity(
       effortRating: host.effortRating,
       bodyFeel: host.bodyFeel ?? null,
       runContext: host.runContext ?? 'normal',
+      runIntent: host.runIntent ?? 'general',
       shoeId: host.shoeId ?? null,
       notes: host.notes ?? null,
       runWalkConfig: host.runWalkConfig,
@@ -412,12 +415,13 @@ export async function runSaveActivity(
       if (host.state === WORKOUT_STATES.READY) {
         host.startGpsWatcher();
       }
+      const isId = host.audioManager.resolveVoicePackLang?.() === 'id';
       host.showBanner(
         {
           eventType: 'SAVED',
           tone: 'good',
-          title: 'Activity Saved',
-          detail: 'Workout saved to local storage.',
+          title: isId ? 'Aktivitas Tersimpan' : 'Activity Saved',
+          detail: isId ? 'Sesi latihan tersimpan di penyimpanan HP.' : 'Workout saved to local storage.',
         },
         3500
       );
@@ -538,6 +542,7 @@ export async function runRecoverSession(
     host.effortRating = h.effortRating;
     host.bodyFeel = h.bodyFeel;
     host.runContext = h.runContext;
+    host.runIntent = h.runIntent;
     host.shoeId = h.shoeId;
     host.notes = h.notes;
     host.revision = h.revision;
@@ -567,12 +572,15 @@ export async function runRecoverSession(
     host.state = WORKOUT_STATES.PAUSED;
     if (host.gpsSupported && !host.isTimerOnly) host.startGpsWatcher();
     host.startTimers();
+    const isId = host.audioManager.resolveVoicePackLang?.() === 'id';
     host.showBanner(
       {
         eventType: 'RECOVERED',
         tone: 'warning',
-        title: 'Session Recovered (Paused)',
-        detail: 'Tap RESUME to continue running on a new segment.',
+        title: isId ? 'Sesi Dipulihkan (Dijeda)' : 'Session Recovered (Paused)',
+        detail: isId
+          ? 'Ketuk LANJUT untuk meneruskan lari di segmen baru.'
+          : 'Tap RESUME to continue running on a new segment.',
       },
       5000
     );
@@ -681,6 +689,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
       nowMs - host.lastGpsUpdateMs > 15000,
     gpsSignalState: host.trackProcessor.signalState,
     motionState: host.trackProcessor.motionState,
+    locomotionState: host.trackProcessor.locomotionState,
     preciseLocationSuspectedOff: host.trackProcessor.preciseLocationSuspectedOff,
     accuracyMeters: host.accuracyMeters,
     accuracyLevel: host.accuracyLevel,
@@ -711,6 +720,7 @@ export function buildWorkoutSnapshot(host: SessionOpsHost): WorkoutSnapshot {
     effortRating: host.effortRating,
     bodyFeel: host.bodyFeel ?? null,
     runContext: host.runContext ?? 'normal',
+    runIntent: host.runIntent ?? 'general',
     shoeId: host.shoeId ?? null,
     notes: host.notes ?? null,
     steps: stepSnap.steps,

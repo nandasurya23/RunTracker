@@ -418,7 +418,7 @@ function ActionControlsBase({
         >
           <button
             type="button"
-            className="btn btn-secondary btn-lap"
+            className="btn btn-lap-subtle btn-lap"
             aria-label={tr('Mark manual lap', 'Tandai lap manual')}
             onClick={() => manager.recordManualLap()}
           >
@@ -427,7 +427,7 @@ function ActionControlsBase({
           </button>
           <button
             type="button"
-            className="btn btn-secondary btn-major"
+            className="btn btn-pause-primary btn-major"
             onClick={() => manager.pauseWorkout()}
           >
             <i className="ri-pause-fill" aria-hidden="true" />

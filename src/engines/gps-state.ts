@@ -25,6 +25,14 @@ export const MOTION_STATES = Object.freeze({
 
 export type MotionState = (typeof MOTION_STATES)[keyof typeof MOTION_STATES];
 
+export const LOCOMOTION_STATES = Object.freeze({
+  STATIONARY: 'STATIONARY',
+  WALKING: 'WALKING',
+  RUNNING: 'RUNNING',
+} as const);
+
+export type LocomotionState = (typeof LOCOMOTION_STATES)[keyof typeof LOCOMOTION_STATES];
+
 export interface RawTelemetryEntry {
   seq: number;
   receivedAtMs: number;
@@ -255,6 +263,79 @@ export class MotionStateMachine {
 
   isMoving(): boolean {
     return this.state === MOTION_STATES.MOVING || this.state === MOTION_STATES.STARTING;
+  }
+}
+
+/**
+ * Hysteresis-based Locomotion Classifier separating Stationary, Walking (deliberate walk breaks),
+ * and Running so the Audio Coach never nags a fatigued runner taking a valid walk break.
+ */
+export class LocomotionClassifier {
+  state: LocomotionState = LOCOMOTION_STATES.STATIONARY;
+  private candidate: LocomotionState | null = null;
+  private candidateSinceMs: number | null = null;
+
+  reset(): void {
+    this.state = LOCOMOTION_STATES.STATIONARY;
+    this.candidate = null;
+    this.candidateSinceMs = null;
+  }
+
+  onStationary(): LocomotionState {
+    this.state = LOCOMOTION_STATES.STATIONARY;
+    this.candidate = null;
+    this.candidateSinceMs = null;
+    return this.state;
+  }
+
+  update(timestampMs: number, speedMps: number | null, motionState: MotionState): LocomotionState {
+    if (motionState === MOTION_STATES.STATIONARY) {
+      return this.onStationary();
+    }
+    if (typeof speedMps !== 'number' || !Number.isFinite(speedMps) || speedMps <= 0) {
+      return this.state;
+    }
+
+    // Hysteresis bands:
+    // - Running >= 2.05 m/s (~8:08/km or faster)
+    // - Walking <= 1.85 m/s (~9:00/km or slower)
+    // - Deadband 1.85..2.05 m/s preserves current state to avoid oscillating on slow jogs
+    let target: LocomotionState | null = null;
+    if (speedMps >= 2.05) {
+      target = LOCOMOTION_STATES.RUNNING;
+    } else if (speedMps <= 1.85) {
+      target = LOCOMOTION_STATES.WALKING;
+    } else if (this.state === LOCOMOTION_STATES.STATIONARY) {
+      target = speedMps >= 1.95 ? LOCOMOTION_STATES.RUNNING : LOCOMOTION_STATES.WALKING;
+    }
+
+    if (!target || target === this.state) {
+      this.candidate = null;
+      this.candidateSinceMs = null;
+      return this.state;
+    }
+
+    // Immediate initial classification from STATIONARY
+    if (this.state === LOCOMOTION_STATES.STATIONARY) {
+      this.state = target;
+      this.candidate = null;
+      this.candidateSinceMs = null;
+      return this.state;
+    }
+
+    // Require sustained transition between WALKING <-> RUNNING (8s into walk break, 4s back to run)
+    const holdMs = target === LOCOMOTION_STATES.WALKING ? 8000 : 4000;
+    if (this.candidate !== target || this.candidateSinceMs === null) {
+      this.candidate = target;
+      this.candidateSinceMs = timestampMs;
+      return this.state;
+    }
+    if (timestampMs - this.candidateSinceMs >= holdMs) {
+      this.state = target;
+      this.candidate = null;
+      this.candidateSinceMs = null;
+    }
+    return this.state;
   }
 }
 

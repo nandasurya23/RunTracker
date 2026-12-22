@@ -94,12 +94,13 @@ export class AutoPauseDetector {
     }
     if (input.lastConfirmedMoveMs === null) return null;
 
-    // P0-3: Never confuse GPS signal loss/degradation (tunnel / urban canyon) with standing still.
+    // P0-3: Never confuse GPS signal loss/degradation/recovery (tunnel / urban canyon) with standing still.
     if (
       input.gpsSignalState === 'LOST' ||
       input.gpsSignalState === 'NO_SIGNAL' ||
       input.gpsSignalState === 'DEGRADED' ||
-      input.gpsSignalState === 'ACQUIRING'
+      input.gpsSignalState === 'ACQUIRING' ||
+      input.gpsSignalState === 'RECOVERING'
     ) {
       this.stillSinceMs = null;
       return null;

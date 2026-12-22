@@ -41,6 +41,8 @@ export const WORKOUT_EVENTS = Object.freeze({
   PHASE_PRE_SWITCH: 'PHASE_PRE_SWITCH',
   HILL_EFFORT_CUE: 'HILL_EFFORT_CUE',
   MILESTONE_75: 'MILESTONE_75',
+  GPS_SIGNAL_LOST: 'GPS_SIGNAL_LOST',
+  GPS_SIGNAL_RECOVERED: 'GPS_SIGNAL_RECOVERED',
 } as const);
 
 export type WorkoutEvent = (typeof WORKOUT_EVENTS)[keyof typeof WORKOUT_EVENTS];
@@ -309,6 +311,14 @@ export const AUDIO_PATTERNS: Readonly<Record<WorkoutEvent, readonly AudioNote[]>
     { freq: 783.99, durationSec: 0.09, delaySec: 0.1, gain: 0.22 },
     { freq: 987.77, durationSec: 0.14, delaySec: 0.2, gain: 0.24 },
   ],
+  [WORKOUT_EVENTS.GPS_SIGNAL_LOST]: [
+    { freq: 523.25, durationSec: 0.11, delaySec: 0, gain: 0.19 },
+    { freq: 392.0, durationSec: 0.16, delaySec: 0.13, gain: 0.19 },
+  ],
+  [WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED]: [
+    { freq: 392.0, durationSec: 0.09, delaySec: 0, gain: 0.18 },
+    { freq: 587.33, durationSec: 0.14, delaySec: 0.11, gain: 0.22 },
+  ],
 });
 
 export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.freeze({
@@ -347,6 +357,8 @@ export const HAPTIC_PATTERNS: Readonly<Record<WorkoutEvent, number[]>> = Object.
   [WORKOUT_EVENTS.PHASE_PRE_SWITCH]: [60, 40, 60],
   [WORKOUT_EVENTS.HILL_EFFORT_CUE]: [50],
   [WORKOUT_EVENTS.MILESTONE_75]: [70, 50, 90],
+  [WORKOUT_EVENTS.GPS_SIGNAL_LOST]: [110, 60, 110],
+  [WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED]: [60, 40, 80],
 });
 
 export const NOVELTY_VOICE_NAMES = new Set<string>([

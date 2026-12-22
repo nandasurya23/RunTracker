@@ -213,7 +213,7 @@ describe('training-plan', () => {
     ];
     const slot1 = computeNextRunRecommendation(oneEasyRun, customPlan, 'standard', now);
     expect(slot1.applyAction?.activityMode).toBe('interval');
-    expect(slot1.applyAction?.intervalPresetId).toBe('dist_1000');
+    expect(slot1.applyAction?.intervalPresetId).toBe('1k_400m_4');
 
     // Race Week 6 -> 15,000 m
     const twoEasyRuns = [

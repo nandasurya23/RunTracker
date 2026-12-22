@@ -151,6 +151,7 @@ export interface GpsProcessResult {
   updatedBoundaryMovingMs?: number;
   signalState?: string;
   motionState?: string;
+  locomotionState?: string;
   mahalanobis?: number;
 }
 
@@ -169,6 +170,7 @@ export interface GpsDebugStats {
   filterReasons: GpsFilterReasons;
   signalState?: string;
   motionState?: string;
+  locomotionState?: string;
   preciseLocationSuspectedOff?: boolean;
   telemetryCount?: number;
 }

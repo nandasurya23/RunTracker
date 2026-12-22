@@ -128,6 +128,7 @@ export class PaceGuardrailTracker {
   private pendingRecoveryAck = false;
   private lastAlertMs = -Infinity;
   private consecutiveSlowAlerts = 0;
+  private resumeGraceUntilMs = 0;
 
   reset(): void {
     this.outOfZoneSinceMs = null;
@@ -136,6 +137,14 @@ export class PaceGuardrailTracker {
     this.pendingRecoveryAck = false;
     this.lastAlertMs = -Infinity;
     this.consecutiveSlowAlerts = 0;
+    this.resumeGraceUntilMs = 0;
+  }
+
+  onResume(movingTimeMs: number, graceMs = 20_000): void {
+    this.outOfZoneSinceMs = null;
+    this.outOfZoneType = null;
+    this.onPaceSinceMs = null;
+    this.resumeGraceUntilMs = Math.max(this.resumeGraceUntilMs, movingTimeMs + graceMs);
   }
 
   evaluate(
@@ -170,7 +179,7 @@ export class PaceGuardrailTracker {
 
     this.onPaceSinceMs = null;
 
-    if (movingTimeMs < GUARDRAIL_WARMUP_MS) {
+    if (movingTimeMs < GUARDRAIL_WARMUP_MS || movingTimeMs < this.resumeGraceUntilMs) {
       return { zone, alert: null };
     }
 

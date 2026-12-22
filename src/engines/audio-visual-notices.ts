@@ -13,6 +13,15 @@ export function buildVisualNotice(
 ): VisualNotice | null {
   const isId = lang === 'id';
   const t = (en: string, id: string) => (isId ? id : en);
+  const fmtDur = (secRaw: number | null | undefined): string => {
+    if (!isId) return formatDurationSpeech(secRaw || 0);
+    const total = Math.max(0, Math.round(Number(secRaw) || 0));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    if (mins > 0 && secs > 0) return `${mins} menit ${secs} detik`;
+    if (mins > 0) return `${mins} menit`;
+    return `${secs} detik`;
+  };
   switch (eventType) {
     case WORKOUT_EVENTS.WORKOUT_STARTED:
       return {
@@ -27,8 +36,8 @@ export function buildVisualNotice(
         detail:
           payload.activityMode === ACTIVITY_MODES.RUN_WALK && payload.initialPhase
             ? t(
-                `Starting with ${payload.initialPhase.toUpperCase()} (${formatDurationSpeech(payload.durationSec || 60)}).`,
-                `Mulai dengan ${payload.initialPhase === 'walk' ? 'JALAN' : 'LARI'} (${formatDurationSpeech(payload.durationSec || 60)}).`
+                `Starting with ${payload.initialPhase.toUpperCase()} (${fmtDur(payload.durationSec || 60)}).`,
+                `Mulai dengan ${payload.initialPhase === 'walk' ? 'JALAN' : 'LARI'} (${fmtDur(payload.durationSec || 60)}).`
               )
             : t('GPS recording is active.', 'Perekaman GPS aktif.'),
       };
@@ -38,8 +47,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t(`Round ${payload.round ?? 1} — RUN`, `Ronde ${payload.round ?? 1} — LARI`),
         detail: t(
-          `Time to run for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-          `Waktunya berlari ${formatDurationSpeech(payload.durationSec || 60)}.`
+          `Time to run for ${fmtDur(payload.durationSec || 60)}.`,
+          `Waktunya berlari ${fmtDur(payload.durationSec || 60)}.`
         ),
       };
     case WORKOUT_EVENTS.PHASE_WALK:
@@ -48,8 +57,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t(`Round ${payload.round ?? 1} — WALK`, `Ronde ${payload.round ?? 1} — JALAN`),
         detail: t(
-          `Walk for ${formatDurationSpeech(payload.durationSec || 60)} and catch your breath.`,
-          `Jalan santai ${formatDurationSpeech(payload.durationSec || 60)} dan atur napas.`
+          `Walk for ${fmtDur(payload.durationSec || 60)} and catch your breath.`,
+          `Jalan santai ${fmtDur(payload.durationSec || 60)} dan atur napas.`
         ),
       };
     case WORKOUT_EVENTS.PHASE_COOLDOWN:
@@ -58,8 +67,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t('Cool Down Started', 'Pendinginan Dimulai'),
         detail: t(
-          `Walk slowly for ${formatDurationSpeech(payload.durationSec || 120)} to relax.`,
-          `Jalan pelan ${formatDurationSpeech(payload.durationSec || 120)} agar tubuh rileks.`
+          `Walk slowly for ${fmtDur(payload.durationSec || 120)} to relax.`,
+          `Jalan pelan ${fmtDur(payload.durationSec || 120)} agar tubuh rileks.`
         ),
       };
     case WORKOUT_EVENTS.COOLDOWN_HALFWAY:
@@ -68,8 +77,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t('Cool Down Halfway', 'Setengah Pendinginan'),
         detail: t(
-          `${formatDurationSpeech(payload.remainingSec || 60)} left. Keep walking easy.`,
-          `Tersisa ${formatDurationSpeech(payload.remainingSec || 60)}. Tetap jalan santai.`
+          `${fmtDur(payload.remainingSec || 60)} left. Keep walking easy.`,
+          `Tersisa ${fmtDur(payload.remainingSec || 60)}. Tetap jalan santai.`
         ),
       };
     case WORKOUT_EVENTS.COOLDOWN_COMPLETE:
@@ -125,8 +134,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t('Warm-Up', 'Pemanasan'),
         detail: t(
-          `Easy pace for ${formatDurationSpeech(payload.durationSec || 180)}.`,
-          `Pace santai selama ${formatDurationSpeech(payload.durationSec || 180)}.`
+          `Easy pace for ${fmtDur(payload.durationSec || 180)}.`,
+          `Pace santai selama ${fmtDur(payload.durationSec || 180)}.`
         ),
       };
     case WORKOUT_EVENTS.PHASE_WORK:
@@ -141,8 +150,8 @@ export function buildVisualNotice(
                 `Lari cepat sejauh ${Math.round(payload.distanceTargetMeters)} m.`
               )
             : t(
-                `Push hard for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-                `Lari cepat selama ${formatDurationSpeech(payload.durationSec || 60)}.`
+                `Push hard for ${fmtDur(payload.durationSec || 60)}.`,
+                `Lari cepat selama ${fmtDur(payload.durationSec || 60)}.`
               ),
       };
     case WORKOUT_EVENTS.PHASE_RECOVERY:
@@ -157,8 +166,8 @@ export function buildVisualNotice(
                 `Joging santai sejauh ${Math.round(payload.distanceTargetMeters)} m.`
               )
             : t(
-                `Easy jog for ${formatDurationSpeech(payload.durationSec || 60)}.`,
-                `Joging santai selama ${formatDurationSpeech(payload.durationSec || 60)}.`
+                `Easy jog for ${fmtDur(payload.durationSec || 60)}.`,
+                `Joging santai selama ${fmtDur(payload.durationSec || 60)}.`
               ),
       };
     case WORKOUT_EVENTS.PHASE_TEMPO:
@@ -167,8 +176,8 @@ export function buildVisualNotice(
         tone: 'good',
         title: t('Tempo Block Started', 'Blok Tempo Dimulai'),
         detail: t(
-          `Hold steady target pace for ${formatDurationSpeech(payload.durationSec || 900)}.`,
-          `Jaga pace target stabil selama ${formatDurationSpeech(payload.durationSec || 900)}.`
+          `Hold steady target pace for ${fmtDur(payload.durationSec || 900)}.`,
+          `Jaga pace target stabil selama ${fmtDur(payload.durationSec || 900)}.`
         ),
       };
     case WORKOUT_EVENTS.TEMPO_PACE_ON:
@@ -360,6 +369,26 @@ export function buildVisualNotice(
         detail: t(
           'Three quarters done — hold your form and posture.',
           'Tiga perempat selesai — jaga postur dan langkahmu.'
+        ),
+      };
+    case WORKOUT_EVENTS.GPS_SIGNAL_LOST:
+      return {
+        eventType,
+        tone: 'warning',
+        title: t('GPS Signal Weak', 'Sinyal GPS Lemah'),
+        detail: t(
+          'Reacquiring GPS signal. Pace alerts paused until signal stabilizes.',
+          'Mencari sinyal GPS kembali. Peringatan pace ditahan hingga sinyal stabil.'
+        ),
+      };
+    case WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED:
+      return {
+        eventType,
+        tone: 'good',
+        title: t('GPS Reconnected', 'GPS Tersambung Kembali'),
+        detail: t(
+          'New route segment started cleanly without gap distance.',
+          'Segmen rute baru dimulai tanpa jarak lompatan.'
         ),
       };
     default:
