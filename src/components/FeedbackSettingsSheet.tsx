@@ -63,9 +63,11 @@ function FeedbackSettingsSheetInner({
         <div className="segmented-tabs" role="tablist" aria-label="Settings sections">
           <button
             type="button"
+            id="settings-tab-audio"
             role="tab"
             className="segmented-tab"
             aria-selected={tab === 'audio'}
+            aria-controls="settings-panel-audio"
             onClick={() => setTab('audio')}
           >
             <i className="ri-volume-up-line" aria-hidden="true" />
@@ -73,9 +75,11 @@ function FeedbackSettingsSheetInner({
           </button>
           <button
             type="button"
+            id="settings-tab-workout"
             role="tab"
             className="segmented-tab"
             aria-selected={tab === 'workout'}
+            aria-controls="settings-panel-workout"
             onClick={() => setTab('workout')}
           >
             <i className="ri-run-line" aria-hidden="true" />
@@ -83,9 +87,11 @@ function FeedbackSettingsSheetInner({
           </button>
           <button
             type="button"
+            id="settings-tab-display"
             role="tab"
             className="segmented-tab"
             aria-selected={tab === 'display'}
+            aria-controls="settings-panel-display"
             onClick={() => setTab('display')}
           >
             <i className="ri-smartphone-line" aria-hidden="true" />
@@ -93,7 +99,12 @@ function FeedbackSettingsSheetInner({
           </button>
         </div>
 
-        <div className="settings-panel" role="tabpanel">
+        <div
+          id={`settings-panel-${tab}`}
+          className="settings-panel"
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${tab}`}
+        >
           {tab === 'audio' && <SettingsAudioTab snap={snap} manager={manager} />}
           {tab === 'workout' && <SettingsWorkoutTab snap={snap} manager={manager} />}
           {tab === 'display' && <SettingsDisplayTab snap={snap} manager={manager} />}

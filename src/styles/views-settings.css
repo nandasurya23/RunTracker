@@ -474,8 +474,8 @@
 
 /* === Race Day Pace Band Table === */
 .setting-pill-btn-accent {
-  border-color: rgba(0, 220, 130, 0.45);
-  background: rgba(0, 220, 130, 0.14);
+  border-color: var(--color-accent-primary);
+  background: var(--color-accent-tint);
   color: var(--color-accent-primary);
 }
 
@@ -526,12 +526,12 @@
 }
 
 .race-phase-tag.phase-start {
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  background: var(--color-phase-walk-tint);
+  color: var(--color-phase-walk);
 }
 
 .race-phase-tag.phase-push,
 .race-phase-tag.phase-final {
-  background: rgba(0, 220, 130, 0.16);
+  background: var(--color-accent-tint);
   color: var(--color-accent-primary);
 }

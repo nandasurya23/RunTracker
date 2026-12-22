@@ -377,6 +377,12 @@
   background-color: var(--color-bg-elevated);
 }
 
+@media (hover: hover) {
+  .map-ctrl-btn:hover {
+    background-color: var(--color-bg-elevated);
+  }
+}
+
 .gps-overlay {
   position: absolute;
   inset: 0;

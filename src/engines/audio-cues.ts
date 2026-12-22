@@ -415,6 +415,14 @@ export function buildSpeechText(
       return isId
         ? 'Tiga perempat selesai, jaga postur dan langkahmu.'
         : 'Three quarters done, hold your form and posture.';
+    case WORKOUT_EVENTS.GPS_SIGNAL_LOST:
+      return isId
+        ? 'Sinyal GPS melemah. Mencari sinyal kembali.'
+        : 'GPS signal weak. Reacquiring signal.';
+    case WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED:
+      return isId
+        ? 'Sinyal GPS tersambung kembali.'
+        : 'GPS signal reconnected.';
     default:
       return '';
   }

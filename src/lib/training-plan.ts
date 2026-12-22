@@ -4,7 +4,7 @@ import {
   type ActivityMode,
   type RunWalkConfig,
 } from '@/engines/interval-presets';
-import type { ExperienceLevel, SavedActivityRecord } from '@/engines/workout-types';
+import type { ExperienceLevel, RunIntent, SavedActivityRecord } from '@/engines/workout-types';
 import { computeRecoveryInsight } from './activity-analytics';
 
 export type TrainingPlanId =
@@ -42,6 +42,7 @@ export interface TrainingPlanTemplate {
 
 export interface NextRunApplyAction {
   activityMode: ActivityMode;
+  runIntent?: RunIntent;
   runWalkConfig?: Partial<RunWalkConfig>;
   intervalPresetId?: string;
   goalConfig?: {
@@ -303,6 +304,7 @@ export function computeNextRunRecommendation(
           }
         : {
             activityMode: ACTIVITY_MODES.RUN,
+            runIntent: 'easy',
             goalConfig: { type: 'time', targetDurationSec: 25 * 60 },
           },
       applyLabelEn: 'Apply Easy Session',
@@ -324,6 +326,7 @@ export function computeNextRunRecommendation(
       weekProgressId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'easy',
         goalConfig: { type: 'time', targetDurationSec: 20 * 60 },
       },
       applyLabelEn: 'Optional 20m Easy',
@@ -396,6 +399,7 @@ export function computeNextRunRecommendation(
         weekProgressId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: (isDeloadWeek ? 25 : 30) * 60 },
         },
         applyLabelEn: isDeloadWeek ? 'Apply Easy 25min' : 'Apply Easy 30min',
@@ -416,6 +420,7 @@ export function computeNextRunRecommendation(
           weekProgressId,
           applyAction: {
             activityMode: ACTIVITY_MODES.RUN,
+            runIntent: 'easy',
             goalConfig: { type: 'time', targetDurationSec: 25 * 60 },
           },
           applyLabelEn: 'Apply Easy 25min',
@@ -459,6 +464,7 @@ export function computeNextRunRecommendation(
       weekProgressId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'long',
         goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },
       },
       applyLabelEn: `Apply ${longKm}K Easy`,
@@ -481,6 +487,7 @@ export function computeNextRunRecommendation(
         weekProgressId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'distance', targetDistanceMeters: (isDeloadWeek ? 4 : 5) * 1000 },
         },
         applyLabelEn: isDeloadWeek ? 'Apply 4K Easy' : 'Apply 5K Easy',
@@ -501,6 +508,7 @@ export function computeNextRunRecommendation(
           weekProgressId,
           applyAction: {
             activityMode: ACTIVITY_MODES.RUN,
+            runIntent: 'easy',
             goalConfig: { type: 'time', targetDurationSec: 30 * 60 },
           },
           applyLabelEn: 'Apply Easy 30min',
@@ -538,6 +546,7 @@ export function computeNextRunRecommendation(
         weekProgressId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: 35 * 60 },
         },
         applyLabelEn: 'Apply 35min Easy',
@@ -562,6 +571,7 @@ export function computeNextRunRecommendation(
       weekProgressId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'long',
         goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },
       },
       applyLabelEn: `Apply ${longKm}K Long`,
@@ -603,6 +613,7 @@ export function computeNextRunRecommendation(
         weekProgressId: hmWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: easyMin * 60 },
         },
         applyLabelEn: `Apply Easy ${easyMin}m`,
@@ -625,6 +636,7 @@ export function computeNextRunRecommendation(
           weekProgressId: hmWeekId,
           applyAction: {
             activityMode: ACTIVITY_MODES.RUN,
+            runIntent: 'easy',
             goalConfig: { type: 'time', targetDurationSec: min * 60 },
           },
           applyLabelEn: `Apply ${min}m Easy`,
@@ -664,6 +676,7 @@ export function computeNextRunRecommendation(
         weekProgressId: hmWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: midMin * 60 },
         },
         applyLabelEn: `Apply ${midMin}m Easy`,
@@ -685,6 +698,7 @@ export function computeNextRunRecommendation(
         weekProgressId: hmWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'race',
           goalConfig: { type: 'distance', targetDistanceMeters: 21_100 },
         },
         applyLabelEn: 'Apply 21.1K Race',
@@ -714,6 +728,7 @@ export function computeNextRunRecommendation(
       weekProgressId: hmWeekId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'long',
         goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },
       },
       applyLabelEn: `Apply ${longKm}K Long`,
@@ -775,6 +790,7 @@ export function computeNextRunRecommendation(
         weekProgressId: planWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: easyMin * 60 },
         },
         applyLabelEn: `Apply Easy ${easyMin}m`,
@@ -797,6 +813,7 @@ export function computeNextRunRecommendation(
           weekProgressId: planWeekId,
           applyAction: {
             activityMode: ACTIVITY_MODES.RUN,
+            runIntent: 'easy',
             goalConfig: { type: 'time', targetDurationSec: min * 60 },
           },
           applyLabelEn: `Apply ${min}m Easy`,
@@ -816,7 +833,7 @@ export function computeNextRunRecommendation(
           weekProgressId: planWeekId,
           applyAction: {
             activityMode: ACTIVITY_MODES.INTERVAL,
-            intervalPresetId: 'dist_1000',
+            intervalPresetId: '1k_400m_4',
             goalConfig: { type: 'none' },
           },
           applyLabelEn: 'Apply 4×1K',
@@ -856,6 +873,7 @@ export function computeNextRunRecommendation(
         weekProgressId: planWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: midMin * 60 },
         },
         applyLabelEn: `Apply ${midMin}m Easy`,
@@ -877,6 +895,7 @@ export function computeNextRunRecommendation(
         weekProgressId: planWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'easy',
           goalConfig: { type: 'time', targetDurationSec: recMin * 60 },
         },
         applyLabelEn: `Apply ${recMin}m Recovery`,
@@ -903,6 +922,7 @@ export function computeNextRunRecommendation(
         weekProgressId: planWeekId,
         applyAction: {
           activityMode: ACTIVITY_MODES.RUN,
+          runIntent: 'race',
           goalConfig: { type: 'distance', targetDistanceMeters: targetMeters },
         },
         applyLabelEn: `Apply ${labelPrefix} Race`,
@@ -948,6 +968,7 @@ export function computeNextRunRecommendation(
       weekProgressId: planWeekId,
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'long',
         goalConfig: { type: 'distance', targetDistanceMeters: longKm * 1000 },
       },
       applyLabelEn: `Apply ${longKm}K Long`,
@@ -967,6 +988,7 @@ export function computeNextRunRecommendation(
       detailId: 'Mulai dengan napas santai (Talk Test) — atau pilih program mingguan 5K/10K kapan saja.',
       applyAction: {
         activityMode: ACTIVITY_MODES.RUN,
+        runIntent: 'easy',
         goalConfig: { type: 'time', targetDurationSec: 25 * 60 },
       },
       applyLabelEn: 'Apply 25m Easy',
@@ -990,8 +1012,8 @@ export function computeNextRunRecommendation(
         : `${thisWeekCount} sesi tercatat minggu ini — jaga konsistensi dan dengarkan kondisi tubuh.`,
     applyAction:
       thisWeekCount === 0
-        ? { activityMode: ACTIVITY_MODES.RUN, goalConfig: { type: 'time', targetDurationSec: 30 * 60 } }
-        : { activityMode: ACTIVITY_MODES.RUN, goalConfig: { type: 'distance', targetDistanceMeters: 5000 } },
+        ? { activityMode: ACTIVITY_MODES.RUN, runIntent: 'easy', goalConfig: { type: 'time', targetDurationSec: 30 * 60 } }
+        : { activityMode: ACTIVITY_MODES.RUN, runIntent: 'general', goalConfig: { type: 'distance', targetDistanceMeters: 5000 } },
     applyLabelEn: thisWeekCount === 0 ? 'Apply 30m Easy' : 'Apply 5K',
     applyLabelId: thisWeekCount === 0 ? 'Terapkan Easy 30m' : 'Terapkan 5K',
   };

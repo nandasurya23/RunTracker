@@ -180,6 +180,13 @@
   transform: scale(0.97);
 }
 
+@media (hover: hover) {
+  .preset-pill:hover:not(:disabled) {
+    background-color: var(--color-bg-elevated);
+    color: var(--color-text-primary);
+  }
+}
+
 .preset-pill[aria-pressed="true"] {
   background-color: var(--color-accent-tint);
   color: var(--color-accent-primary);
@@ -264,13 +271,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 2px 10px;
+  min-height: 36px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   border: 0;
   background-color: var(--color-phase-cooldown-tint);
   color: var(--color-phase-cooldown);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;

@@ -202,6 +202,52 @@ function ModeAndIntervalControlsBase({
         aria-label={tr('Quick Coach Setup', 'Pengaturan Cepat Coach')}
         hidden={!isPreRun}
       >
+        {snap.activityMode === ACTIVITY_MODES.RUN && (
+          <button
+            type="button"
+            className={`coach-chip${snap.runIntent && snap.runIntent !== 'general' ? ' active' : ''}`}
+            aria-pressed={Boolean(snap.runIntent && snap.runIntent !== 'general')}
+            title={tr(
+              'Cycle session type (General → Easy → Long → Race) to tailor coach cues',
+              'Ubah jenis sesi (Umum → Santai → Long Run → Lomba) agar arahan coach sesuai tujuan'
+            )}
+            onClick={() => {
+              const cur = snap.runIntent ?? 'general';
+              const next =
+                cur === 'general'
+                  ? 'easy'
+                  : cur === 'easy'
+                    ? 'long'
+                    : cur === 'long'
+                      ? 'race'
+                      : 'general';
+              manager.setRunIntent(next);
+            }}
+          >
+            <i
+              className={
+                snap.runIntent === 'easy'
+                  ? 'ri-leaf-line'
+                  : snap.runIntent === 'long'
+                    ? 'ri-road-map-line'
+                    : snap.runIntent === 'race'
+                      ? 'ri-trophy-line'
+                      : 'ri-compass-3-line'
+              }
+              aria-hidden="true"
+            />
+            <span>
+              {snap.runIntent === 'easy'
+                ? tr('Easy', 'Santai')
+                : snap.runIntent === 'long'
+                  ? 'Long Run'
+                  : snap.runIntent === 'race'
+                    ? tr('Race', 'Lomba')
+                    : tr('Type', 'Jenis')}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           className={`coach-chip${snap.workoutGoal.type !== 'none' ? ' active' : ''}`}
@@ -666,6 +712,7 @@ export const ModeAndIntervalControls = memo(ModeAndIntervalControlsBase, (prev, 
       a.virtualPacer === b.virtualPacer &&
       a.metronome === b.metronome &&
       a.runContext === b.runContext &&
+      a.runIntent === b.runIntent &&
       a.hydrationAlert === b.hydrationAlert &&
       a.uiPreferences?.experienceLevel === b.uiPreferences?.experienceLevel &&
       a.historyVersion === b.historyVersion

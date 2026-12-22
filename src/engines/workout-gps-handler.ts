@@ -46,11 +46,13 @@ export interface GpsSessionHost {
   lastRawGpsCallbackMs: number | null;
   lastGpsNudgeMs: number;
   lastGpsRestartMs: number;
+  lastGpsLostAlertMs?: number;
   gpsRestartBackoffMs: number;
   hiddenAtMs: number | null;
   userPosition: UserPosition | null;
   isOnline: boolean;
   isTimerOnly?: boolean;
+  runIntent?: string;
   sessionId: string | null;
   segmentIndex: number;
   pointSeq: number;
@@ -130,12 +132,15 @@ export function bindWorkoutPlatformListeners(host: GpsSessionHost): () => void {
             hiddenSec >= 60
               ? `${Math.floor(hiddenSec / 60)}m ${hiddenSec % 60}s`
               : `${hiddenSec}s`;
+          const isId = host.audioManager.resolveVoicePackLang?.() === 'id';
           host.showBanner(
             {
               eventType: 'BACKGROUND_GPS_SUSPENDED',
               tone: 'warning',
-              title: 'GPS Paused in Background',
-              detail: `Browser paused GPS for ${durLabel} while app was hidden. Use Touch Lock (dark screen) to keep tracking active.`,
+              title: isId ? 'GPS Dijeda di Latar Belakang' : 'GPS Paused in Background',
+              detail: isId
+                ? `Browser menjeda GPS selama ${durLabel} saat aplikasi disembunyikan. Gunakan Kunci Layar agar tracking tetap aktif.`
+                : `Browser paused GPS for ${durLabel} while app was hidden. Use Touch Lock (dark screen) to keep tracking active.`,
             },
             6500
           );
@@ -233,8 +238,16 @@ export function checkGpsWatchdog(host: GpsSessionHost, nowMs: number): void {
     lastActivityMs !== null ? nowMs - lastActivityMs : nowMs - Math.min(host.lastGpsNudgeMs, host.lastGpsRestartMs || host.lastGpsNudgeMs);
 
   if (silentMs >= 12000 && host.state === WORKOUT_STATES.RECORDING) {
+    const wasLost = host.trackProcessor.signalState === 'LOST';
     host.trackProcessor.markSignalLost();
     host.closeStationary?.(nowMs);
+    const lastAlert = host.lastGpsLostAlertMs ?? -Infinity;
+    if (!wasLost && nowMs - lastAlert >= 60_000) {
+      host.lastGpsLostAlertMs = nowMs;
+      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.GPS_SIGNAL_LOST);
+      if (fb.visualNotice) host.showBanner(fb.visualNotice, 5000);
+    }
+    if (!wasLost) host.emit();
   }
 
   const backoffMs = Math.max(15000, host.gpsRestartBackoffMs || 15000);
@@ -294,11 +307,13 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   }
 
   const isRecording = host.state === WORKOUT_STATES.RECORDING;
+  const wasLostBeforeFix = host.trackProcessor.signalState === 'LOST';
   const movingTimeMs = host.computeMovingTimeMs(nowMs);
+  const paceTimeMs = host.computePaceTimeMs(nowMs);
   const result = host.trackProcessor.processPosition(rawPos, {
     isRecording,
     segmentIndex: host.segmentIndex,
-    movingTimeMs,
+    movingTimeMs: paceTimeMs,
     receivedAtMs: nowMs,
     existingLaps: host.laps,
     lastLapBoundaryMovingMs: host.lastLapBoundaryMovingMs,
@@ -327,15 +342,26 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
   if (result.accepted && isRecording && result.point) {
     if (result.segmentBreak && result.point.segmentIndex > host.segmentIndex) {
       host.segmentIndex = result.point.segmentIndex;
-      host.showBanner(
-        {
-          eventType: 'GPS_GAP_RECOVERY',
-          tone: 'warning',
-          title: 'GPS Signal Reconnected',
-          detail: 'Signal paused in background or weak zone. New segment started without gap distance.',
-        },
-        5500
-      );
+      const fbRec = host.audioManager.dispatch(WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED);
+      if (fbRec.visualNotice) {
+        host.showBanner(fbRec.visualNotice, 5500);
+      } else {
+        const isId = host.audioManager.resolveVoicePackLang?.() === 'id';
+        host.showBanner(
+          {
+            eventType: 'GPS_GAP_RECOVERY',
+            tone: 'warning',
+            title: isId ? 'Sinyal GPS Tersambung Kembali' : 'GPS Signal Reconnected',
+            detail: isId
+              ? 'Sinyal sempat lemah atau di latar belakang. Segmen baru dimulai tanpa jarak lompatan.'
+              : 'Signal paused in background or weak zone. New segment started without gap distance.',
+          },
+          5500
+        );
+      }
+    } else if (wasLostBeforeFix && result.signalState === 'LOCKED') {
+      const fbRec = host.audioManager.dispatch(WORKOUT_EVENTS.GPS_SIGNAL_RECOVERED);
+      if (fbRec.visualNotice) host.showBanner(fbRec.visualNotice, 4000);
     }
     const smoothedAlt = host.elevationTracker.update(
       rawPos.altitudeMeters,
@@ -386,30 +412,29 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
       const curPaceNow = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
 
       let prevLap = prevAutoLaps[prevAutoLaps.length - 1] ?? null;
+      const isIntervalMode = host.activityMode === 'interval';
+      const isMixedPhaseMode = isIntervalMode || host.activityMode === 'run_walk';
+      const isEasyOrLong = host.runIntent === 'easy' || host.runIntent === 'long';
+      const signalReliable = host.trackProcessor.signalState === 'LOCKED';
       for (const lap of result.newLaps) {
+        // In Interval mode, 1 KM splits are still recorded silently, but rep cues lead the audio
         const shouldAnnounce =
-          splitCueMeters !== 2000 || lap.lapNumber % 2 === 0;
+          !isIntervalMode && (splitCueMeters !== 2000 || lap.lapNumber % 2 === 0);
         const splitDeltaSec =
+          !isMixedPhaseMode &&
           prevLap &&
           prevLap.splitPaceSecPerKm > 0 &&
           lap.splitPaceSecPerKm > 0
             ? lap.splitPaceSecPerKm - prevLap.splitPaceSecPerKm
             : null;
-        const etaFinishSec =
-          host.workoutGoal?.type === 'distance' && coachStyle !== 'chime_only'
-            ? computeEstimatedFinishSec(
-                host.workoutGoal.targetDistanceKm * 1000,
-                host.movingDistanceMeters,
-                movingTimeMs,
-                curPaceNow,
-                avgPaceNow
-              )
-            : null;
-        const splitTrend =
-          coachStyle === 'standard' || coachStyle === 'race'
+        const rawTrend =
+          !isMixedPhaseMode && (coachStyle === 'standard' || coachStyle === 'race')
             ? evaluateLiveSplitTrend(host.laps)
             : null;
+        // Easy/Long runs should never nag the runner for slowing down ("drift")
+        const splitTrend = isEasyOrLong && rawTrend === 'drift' ? null : rawTrend;
         const raceStrategyCue =
+          !isIntervalMode &&
           host.workoutGoal?.type === 'distance' &&
           host.workoutGoal.pacingStrategy &&
           host.workoutGoal.pacingStrategy !== 'none' &&
@@ -428,6 +453,29 @@ export function handleGpsPosition(host: GpsSessionHost, rawPos: RawGpsPosition):
                 lap.lapNumber
               )
             : null;
+        // Keep 1 KM cues concise: announce ETA starting KM 2, every 2 KM (or last 2 KM / race mode),
+        // and avoid stacking ETA on top of a coaching strategy cue in standard mode.
+        const targetDistM =
+          host.workoutGoal?.type === 'distance' ? host.workoutGoal.targetDistanceKm * 1000 : 0;
+        const remainingM = Math.max(0, targetDistM - host.movingDistanceMeters);
+        const allowEtaThisKm =
+          !isIntervalMode &&
+          signalReliable &&
+          host.workoutGoal?.type === 'distance' &&
+          coachStyle !== 'chime_only' &&
+          coachStyle !== 'effort_only' &&
+          lap.lapNumber >= 2 &&
+          (coachStyle === 'race' || lap.lapNumber % 2 === 0 || remainingM <= 2000) &&
+          (coachStyle === 'race' || !raceStrategyCue);
+        const etaFinishSec = allowEtaThisKm
+          ? computeEstimatedFinishSec(
+              targetDistM,
+              host.movingDistanceMeters,
+              movingTimeMs,
+              curPaceNow,
+              avgPaceNow
+            )
+          : null;
         if (shouldAnnounce) {
           const fb = host.audioManager.dispatch(WORKOUT_EVENTS.KILOMETER_COMPLETED, {
             lapNumber: lap.lapNumber,

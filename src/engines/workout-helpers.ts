@@ -118,7 +118,8 @@ export function dispatchStructuredCues(
   cues: StructuredCue[],
   audioManager: AudioManagerLike,
   showBanner: (notice: BannerNotice | null | undefined, durationMs?: number) => void,
-  experienceLevel?: string
+  experienceLevel?: string,
+  isWalkBreak = false
 ): void {
   for (const cue of cues) {
     if (cue.type === 'COUNTDOWN_TICK') {
@@ -157,7 +158,7 @@ export function dispatchStructuredCues(
       });
       if (fb.visualNotice) showBanner(fb.visualNotice, 4000);
     } else if (cue.type === 'TEMPO_PACE_CHECK') {
-      if (cue.zone === 'too_slow' && experienceLevel === 'beginner') {
+      if (cue.zone === 'too_slow' && (experienceLevel === 'beginner' || isWalkBreak)) {
         continue;
       }
       const ev =
@@ -265,7 +266,12 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
     host.activityMode === ACTIVITY_MODES.INTERVAL ||
     host.activityMode === ACTIVITY_MODES.TEMPO
   ) {
-    const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+    // Gate live tempo pace coaching when GPS signal is degraded/lost/recovering
+    const gpsReliable =
+      !host.isTimerOnly && host.trackProcessor.signalState === 'LOCKED';
+    const curPace = gpsReliable
+      ? host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true)
+      : null;
     const { cues, phaseChanged } = host.structuredGuide.update(
       movingMs,
       host.movingDistanceMeters,
@@ -276,7 +282,8 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
         cues,
         host.audioManager,
         (n, d) => host.showBanner(n, d),
-        host.uiPreferences.experienceLevel
+        host.uiPreferences.experienceLevel,
+        host.trackProcessor.locomotionState === 'WALKING'
       );
     }
     if (phaseChanged) {
@@ -286,17 +293,28 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       void host.flushActiveSnapshot('phase_switch');
     }
   } else if (host.uiPreferences.talkTestEnabled) {
-    const idx = Math.floor(movingMs / 600000);
-    if (idx > host.lastBreathCheckIndex) {
-      host.lastBreathCheckIndex = idx;
-      const fb = host.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
-      if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
-      host.dirtySnapshot = true;
+    // Avoid overlapping 10m Talk Test with 12m Form Cues (which already include coach_talk_test)
+    const prefs = host.audioManager.getPreferences();
+    const formCuesCoverTalkTest =
+      !host.isTimerOnly &&
+      host.activityMode === ACTIVITY_MODES.RUN &&
+      prefs.coachStyle !== 'chime_only' &&
+      prefs.formCuesEnabled !== false;
+    if (!formCuesCoverTalkTest) {
+      const idx = Math.floor(movingMs / 600000);
+      if (idx > host.lastBreathCheckIndex) {
+        host.lastBreathCheckIndex = idx;
+        const fb = host.audioManager.dispatch(WORKOUT_EVENTS.BREATH_CHECK);
+        if (fb.visualNotice) host.showBanner(fb.visualNotice, 4500);
+        host.dirtySnapshot = true;
+      }
     }
   }
-  // Virtual Pacer is contextually meaningful only in continuous RUN mode (not Walk/Run-Walk/Interval/Tempo)
+  // Virtual Pacer is contextually meaningful only in continuous RUN mode with locked GPS
   if (
     host.activityMode === ACTIVITY_MODES.RUN &&
+    !host.isTimerOnly &&
+    host.trackProcessor.signalState === 'LOCKED' &&
     host.virtualPacer.enabled &&
     movingMs >= 120000
   ) {
@@ -401,9 +419,15 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
         const fbHill = host.audioManager.dispatch(WORKOUT_EVENTS.HILL_EFFORT_CUE);
         if (fbHill.visualNotice) host.showBanner(fbHill.visualNotice, 4000);
       }
-      const curPace = host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true);
+      const gpsLocked = host.trackProcessor.signalState === 'LOCKED';
+      const curPace = gpsLocked
+        ? host.trackProcessor.getCurrentPaceSecPerKm(nowMs, true)
+        : null;
+      const isEasyOrLong = host.runIntent === 'easy' || host.runIntent === 'long';
+      const isWalkBreak = host.trackProcessor.locomotionState === 'WALKING';
       const guardRes = host.paceGuardrailTracker.evaluate(contextRelaxedCfg, movingMs, curPace, {
-        suppressSlow: host.uiPreferences.experienceLevel === 'beginner',
+        suppressSlow:
+          host.uiPreferences.experienceLevel === 'beginner' || isEasyOrLong || isWalkBreak,
       });
       if (guardRes.alert === 'too_fast') {
         const fb = host.audioManager.dispatch(WORKOUT_EVENTS.PACE_GUARDRAIL_FAST);
@@ -432,7 +456,11 @@ export function runWorkoutTick(host: TransitionHost, nowMs: number): void {
       curPace,
       avgPace
     );
+    const isEasyOrLongGoal = host.runIntent === 'easy' || host.runIntent === 'long';
     for (const cue of goalRes.cues) {
+      if (cue === 'FINAL_KICK' && isEasyOrLongGoal) {
+        continue;
+      }
       const ev =
         cue === 'HALFWAY_TURNAROUND'
           ? WORKOUT_EVENTS.HALFWAY_TURNAROUND
@@ -528,12 +556,15 @@ export function runStartWorkout(
       host.activityMode === ACTIVITY_MODES.INTERVAL &&
       host.intervalConfig.unit === 'distance'
     ) {
+      const isId = host.audioManager.resolveVoicePackLang?.() === 'id';
       host.showBanner(
         {
           eventType: 'TIMER_ONLY_BLOCKED',
           tone: 'warning',
-          title: 'GPS Required for Distance Intervals',
-          detail: 'Switch to a time-based interval preset to start in Timer-Only Co-Pilot mode.',
+          title: isId ? 'Butuh GPS untuk Interval Jarak' : 'GPS Required for Distance Intervals',
+          detail: isId
+            ? 'Ganti ke preset interval berbasis waktu untuk memulai mode Co-Pilot tanpa GPS.'
+            : 'Switch to a time-based interval preset to start in Timer-Only Co-Pilot mode.',
         },
         4500
       );
@@ -546,7 +577,11 @@ export function runStartWorkout(
 
   host.audioManager.unlockAudio();
   const nowMs = Date.now();
+  const selectedIntent = host.runIntent ?? 'general';
+  const selectedContext = host.runContext ?? 'normal';
   host.resetSessionFields();
+  host.runIntent = selectedIntent;
+  host.runContext = selectedContext;
   host.isTimerOnly = timerOnly;
   host.sessionId = generateSessionId();
   host.startedAtMs = nowMs;
@@ -637,6 +672,7 @@ export function runResumeWorkout(host: TransitionHost, isAuto = false): boolean 
   host.segmentIndex += 1;
   host.trackProcessor.startNewSegment();
   host.paceGuardrailTracker.reset();
+  host.paceGuardrailTracker.onResume(host.computeMovingTimeMs(nowMs));
   host.state = WORKOUT_STATES.RECORDING;
   host.dirtySnapshot = true;
   if (host.activityMode === ACTIVITY_MODES.WALK) host.stepCounter.resumeCounting();

@@ -18,10 +18,12 @@ import {
   GPS_SIGNAL_STATES,
   MOTION_STATES,
   GpsSignalStateMachine,
+  LocomotionClassifier,
   MotionStateMachine,
   RawTelemetryBuffer,
   TimestampNormalizer,
   type GpsSignalState,
+  type LocomotionState,
   type MotionState,
   type RawTelemetryEntry,
 } from './gps-state';
@@ -37,6 +39,7 @@ export class GpsTrackProcessor {
   timestampNormalizer = new TimestampNormalizer();
   signalMachine = new GpsSignalStateMachine();
   motionMachine = new MotionStateMachine();
+  locomotionClassifier = new LocomotionClassifier();
   telemetryBuffer = new RawTelemetryBuffer();
 
   prevAcceptedPoint: TrackPoint | null = null;
@@ -81,6 +84,10 @@ export class GpsTrackProcessor {
     return this.motionMachine.state;
   }
 
+  get locomotionState(): LocomotionState {
+    return this.locomotionClassifier.state;
+  }
+
   get preciseLocationSuspectedOff(): boolean {
     return this.signalMachine.preciseLocationSuspectedOff;
   }
@@ -102,6 +109,7 @@ export class GpsTrackProcessor {
     this.timestampNormalizer.reset();
     this.signalMachine.reset();
     this.motionMachine.reset();
+    this.locomotionClassifier.reset();
     this.telemetryBuffer.reset();
     this.lastRawTimestampMs = null;
     this.lastUsableRawTimestampMs = null;
@@ -136,6 +144,7 @@ export class GpsTrackProcessor {
     this.consecutiveOutliers = [];
     this.kalmanFilter?.reset();
     this.motionMachine.reset();
+    this.locomotionClassifier.reset();
     this.paceEstimator.reset();
     this.segmentAcceptedCount = 0;
     this.lastAcceptedMoveTsMs = null;
@@ -468,13 +477,33 @@ export class GpsTrackProcessor {
       this.config.movingMinDisplacementMeters,
       Math.min(rawPos.accuracy * 0.14, 3.2)
     );
-    const effectiveMinDisp = this.motionMachine.isMoving() ? movingDisp : stationaryDisp;
+    const hasReliableDoppler =
+      typeof rawPos.speedMps === 'number' &&
+      Number.isFinite(rawPos.speedMps) &&
+      rawPos.speedMps >= 0 &&
+      rawPos.accuracy <= 20;
+    const dopplerConfirmsDeadStop =
+      hasReliableDoppler &&
+      rawPos.speedMps! < 0.25 &&
+      this.motionMachine.state === MOTION_STATES.STATIONARY &&
+      rawDeltaMeters < Math.max(stationaryDisp * 1.6, 8.0);
+    const dopplerConfirmsSlowMove =
+      hasReliableDoppler &&
+      rawPos.speedMps! >= Math.max(0.7, this.config.stationarySpeedThresholdMps) &&
+      rawPos.speedMps! <= this.config.maxHumanSpeedMps &&
+      rawDeltaMeters >= movingDisp;
+    const effectiveMinDisp =
+      this.motionMachine.isMoving() || dopplerConfirmsSlowMove ? movingDisp : stationaryDisp;
 
     if (
+      dopplerConfirmsDeadStop ||
       rawDeltaMeters < effectiveMinDisp ||
       rawSpeedMps < this.config.stationarySpeedThresholdMps
     ) {
       this.motionMachine.onStationarySample(rawPos.timestampMs);
+      if (this.motionMachine.state === MOTION_STATES.STATIONARY) {
+        this.locomotionClassifier.onStationary();
+      }
       // Decay pace when Doppler confirms stopping or motion state confirms stationary/stopping
       this.paceEstimator.decayOnStationary(
         rawPos.speedMps ?? null,
@@ -605,6 +634,11 @@ export class GpsTrackProcessor {
       rawPos.speedMps ?? null,
       rawPos.accuracy
     );
+    this.locomotionClassifier.update(
+      rawPos.timestampMs,
+      this.paceEstimator.smoothedSpeedMps ?? rawSpeedMps,
+      this.motionMachine.state
+    );
 
     this.telemetryBuffer.push(rawPos, {
       receivedAtMs: wallClockMs,
@@ -627,6 +661,7 @@ export class GpsTrackProcessor {
       updatedBoundaryMovingMs: lapResult.updatedBoundaryMovingMs,
       signalState: this.signalMachine.state,
       motionState: this.motionMachine.state,
+      locomotionState: this.locomotionClassifier.state,
       mahalanobis,
     };
   }
@@ -639,6 +674,7 @@ export class GpsTrackProcessor {
       filterReasons: { ...this.filterReasons },
       signalState: this.signalMachine.state,
       motionState: this.motionMachine.state,
+      locomotionState: this.locomotionClassifier.state,
       preciseLocationSuspectedOff: this.signalMachine.preciseLocationSuspectedOff,
       telemetryCount: this.telemetryBuffer.size,
     };

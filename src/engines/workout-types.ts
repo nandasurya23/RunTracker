@@ -85,6 +85,7 @@ export type WorkoutState = (typeof WORKOUT_STATES)[keyof typeof WORKOUT_STATES];
 export type EffortRating = 'easy' | 'moderate' | 'hard' | null;
 export type BodyFeelRating = 'fresh' | 'sore' | 'pain' | null;
 export type RunContextTag = 'normal' | 'hot' | 'tired';
+export type RunIntent = 'general' | 'easy' | 'long' | 'race';
 export type RecoveryAction = 'resume' | 'save_last' | 'discard';
 
 export type GpsPermissionStatus =
@@ -194,6 +195,7 @@ export interface SavedActivityRecord {
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   stravaSync?: StravaSyncMeta | null;
@@ -238,6 +240,7 @@ export interface ActiveSessionRecord {
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   stravaSync?: StravaSyncMeta | null;
@@ -297,6 +300,7 @@ export interface WorkoutSnapshot {
   gpsStale: boolean;
   gpsSignalState?: string;
   motionState?: string;
+  locomotionState?: string;
   preciseLocationSuspectedOff?: boolean;
   accuracyMeters: number | null;
   accuracyLevel: AccuracyLevel;
@@ -327,6 +331,7 @@ export interface WorkoutSnapshot {
   effortRating: EffortRating;
   bodyFeel?: BodyFeelRating;
   runContext?: RunContextTag;
+  runIntent?: RunIntent;
   shoeId?: string | null;
   notes?: string | null;
   steps: number | null;

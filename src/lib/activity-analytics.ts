@@ -271,6 +271,7 @@ export function computeRecoveryInsight(
   if (!Array.isArray(activities) || activities.length === 0) return null;
 
   const last3dCutoff = nowMs - 3 * DAY_MS;
+  const last4dCutoff = nowMs - 4 * DAY_MS;
   const last7dCutoff = nowMs - 7 * DAY_MS;
   const prev7dCutoff = nowMs - 14 * DAY_MS;
 
@@ -279,6 +280,7 @@ export function computeRecoveryInsight(
   let runCountLast14d = 0;
   let hardLast3d = 0;
   let painLast3d = 0;
+  let soreLast4d = 0;
   let unratedQualityLast3d = 0;
   let hardLast7d = 0;
   let easyLast14d = 0;
@@ -304,6 +306,9 @@ export function computeRecoveryInsight(
 
     if (ts >= last3dCutoff && act.bodyFeel === 'pain') {
       painLast3d += 1;
+    }
+    if (ts >= last4dCutoff && act.bodyFeel === 'sore') {
+      soreLast4d += 1;
     }
 
     if (ts >= prev7dCutoff && !isWalk) {
@@ -360,6 +365,20 @@ export function computeRecoveryInsight(
       titleId: 'Disarankan Pemulihan',
       detailEn: `${hardLast3d} hard/quality sessions in the last 3 days${inferredNoteEn}. Consider a rest day, Walk, or very Easy conversational jog next.`,
       detailId: `${hardLast3d} sesi berat/kualitas dalam 3 hari terakhir${inferredNoteId}. Pertimbangkan 1 hari istirahat, Walk, atau lari sangat santai berikutnya.`,
+      easyPct,
+      hardCountLast7d: hardLast7d,
+    };
+  }
+
+  if (soreLast4d >= 2) {
+    return {
+      tone: 'caution',
+      titleEn: 'Recurring Muscle Soreness',
+      titleId: 'Otot Terasa Pegal Beruntun',
+      detailEn:
+        'You logged tightness or soreness in multiple recent sessions. Favor an Easy conversational jog, gentle walk, or extra rest day to let your legs bounce back.',
+      detailId:
+        'Kamu mencatat otot pegal/kaku dalam beberapa sesi terakhir. Pilih lari sangat santai, jalan ringan, atau hari istirahat tambahan agar kaki pulih optimal.',
       easyPct,
       hardCountLast7d: hardLast7d,
     };
@@ -466,6 +485,7 @@ export function computeActivityCoachingTakeaway(input: {
   effortRating?: string | null;
   bodyFeel?: string | null;
   runContext?: string | null;
+  runIntent?: string | null;
 }): ActivityCoachingTakeaway | null {
   const distKm = Math.max(0, input.distanceMeters || 0) / 1000;
   const movingMin = Math.max(0, input.movingTimeMs || 0) / 60_000;
@@ -618,6 +638,16 @@ export function computeActivityCoachingTakeaway(input: {
           tone: 'good',
           en: `Solid hilly run (+${Math.round(input.elevationGainMeters!)}m gain) — slowing on climbs is smart effort control.`,
           id: `Lari rute menanjak solid (+${Math.round(input.elevationGainMeters!)}m elevasi) — melambat saat tanjakan adalah kontrol usaha yang cerdas.`,
+        };
+      }
+      if (
+        (input.runIntent === 'easy' || input.runIntent === 'long') &&
+        input.effortRating === 'easy'
+      ) {
+        return {
+          tone: 'good',
+          en: 'Comfortable easy/long effort — slowing down or taking walk breaks keeps aerobic endurance building sustainable.',
+          id: 'Usaha santai/long run yang nyaman — melambat atau mengambil jeda jalan membantu membangun daya tahan secara berkelanjutan.',
         };
       }
       return {

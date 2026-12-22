@@ -115,6 +115,21 @@ export function buildLiveStatusClipIds(input: LiveStatusInput = {}): string[] {
   const out: string[] = [];
   if (input.isPaused) {
     out.push('ev_paused');
+  } else if (
+    input.activityMode === ACTIVITY_MODES.RUN_WALK &&
+    input.intervalPhase &&
+    input.intervalPhase !== 'complete' &&
+    typeof input.phaseRemainingSec === 'number' &&
+    Number.isFinite(input.phaseRemainingSec) &&
+    input.phaseRemainingSec > 0
+  ) {
+    const phaseClip =
+      input.intervalPhase === 'cooldown'
+        ? 'ev_cooldown'
+        : input.intervalPhase === 'walk'
+          ? 'ev_walk'
+          : 'ev_run';
+    out.push(phaseClip, ...buildDurationClipIds(input.phaseRemainingSec));
   }
   const distM = typeof input.distanceMeters === 'number' && Number.isFinite(input.distanceMeters)
     ? Math.max(0, input.distanceMeters)
@@ -125,10 +140,11 @@ export function buildLiveStatusClipIds(input: LiveStatusInput = {}): string[] {
   const curPaceClips = buildPaceClipIds(input.currentPaceSecPerKm);
   if (curPaceClips.length > 0) {
     out.push('ev_pace', ...curPaceClips);
-  }
-  const avgPaceClips = buildPaceClipIds(input.averagePaceSecPerKm);
-  if (avgPaceClips.length > 0) {
-    out.push('ev_avg_pace', ...avgPaceClips);
+  } else {
+    const avgPaceClips = buildPaceClipIds(input.averagePaceSecPerKm);
+    if (avgPaceClips.length > 0) {
+      out.push('ev_avg_pace', ...avgPaceClips);
+    }
   }
   if (out.length === 0) {
     out.push('ev_total_dist', 'num_0', 'u_km');

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { ACTIVITY_MODES } from '@/engines/interval-guide';
 import { STEP_SENSOR_STATUS } from '@/engines/step-counter';
 import { computeLiveRaceDelta } from '@/engines/sportwatch-coach';
@@ -38,7 +38,7 @@ function AnimatedDistanceValue({
   return <>{formatDistanceKm(smooth)}</>;
 }
 
-export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGridProps) {
+function MetricsGridBase({ snap, manager, isScreenLocked = false }: MetricsGridProps) {
   const { tr } = useI18n();
   const lastTapMsRef = useRef(0);
   const lastAnnounceMsRef = useRef(0);
@@ -69,17 +69,30 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
     (raceGoal.pacingStrategy ?? 'none') !== 'none' &&
     typeof raceGoal.targetFinishMin === 'number' &&
     raceGoal.targetFinishMin > 0;
-  const liveRace = isRacePacingActive
-    ? computeLiveRaceDelta(
-        snap.movingDistanceMeters,
-        snap.movingTimeMs,
-        raceGoal.targetDistanceKm,
-        raceGoal.targetFinishMin!,
-        raceGoal.pacingStrategy ?? 'even',
-        snap.currentPaceSecPerKm,
-        snap.averagePaceSecPerKm
-      )
-    : null;
+  const liveRace = useMemo(
+    () =>
+      isRacePacingActive
+        ? computeLiveRaceDelta(
+            snap.movingDistanceMeters,
+            snap.movingTimeMs,
+            raceGoal.targetDistanceKm,
+            raceGoal.targetFinishMin!,
+            raceGoal.pacingStrategy ?? 'even',
+            snap.currentPaceSecPerKm,
+            snap.averagePaceSecPerKm
+          )
+        : null,
+    [
+      isRacePacingActive,
+      snap.movingDistanceMeters,
+      snap.movingTimeMs,
+      raceGoal?.targetDistanceKm,
+      raceGoal?.targetFinishMin,
+      raceGoal?.pacingStrategy,
+      snap.currentPaceSecPerKm,
+      snap.averagePaceSecPerKm,
+    ]
+  );
 
   const remMeters = snap.movingDistanceMeters % 1000;
   const kmPct = Math.min(100, Math.max(0, (remMeters / 1000) * 100));
@@ -125,6 +138,15 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
             >
               {getModeLabel(snap.activityMode)}
             </span>
+            {hasSession && snap.runIntent && snap.runIntent !== 'general' && (
+              <span className="pill pill-compact">
+                {snap.runIntent === 'easy'
+                  ? tr('EASY', 'SANTAI')
+                  : snap.runIntent === 'long'
+                    ? 'LONG'
+                    : 'RACE'}
+              </span>
+            )}
             {hasSession && snap.isTimerOnly && (
               <span className="pill pill-warning pill-compact">
                 {tr('CO-PILOT · NO GPS', 'CO-PILOT · TANPA GPS')}
@@ -176,7 +198,8 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
             {(remMeters / 1000).toFixed(2)} / 1.00 km
           </span>
         </div>
-        {(hasSession && (snap.virtualPacerStatus || snap.paceGuardrailStatus)) || snap.workoutGoalStatus ? (
+        {(hasSession && (snap.virtualPacerStatus || snap.paceGuardrailStatus)) ||
+        (snap.workoutGoalStatus && !liveRace) ? (
           <div className="live-coach-strips">
             {hasSession && snap.virtualPacerStatus && (
               <div className={`pacer-live-strip pacer-${snap.virtualPacerStatus.status}`}>
@@ -215,7 +238,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
                 </strong>
               </div>
             )}
-            {snap.workoutGoalStatus && (
+            {snap.workoutGoalStatus && !liveRace && (
               <div className="pacer-live-strip goal-live-strip">
                 <span className="pacer-live-target tabular-nums">
                   <i className="ri-flag-2-line" aria-hidden="true" />
@@ -247,7 +270,7 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
       <div className="secondary-grid">
         <div className="metric-cell">
           <div className="metric-label-row">
-            <span className="metric-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <span className="metric-label metric-label-wrap">
               <span>{tr('CURRENT PACE', 'PACE SAAT INI')}</span>
               <GlossaryHint term="pace" hidden={snap.uiPreferences?.experienceLevel === 'pro'} />
             </span>
@@ -382,3 +405,5 @@ export function MetricsGrid({ snap, manager, isScreenLocked = false }: MetricsGr
     </main>
   );
 }
+
+export const MetricsGrid = memo(MetricsGridBase);
